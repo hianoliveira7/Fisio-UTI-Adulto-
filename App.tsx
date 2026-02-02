@@ -1,0 +1,344 @@
+
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks, markTaskAsRead } from './services/api.ts';
+import { Announcement, ResourceItem, UserProfile, UserTask } from './types.ts';
+import { supabase } from './lib/supabase.ts';
+import QuickActionCard from './components/QuickActionCard.tsx';
+import AnnouncementsModal from './components/AnnouncementsModal.tsx';
+import UserProfileModal from './components/UserProfileModal.tsx';
+import SendPendencyModal from './components/SendPendencyModal.tsx';
+import SearchBar from './components/SearchBar.tsx';
+import AdmissionsView from './components/AdmissionsView.tsx';
+import MonitoringView from './components/MonitoringView.tsx';
+import EvolutionView from './components/EvolutionView.tsx';
+import LoginScreen from './components/LoginScreen.tsx';
+import AdminDashboard from './components/AdminDashboard.tsx';
+import UserRosterView from './components/UserRosterView.tsx';
+import CalculatorsView from './components/CalculatorsView.tsx';
+import HacorCalculatorView from './components/HacorCalculatorView.tsx';
+import DocumentLibraryView from './components/DocumentLibraryView.tsx';
+import { MAIN_TOOLS, PROTOCOLS, QUICK_LINKS, EVOLUTION_LINKS, STATION_LINKS, ATTENDANCE_LINKS } from './constants.tsx';
+
+type Category = 'tudo' | 'rotina' | 'diretrizes' | 'sistemas' | 'gestao';
+type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evolution' | 'calculators' | 'hacor' | 'protocols' | 'studies';
+
+const App: React.FC = () => {
+  const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('theme') === 'dark');
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [userRole, setUserRole] = useState<'admin' | 'user'>('user');
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isPendencyModalOpen, setIsPendencyModalOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [greeting, setGreeting] = useState('');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [currentDate, setCurrentDate] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [activeView, setActiveView] = useState<ViewType>('home');
+  const [activeCategory, setActiveCategory] = useState<Category>('tudo');
+  
+  const [receivedTask, setReceivedTask] = useState<UserTask | null>(null);
+
+  // Fix: Check if profile has mandatory fields for assistential work as required by UserProfileModal
+  const isProfileIncomplete = useMemo(() => {
+    if (!currentUser) return false;
+    // Check for required fields defined in UserProfileModal: full_name, phone, professional_register, avatar_url, specialty
+    return !currentUser.full_name || 
+           !currentUser.phone || 
+           !currentUser.professional_register || 
+           !currentUser.avatar_url || 
+           !currentUser.specialty;
+  }, [currentUser]);
+
+  const validateAndFetchProfile = async (userId: string) => {
+    try {
+      const profile = await fetchUserProfile(userId);
+      if (!profile) { 
+        await supabase.auth.signOut(); 
+        setIsLoggedIn(false); 
+        return; 
+      }
+      const role = (profile.role || 'user').toLowerCase();
+      const isApproved = profile.is_approved === true || role === 'admin';
+      if (!isApproved) { 
+        await supabase.auth.signOut(); 
+        setIsLoggedIn(false); 
+        alert("Sua conta ainda não foi liberada."); 
+        return; 
+      }
+      setCurrentUser(profile as UserProfile);
+      setUserRole(role === 'admin' ? 'admin' : 'user');
+      setIsLoggedIn(true);
+
+      const tasks = await fetchMyPendingTasks(userId);
+      if (tasks.length > 0) {
+        setReceivedTask(tasks[0]);
+      }
+    } catch (err) { 
+      setIsLoggedIn(false); 
+    }
+  };
+
+  useEffect(() => {
+    const handleInitialSession = async () => {
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) {
+          await supabase.auth.signOut();
+          setIsLoggedIn(false);
+          return;
+        }
+        if (session) {
+          validateAndFetchProfile(session.user.id);
+        } else {
+          setIsLoggedIn(false);
+        }
+      } catch (err) {
+        setIsLoggedIn(false);
+      }
+    };
+    handleInitialSession();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'SIGNED_IN' && session) {
+        validateAndFetchProfile(session.user.id);
+      } else if (event === 'SIGNED_OUT') {
+        setIsLoggedIn(false);
+        setCurrentUser(null);
+        setUserRole('user');
+        setActiveView('home');
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const loadAnnouncements = async (showLoading = true) => {
+      if (showLoading) setLoading(true);
+      try {
+        const data = await fetchAnnouncements();
+        setAnnouncements(data);
+      } catch (err) {
+        console.error("Erro ao carregar mural:", err);
+      } finally {
+        if (showLoading) setLoading(false);
+      }
+    };
+    loadAnnouncements();
+  }, [isLoggedIn]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    localStorage.setItem('theme', darkMode ? 'dark' : 'light');
+  }, [darkMode]);
+
+  useEffect(() => {
+    const updateTime = () => {
+      const now = new Date();
+      const hour = now.getHours();
+      setGreeting(hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite');
+      setCurrentDate(now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }));
+    };
+    updateTime();
+    const timer = setInterval(updateTime, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const allResources = useMemo(() => [
+    ...MAIN_TOOLS.map(t => ({ ...t, catType: 'gestao' as Category })),
+    ...PROTOCOLS.map(t => ({ ...t, catType: 'diretrizes' as Category })),
+    ...QUICK_LINKS.map(t => ({ ...t, catType: 'sistemas' as Category })),
+    ...EVOLUTION_LINKS.map(t => ({ ...t, catType: 'rotina' as Category })),
+    ...ATTENDANCE_LINKS.map(t => ({ ...t, catType: 'rotina' as Category }))
+  ], []);
+
+  const filteredResources = useMemo(() => {
+    let items = allResources;
+    if (activeCategory !== 'tudo') items = items.filter(item => item.catType === activeCategory);
+    if (searchTerm) items = items.filter(item => item.title.toLowerCase().includes(searchTerm.toLowerCase()));
+    return items;
+  }, [allResources, activeCategory, searchTerm]);
+
+  const handleCardClick = (title: string, e: React.MouseEvent) => {
+    if (title === "Admissões") { e.preventDefault(); setActiveView('admissions'); }
+    else if (title === "Monitorizações") { e.preventDefault(); setActiveView('monitoring'); }
+    else if (title === "Escala") { e.preventDefault(); setActiveView('roster'); }
+    else if (title === "Evolução") { e.preventDefault(); setActiveView('evolution'); }
+    else if (title === "Calc. VM") { e.preventDefault(); setActiveView('calculators'); }
+    else if (title === "HACOR") { e.preventDefault(); setActiveView('hacor'); }
+    else if (title === "Protocolos") { e.preventDefault(); setActiveView('protocols'); }
+    else if (title === "Estudos") { e.preventDefault(); setActiveView('studies'); }
+    else if (title === "Pendências") { e.preventDefault(); setIsPendencyModalOpen(true); }
+  };
+
+  if (!isLoggedIn) return <LoginScreen onLogin={() => {}} />;
+  if (activeView === 'admin' && userRole === 'admin') return <AdminDashboard currentUser={currentUser} onBack={() => setActiveView('home')} onLogout={() => supabase.auth.signOut()} darkMode={darkMode} setDarkMode={setDarkMode} />;
+
+  const navItemClass = (view: ViewType) => `w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all font-bold text-sm ${activeView === view ? 'bg-brand-600 text-white shadow-lg' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-400'}`;
+
+  return (
+    <div className="h-screen bg-slate-50 dark:bg-[#020617] transition-colors duration-300 flex overflow-hidden font-sans">
+      {sidebarOpen && <div className="fixed inset-0 bg-slate-900/60 z-40 lg:hidden backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />}
+      
+      <aside className={`fixed lg:relative z-50 h-full w-72 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-xl lg:shadow-none transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} flex flex-col`}>
+        <div className="h-24 flex items-center px-8 border-b border-slate-50 dark:border-slate-800/50 cursor-pointer" onClick={() => { setActiveView('home'); setSidebarOpen(false); }}>
+            <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center text-lg shadow-lg"><i className="fas fa-stethoscope"></i></div>
+            <div className="ml-3">
+              <h1 className="font-display font-bold text-lg text-slate-900 dark:text-white leading-none">Portal UTI</h1>
+              <p className="text-[10px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest mt-1">Adulto • Gestão Clinica</p>
+            </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto py-6 px-4 space-y-8">
+          <div className="space-y-1">
+             <button onClick={() => { setActiveView('home'); setSidebarOpen(false); }} className={navItemClass('home')}><i className="fas fa-home w-5 opacity-70"></i> Início</button>
+             <button onClick={() => setActiveView('admissions')} className={navItemClass('admissions')}><i className="fas fa-procedures w-5 opacity-70"></i> Admissão</button>
+             <button onClick={() => setActiveView('evolution')} className={navItemClass('evolution')}><i className="fas fa-file-medical-alt w-5 opacity-70"></i> Evolução</button>
+             <button onClick={() => setActiveView('monitoring')} className={navItemClass('monitoring')}><i className="fas fa-wave-square w-5 opacity-70"></i> Monitorização</button>
+             <button onClick={() => setActiveView('calculators')} className={navItemClass('calculators')}><i className="fas fa-calculator w-5 opacity-70"></i> Calculadoras</button>
+             <button onClick={() => setActiveView('hacor')} className={navItemClass('hacor')}><i className="fas fa-lungs w-5 opacity-70"></i> HACOR</button>
+             <button onClick={() => setActiveView('roster')} className={navItemClass('roster')}><i className="fas fa-calendar-alt w-5 opacity-70"></i> Escala</button>
+          </div>
+
+          <div className="space-y-1">
+            <h3 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-4 mb-2">Biblioteca</h3>
+            <button onClick={() => setActiveView('protocols')} className={navItemClass('protocols')}><i className="fas fa-file-medical w-5 opacity-70"></i> Protocolos</button>
+            <button onClick={() => setActiveView('studies')} className={navItemClass('studies')}><i className="fas fa-graduation-cap w-5 opacity-70"></i> Estudos</button>
+          </div>
+
+          {userRole === 'admin' && (
+            <div className="space-y-1">
+              <h3 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-4 mb-2">Administração</h3>
+              <button onClick={() => setActiveView('admin')} className={navItemClass('admin')}><i className="fas fa-user-shield w-5 opacity-70"></i> Gestão do Portal</button>
+            </div>
+          )}
+        </div>
+
+        <div className="p-4 border-t border-slate-50 dark:border-slate-800">
+            <button onClick={() => supabase.auth.signOut()} className="w-full py-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2"><i className="fas fa-sign-out-alt"></i> Sair</button>
+        </div>
+      </aside>
+
+      <main className="flex-1 flex flex-col h-screen overflow-hidden relative">
+        <header className="h-16 flex items-center justify-between px-8 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 z-30">
+          <div className="flex items-center gap-6">
+             <button onClick={() => setSidebarOpen(true)} className="lg:hidden text-slate-500 hover:text-brand-600 transition-colors"><i className="fas fa-bars"></i></button>
+             <span className="hidden md:block text-slate-500 dark:text-slate-400 font-bold text-[10px] uppercase tracking-widest">{currentDate}</span>
+          </div>
+          <div className="flex items-center gap-4">
+             <button onClick={() => setIsModalOpen(true)} className="text-slate-400 hover:text-brand-600 transition-colors"><i className="fas fa-bullhorn"></i></button>
+             <button onClick={() => setDarkMode(!darkMode)} className="text-slate-400 hover:text-brand-600 transition-colors">{darkMode ? <i className="fas fa-sun"></i> : <i className="fas fa-moon"></i>}</button>
+             <div className="h-6 w-px bg-slate-200 dark:bg-slate-800"></div>
+             <button onClick={() => setIsProfileModalOpen(true)} className="flex items-center gap-3 hover:opacity-80 transition-opacity">
+                <div className="text-right hidden sm:block">
+                    <p className="text-xs font-bold text-slate-800 dark:text-white leading-tight">{currentUser?.full_name?.split(' ')[0]}</p>
+                    <p className="text-[9px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest">{userRole}</p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 flex items-center justify-center font-bold text-xs overflow-hidden border border-brand-100 dark:border-brand-800/50 shadow-sm">
+                   {currentUser?.avatar_url ? <img src={currentUser.avatar_url} className="w-full h-full object-cover" /> : (currentUser?.full_name?.substring(0,2) || 'US')}
+                </div>
+             </button>
+          </div>
+        </header>
+
+        <div className="flex-1 overflow-y-auto px-6 py-8 lg:px-10 lg:py-10">
+            <div className="max-w-7xl mx-auto">
+                  {activeView === 'admissions' ? <AdmissionsView currentUser={currentUser} onBack={() => setActiveView('home')} userRole={userRole} /> :
+                   activeView === 'monitoring' ? <MonitoringView onBack={() => setActiveView('home')} userRole={userRole} /> :
+                   activeView === 'roster' ? <UserRosterView userName={currentUser?.full_name || ''} onBack={() => setActiveView('home')} userRole={userRole} /> :
+                   activeView === 'calculators' ? <CalculatorsView onBack={() => setActiveView('home')} /> :
+                   activeView === 'hacor' ? <HacorCalculatorView onBack={() => setActiveView('home')} /> :
+                   activeView === 'protocols' ? <DocumentLibraryView category="protocolo" onBack={() => setActiveView('home')} /> :
+                   activeView === 'studies' ? <DocumentLibraryView category="estudo" onBack={() => setActiveView('home')} /> :
+                   activeView === 'evolution' ? <EvolutionView onBack={() => setActiveView('home')} userRole={userRole} /> :
+                    <div className="space-y-12 animate-fadeIn">
+                      <div className="relative">
+                          <div className="relative rounded-[3rem] p-10 lg:p-16 overflow-hidden border border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 transition-all duration-500">
+                              <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-l from-brand-50/40 dark:from-brand-900/10 to-transparent pointer-events-none"></div>
+                              <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-brand-500/5 rounded-full blur-[100px] pointer-events-none"></div>
+                              
+                              <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-10">
+                                  <div className="flex-1">
+                                       <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-brand-600/10 dark:bg-brand-400/10 text-brand-700 dark:text-brand-300 rounded-full text-[10px] font-black uppercase tracking-[0.15em] mb-8 backdrop-blur-md border border-brand-200/50 dark:border-brand-700/30">
+                                          <i className="fas fa-shield-alt animate-pulse"></i> Acesso Restrito • Equipe Assistencial
+                                       </div>
+                                       <h2 className="text-4xl lg:text-6xl font-display font-extrabold text-slate-900 dark:text-white mb-6 leading-[1.1] tracking-tight">
+                                          {greeting}, <br/>
+                                          <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 to-emerald-500">{currentUser?.full_name?.split(' ')[0]}</span>
+                                       </h2>
+                                       <p className="text-slate-500 dark:text-slate-400 text-lg mb-12 max-w-xl font-medium leading-relaxed">
+                                          Bem-vindo à sua central de decisão clínica. Monitore indicadores, acesse protocolos e gerencie a assistência respiratória com precisão e agilidade.
+                                       </p>
+                                       
+                                       <div className="flex flex-wrap gap-6">
+                                          <button 
+                                            onClick={() => setActiveView('admissions')}
+                                            className="px-10 py-4 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] transition-all shadow-xl shadow-brand-500/30 hover:-translate-y-1 active:scale-95"
+                                          >
+                                            <i className="fas fa-plus mr-2"></i> Nova Admissão
+                                          </button>
+                                          <button 
+                                            onClick={() => setIsPendencyModalOpen(true)}
+                                            className="px-10 py-4 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] transition-all border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-lg hover:-translate-y-1 active:scale-95"
+                                          >
+                                            Criar Pendência
+                                          </button>
+                                       </div>
+                                  </div>
+                                  
+                                  {/* Elemento Decorativo Estético Substituindo o Mascote */}
+                                  <div className="hidden lg:flex shrink-0 w-80 h-80 items-center justify-center relative">
+                                      <div className="absolute inset-0 bg-brand-600/5 dark:bg-brand-400/5 rounded-full animate-pulse"></div>
+                                      <div className="w-56 h-56 rounded-[3rem] bg-gradient-to-br from-brand-50 to-white dark:from-slate-800 dark:to-slate-900 flex items-center justify-center shadow-inner border border-brand-100 dark:border-brand-800 relative z-10 rotate-3">
+                                          <i className="fas fa-heartbeat text-8xl text-brand-600/20 dark:text-brand-400/20 absolute"></i>
+                                          <i className="fas fa-notes-medical text-6xl text-brand-600 dark:text-brand-400 relative animate-float"></i>
+                                      </div>
+                                      <div className="absolute -top-4 -right-4 w-20 h-20 rounded-2xl bg-white dark:bg-slate-800 shadow-xl flex items-center justify-center text-brand-600 border border-brand-50 dark:border-slate-700 -rotate-12">
+                                          <i className="fas fa-check-circle text-3xl"></i>
+                                      </div>
+                                  </div>
+                              </div>
+                          </div>
+                      </div>
+                      
+                      <div className="space-y-8">
+                          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-slate-100 dark:border-slate-800 pb-8">
+                             <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 md:pb-0">
+                                {['tudo', 'rotina', 'diretrizes', 'sistemas', 'gestao'].map((cat) => (
+                                  <button key={cat} onClick={() => setActiveCategory(cat as any)} className={`px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeCategory === cat ? 'bg-brand-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200'}`}>{cat}</button>
+                                ))}
+                             </div>
+                             <div className="w-full md:w-80">
+                                <SearchBar value={searchTerm} onChange={setSearchTerm} />
+                             </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                              {filteredResources.map((item, idx) => (
+                                  <QuickActionCard key={idx} item={item} onClick={(e) => handleCardClick(item.title, e)} />
+                              ))}
+                          </div>
+                      </div>
+                    </div>
+                  }
+
+                  <footer className="mt-20 pb-4 text-center opacity-30 select-none">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-slate-400 dark:text-slate-500">
+                      Hian Oliveira
+                    </p>
+                  </footer>
+            </div>
+        </div>
+      </main>
+
+      <AnnouncementsModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} announcements={announcements} loading={loading} />
+      <SendPendencyModal isOpen={isPendencyModalOpen} onClose={() => setIsPendencyModalOpen(false)} currentUserId={currentUser?.id || ''} currentUserName={currentUser?.full_name || ''} />
+      <UserProfileModal isOpen={isProfileModalOpen || isProfileIncomplete} onClose={() => setIsProfileModalOpen(false)} currentUser={currentUser} onProfileUpdate={() => validateAndFetchProfile(currentUser?.id || '')} mandatory={isProfileIncomplete} />
+    </div>
+  );
+};
+
+export default App;
