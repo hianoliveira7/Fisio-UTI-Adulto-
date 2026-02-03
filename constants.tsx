@@ -49,14 +49,6 @@ export const MAIN_TOOLS: ResourceItem[] = [
     theme: "green"
   },
   {
-    title: "Censo Diário",
-    icon: "fas fa-clipboard-check",
-    url: "https://docs.google.com/forms/d/e/1FAIpQLSeQlqZqFsLoksYc_xE9Zaa0s2eMVyf6axR8UTuiz6ssbFRw1g/viewform?hr_submission=ChkIj7SU9f0TEhAIzPDO8rAYEgcIxOiR8t0SEAE",
-    category: "todos",
-    description: "Registro oficial de pacientes",
-    theme: "blue"
-  },
-  {
     title: "Monitorizações",
     icon: "fas fa-wave-square",
     url: "#",

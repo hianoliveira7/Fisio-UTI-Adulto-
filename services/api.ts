@@ -132,8 +132,8 @@ export const fetchGlobalRoster = async (monthYear: string): Promise<DutyShift[]>
   return (data || []).map((item: any): DutyShift => ({ 
     id: item.id, 
     date: item.date, 
-    period: item.period as 'Dia' | 'Noite', 
-    staff: item.staff 
+    period: item.period as 'Manhã' | 'Tarde' | 'Noite', 
+    staff: item.staff || []
   }));
 };
 
@@ -257,77 +257,40 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
 
   if (activePatientsInRange.length === 0) return null;
 
-  let totalTimeToFirstTre = 0;
-  let treCount = 0;
-  let accidentalExtubations = 0;
-  const treNotDoneReasons: Record<string, number> = {};
-  const fimVmBreakdown: Record<string, number> = {
-    'Sucesso no Desmame': 0,
-    'Extubação Paliativa': 0,
-    'Óbito': 0,
-    'Traqueostomia': 0
-  };
-  
-  const wardOutcomes: Record<string, any> = {
-    '1': { Alta: 0, Óbito: 0, Evasão: 0 },
-    '2': { Alta: 0, Óbito: 0, Evasão: 0 },
-    '3': { Alta: 0, Óbito: 0, Evasão: 0 },
-    '4': { Alta: 0, Óbito: 0, Evasão: 0 },
-    '5': { Alta: 0, Óbito: 0, Evasão: 0 },
-    'A': { Alta: 0, Óbito: 0, Evasão: 0 },
-    'B': { Alta: 0, Óbito: 0, Evasão: 0 }
-  };
-  
-  let improvedFunc = 0;
-  let stableFunc = 0;
-  let worsenedFunc = 0;
-
   const processedPatients = activePatientsInRange.map((adm: any) => {
     const pEvos = (evolutions || []).filter((e: any) => e.admission_id === adm.id);
     const vmDates = new Set(pEvos.filter((e: any) => e.is_vm).map((e: any) => e.created_at.split('T')[0]));
     const daysInVM = vmDates.size;
 
+    let timeToFirstTre = null;
     if (adm.is_vm && adm.data_intubacao) {
       const firstTreEvo = pEvos.find((e: any) => e.tre_elegivel);
       if (firstTreEvo && firstTreEvo.data_tre) {
         const iotDate = new Date(adm.data_intubacao);
         const treDate = new Date(firstTreEvo.data_tre);
-        const diffDays = Math.max(0, (treDate.getTime() - iotDate.getTime()) / (1000 * 60 * 60 * 24));
-        totalTimeToFirstTre += diffDays;
-        treCount++;
+        timeToFirstTre = Math.max(0, (treDate.getTime() - iotDate.getTime()) / (1000 * 60 * 60 * 24));
       }
     }
 
+    let accidentalExtubationsCount = 0;
+    const treNotDoneReasons: string[] = [];
+    const fimVmReasons: string[] = [];
+    const outcomes: string[] = [];
+
     pEvos.forEach((e: any) => {
-        if (e.houve_aspiracao) accidentalExtubations++;
-        if (e.tre_elegivel === false && e.motivo_nao_tre) {
-            treNotDoneReasons[e.motivo_nao_tre] = (treNotDoneReasons[e.motivo_nao_tre] || 0) + 1;
-        }
-        if (e.fim_vm && e.motivo_fim_vm) {
-            fimVmBreakdown[e.motivo_fim_vm] = (fimVmBreakdown[e.motivo_fim_vm] || 0) + 1;
-        }
+        if (e.houve_aspiracao) accidentalExtubationsCount++;
+        if (e.tre_elegivel === false && e.motivo_nao_tre) treNotDoneReasons.push(e.motivo_nao_tre);
+        if (e.fim_vm && e.motivo_fim_vm) fimVmReasons.push(e.motivo_fim_vm);
         if (e.desfecho_plantao && e.desfecho_plantao !== 'CONTINUANTE' && e.desfecho_plantao !== 'Nenhum') {
-            const posto = adm.posto || 'A';
-            const desfecho = e.desfecho_plantao as 'Alta' | 'Óbito' | 'Evasão';
-            if (wardOutcomes[posto] && wardOutcomes[posto][desfecho] !== undefined) {
-                wardOutcomes[posto][desfecho]++;
-            }
+            outcomes.push(e.desfecho_plantao);
         }
     });
 
     const lastEvo = pEvos[pEvos.length - 1];
     const initialMRC = adm.mrc_score || 0;
     const finalMRC = lastEvo?.forca_muscular || initialMRC;
-    
     const initialIMS = adm.ims_score || 0;
     const finalIMS = lastEvo?.ims_score || initialIMS;
-
-    const mrcDiff = finalMRC - initialMRC;
-    const imsDiff = finalIMS - initialIMS; 
-
-    if (mrcDiff > 0 || imsDiff > 0) improvedFunc++;
-    else if (mrcDiff < 0 || imsDiff < 0) worsenedFunc++;
-    else stableFunc++;
 
     return {
       id: adm.id,
@@ -339,6 +302,11 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
       gender: adm.gender === 'M' ? 'Masc' : 'Fem',
       diagnosis: adm.diagnostico,
       daysInVM,
+      timeToFirstTre,
+      accidentalExtubationsCount,
+      treNotDoneReasons,
+      fimVmReasons,
+      outcomes,
       admissionMRC: initialMRC,
       lastMRC: finalMRC,
       admissionIMS: initialIMS,
@@ -353,37 +321,10 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
     };
   });
 
-  const totalAdm = processedPatients.filter((p: any) => p.type === 'admissao').length;
-  const inVMCount = processedPatients.filter((p: any) => p.daysInVM > 0).length;
-
   return {
     timeframe,
-    stats: {
-        totalPatients: processedPatients.length,
-        avgVMTime: inVMCount > 0 ? (processedPatients.reduce((acc: number, p: any) => acc + p.daysInVM, 0) / inVMCount).toFixed(1) : '0',
-        avgTimeToFirstTre: treCount > 0 ? (totalTimeToFirstTre / treCount).toFixed(1) : 'N/A',
-        accidentalExtubations,
-        totalTRENotDone: Object.values(treNotDoneReasons).reduce((a: number, b: number) => a + b, 0)
-    },
-    fimVmBreakdown,
-    treNotDoneReasons,
-    wardOutcomes,
-    functionalTrends: {
-        improved: improvedFunc,
-        stable: stableFunc,
-        worsened: worsenedFunc,
-        total: processedPatients.length
-    },
-    alerts: {
-        prolongedVM: processedPatients.filter((p: any) => p.alerts.prolongedVM).length,
-        motorRegression: processedPatients.filter((p: any) => p.alerts.motorRegression).length,
-        criticalPatients: processedPatients.filter((p: any) => p.alerts.criticalVM || p.failedExtubation).length
-    },
     patientList: processedPatients,
-    comparison: {
-      admissionsHistory: [10, 12, 8, 14, 11, totalAdm],
-      vmTimeHistory: [4.5, 4.0, 5.2, 4.1, 3.8, inVMCount > 0 ? parseFloat((processedPatients.reduce((acc: number, p: any) => acc + p.daysInVM, 0) / inVMCount).toFixed(1)) : 0]
-    }
+    periodLabel: `${new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(year, month))} ${year}`
   };
 };
 
@@ -408,7 +349,7 @@ export const fetchAdmissions = async (searchTerm?: string) => {
   if (searchTerm) query = query.ilike('patient_name', `%${searchTerm}%`);
   const { data, error } = await query;
   if (error) throw error;
-  return data;
+  return data || [];
 };
 
 export const fetchAuditedAdmissions = async () => {
@@ -445,7 +386,7 @@ export const fetchActivePatientByBed = async (posto: string, leito: string) => {
 
 export const fetchStaffCatalog = async () => {
   const { data, error } = await supabase.from('staff_catalog').select('*').order('name');
-  return error ? [] : data;
+  return error ? [] : (data || []);
 };
 
 export const addStaffToCatalog = async (name: string, type: 'medico' | 'enfermeiro') => {
@@ -461,7 +402,7 @@ export const removeStaffFromCatalog = async (id: number) => {
 
 export const fetchConducts = async () => {
   const { data, error } = await supabase.from('conducts').select('*').order('name');
-  return error ? [] : data;
+  return error ? [] : (data || []);
 };
 
 export const addConduct = async (name: string, type: 'motora' | 'respiratoria') => {
@@ -477,7 +418,7 @@ export const deleteConduct = async (id: number) => {
 
 export const fetchGoals = async () => {
   const { data, error } = await supabase.from('goals').select('*').order('name');
-  return error ? [] : data;
+  return error ? [] : (data || []);
 };
 
 export const addGoal = async (name: string, type: 'motora' | 'respiratoria') => {
@@ -504,5 +445,5 @@ export const fetchLastEvolution = async (admissionId: string) => {
 
 export const fetchSheetConfig = async () => {
     const { data, error } = await supabase.from('sheet_config').select('*').order('id');
-    return error ? [] : data;
+    return error ? [] : (data || []);
 };

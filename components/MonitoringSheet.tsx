@@ -1,3 +1,4 @@
+// Add React to imports to fix 'Cannot find namespace React' error
 import React, { useState, useEffect } from 'react';
 import { fetchSheetConfig } from '../services/api';
 
@@ -260,11 +261,6 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
                     HEMODINAMICA<br/>
                     <span style={{fontSize: '6.5px', fontWeight: 'normal'}}>(NORA/VASO/DOBU/AMIO)</span>
                 </td>
-                {timeCols.map((_, i) => <td key={i}></td>)}
-            </tr>
-
-            <tr className="data-row">
-                <td colSpan={2} className="label-col">Antibioticoterapia</td>
                 {timeCols.map((_, i) => <td key={i}></td>)}
             </tr>
 

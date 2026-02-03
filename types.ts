@@ -56,7 +56,7 @@ export interface UserActivity {
 export interface DutyShift {
   id: string;
   date: string;
-  period: 'Dia' | 'Noite';
+  period: 'Manhã' | 'Tarde' | 'Noite';
   staff: string[];
 }
 

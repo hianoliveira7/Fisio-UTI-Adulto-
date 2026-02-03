@@ -1,3 +1,4 @@
+
 import React, { useMemo, useState, useEffect } from 'react';
 import { DutyShift, UserProfile } from '../types';
 import { fetchGlobalRoster, fetchProfiles } from '../services/api';
@@ -55,7 +56,8 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
 
   const stats = useMemo(() => {
     return {
-      dia: myShifts.filter(s => s.period === 'Dia').length,
+      manha: myShifts.filter(s => s.period === 'Manhã').length,
+      tarde: myShifts.filter(s => s.period === 'Tarde').length,
       noite: myShifts.filter(s => s.period === 'Noite').length,
       total: myShifts.length
     };
@@ -95,14 +97,18 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-10">
           <div className="bg-white dark:bg-slate-800 p-6 rounded-[2rem] border shadow-sm flex items-center gap-5">
               <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 flex items-center justify-center text-2xl"><i className="fas fa-sun"></i></div>
-              <div><p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Plantões DIA</p><p className="text-3xl font-bold">{stats.dia}</p></div>
+              <div><p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">MANHÃ</p><p className="text-3xl font-bold">{stats.manha}</p></div>
+          </div>
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-[2rem] border shadow-sm flex items-center gap-5">
+              <div className="w-14 h-14 rounded-2xl bg-sky-50 dark:bg-sky-900/30 text-sky-600 flex items-center justify-center text-2xl"><i className="fas fa-cloud-sun"></i></div>
+              <div><p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">TARDE</p><p className="text-3xl font-bold">{stats.tarde}</p></div>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-[2rem] border shadow-sm flex items-center gap-5">
               <div className="w-14 h-14 rounded-2xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 flex items-center justify-center text-2xl"><i className="fas fa-moon"></i></div>
-              <div><p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Plantões NOITE</p><p className="text-3xl font-bold">{stats.noite}</p></div>
+              <div><p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">NOITE</p><p className="text-3xl font-bold">{stats.noite}</p></div>
           </div>
           <div className="bg-indigo-600 p-6 rounded-[2rem] shadow-xl flex items-center gap-5 text-white">
               <div className="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center text-2xl"><i className="fas fa-calendar-check"></i></div>
@@ -140,13 +146,17 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
                     `}
                     >
                     <span className={`text-xs font-black ${isMyDay ? 'text-white' : 'text-slate-500'}`}>{day}</span>
-                    <div className="flex gap-1 mt-1">
+                    <div className="flex gap-0.5 mt-1">
                         {dayAllShifts.map((s, idx) => {
                           const isMe = s.staff.some(n => n.toLowerCase().includes(userName.toLowerCase()));
+                          const getDotColor = () => {
+                              if(isMe) return 'bg-white';
+                              if(s.period === 'Manhã') return 'bg-amber-300';
+                              if(s.period === 'Tarde') return 'bg-sky-300';
+                              return 'bg-purple-300';
+                          };
                           return (
-                            <div key={idx} className={`w-3 h-3 rounded-full flex items-center justify-center text-[6px] font-black ${isMe ? 'bg-white text-indigo-600' : (s.period === 'Dia' ? 'bg-amber-300 text-amber-800' : 'bg-purple-300 text-purple-800')}`}>
-                               {s.staff.length > 0 ? s.staff[0].substring(0, 1) : ''}
-                            </div>
+                            <div key={idx} className={`w-2 h-2 rounded-full ${getDotColor()}`}></div>
                           );
                         })}
                     </div>
@@ -165,30 +175,44 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
                             {selectedDay ? `${selectedDay.split('/')[0]} de ${monthName}` : 'Selecione um dia'}
                         </p>
                     </div>
-                    <div className="flex-1 space-y-4">
+                    <div className="flex-1 space-y-3 overflow-y-auto pr-2 custom-scrollbar">
                         {selectedDay ? (
                             getDayDetails(selectedDay).length > 0 ? (
-                                getDayDetails(selectedDay).map((s, idx) => (
-                                    <div key={idx} className={`p-5 rounded-[2rem] border animate-fadeIn ${s.period === 'Dia' ? 'bg-amber-50 dark:bg-amber-900/10 border-amber-100 dark:border-amber-800' : 'bg-purple-50 dark:bg-purple-900/10 border-purple-100 dark:border-purple-800'}`}>
-                                        <div className="flex items-center gap-4 mb-4">
-                                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white ${s.period === 'Dia' ? 'bg-amber-500' : 'bg-purple-600'}`}>
-                                                <i className={s.period === 'Dia' ? 'fas fa-sun' : 'fas fa-moon'}></i>
-                                            </div>
-                                            <div>
-                                                <h4 className={`font-black text-sm uppercase ${s.period === 'Dia' ? 'text-amber-700' : 'text-purple-700'}`}>Plantão {s.period}</h4>
-                                                <p className="text-[10px] font-bold opacity-60 uppercase">{s.period === 'Dia' ? '07:00 - 19:00' : '19:00 - 07:00'}</p>
-                                            </div>
-                                        </div>
-                                        <div className="flex flex-wrap gap-2">
-                                            {s.staff.map((name, nIdx) => (
-                                                <div key={nIdx} className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[11px] font-bold ${name.toLowerCase().includes(userName.toLowerCase()) ? 'bg-white dark:bg-slate-700 border-indigo-200 dark:border-indigo-800 ring-2 ring-indigo-500/20 shadow-sm' : 'bg-white/40 dark:bg-slate-800/40 border-transparent opacity-60'}`}>
-                                                    <div className="w-5 h-5 rounded-lg bg-slate-200 dark:bg-slate-600 flex items-center justify-center text-[9px] uppercase">{name[0]}</div>
-                                                    {name.split(' ')[0]}
+                                getDayDetails(selectedDay).sort((a,b) => {
+                                    const order = { 'Manhã': 1, 'Tarde': 2, 'Noite': 3 };
+                                    return order[a.period] - order[b.period];
+                                }).map((s, idx) => {
+                                    const getTheme = () => {
+                                        if(s.period === 'Manhã') return 'bg-amber-50 dark:bg-amber-900/10 border-amber-100';
+                                        if(s.period === 'Tarde') return 'bg-sky-50 dark:bg-sky-900/10 border-sky-100';
+                                        return 'bg-purple-50 dark:bg-purple-900/10 border-purple-100';
+                                    };
+                                    const getIcon = () => {
+                                        if(s.period === 'Manhã') return 'fa-sun bg-amber-500';
+                                        if(s.period === 'Tarde') return 'fa-cloud-sun bg-sky-500';
+                                        return 'fa-moon bg-purple-600';
+                                    };
+                                    return (
+                                        <div key={idx} className={`p-4 rounded-[1.5rem] border animate-fadeIn ${getTheme()}`}>
+                                            <div className="flex items-center gap-3 mb-3">
+                                                <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs ${getIcon().split(' ')[1]}`}>
+                                                    <i className={`fas ${getIcon().split(' ')[0]}`}></i>
                                                 </div>
-                                            ))}
+                                                <div>
+                                                    <h4 className="font-black text-xs uppercase opacity-80">{s.period}</h4>
+                                                    <p className="text-[8px] font-bold opacity-60 uppercase">Equipe de Plantão</p>
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {s.staff.map((name, nIdx) => (
+                                                    <div key={nIdx} className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-bold ${name.toLowerCase().includes(userName.toLowerCase()) ? 'bg-white dark:bg-slate-700 border-indigo-200 ring-1 ring-indigo-500/20 shadow-sm' : 'bg-white/40 dark:bg-slate-800/40 border-transparent opacity-60'}`}>
+                                                        {name.split(' ')[0]}
+                                                    </div>
+                                                ))}
+                                            </div>
                                         </div>
-                                    </div>
-                                ))
+                                    )
+                                })
                             ) : (
                                 <div className="flex flex-col items-center justify-center py-10 opacity-30 text-center">
                                     <i className="fas fa-calendar-minus text-4xl mb-4"></i>
@@ -208,35 +232,46 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
       ) : (
         <div className="bg-white dark:bg-slate-800 rounded-[3rem] p-8 border shadow-xl animate-fadeIn">
             <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-8 ml-2">Meus Plantões Confirmados</h3>
-            <div className="space-y-4">
-                {myShifts.length > 0 ? myShifts.map((s, idx) => (
-                    <div key={idx} className={`p-6 rounded-3xl border-2 flex flex-col md:flex-row md:items-center justify-between gap-6 transition-all hover:scale-[1.01] ${s.period === 'Dia' ? 'bg-amber-50/20 border-amber-100' : 'bg-purple-50/20 border-purple-100'}`}>
-                        <div className="flex items-center gap-6">
-                            <div className="text-center w-16">
-                                <p className="text-2xl font-display font-bold leading-none">{s.date.split('/')[0]}</p>
-                                <p className="text-[10px] font-black uppercase text-slate-400 mt-1">{monthName.substring(0,3)}</p>
+            <div className="space-y-3">
+                {myShifts.length > 0 ? myShifts.map((s, idx) => {
+                    const getTheme = () => {
+                        if(s.period === 'Manhã') return 'bg-amber-50/20 border-amber-100';
+                        if(s.period === 'Tarde') return 'bg-sky-50/20 border-sky-100';
+                        return 'bg-purple-50/20 border-purple-100';
+                    };
+                    const getIcon = () => {
+                        if(s.period === 'Manhã') return 'fa-sun bg-amber-500';
+                        if(s.period === 'Tarde') return 'fa-cloud-sun bg-sky-500';
+                        return 'fa-moon bg-purple-600';
+                    };
+                    return (
+                        <div key={idx} className={`p-4 rounded-2xl border-2 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-all hover:scale-[1.01] ${getTheme()}`}>
+                            <div className="flex items-center gap-6">
+                                <div className="text-center w-12">
+                                    <p className="text-xl font-display font-bold leading-none">{s.date.split('/')[0]}</p>
+                                    <p className="text-[9px] font-black uppercase text-slate-400 mt-1">{monthName.substring(0,3)}</p>
+                                </div>
+                                <div className="h-8 w-px bg-slate-200 dark:bg-slate-700"></div>
+                                <div className="flex items-center gap-3">
+                                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-white text-xs ${getIcon().split(' ')[1]}`}>
+                                        <i className={`fas ${getIcon().split(' ')[0]}`}></i>
+                                    </div>
+                                    <div>
+                                        <p className="text-xs font-bold uppercase">{s.period}</p>
+                                        <p className="text-[10px] text-slate-400 font-medium">Equipe Confirmada</p>
+                                    </div>
+                                </div>
                             </div>
-                            <div className="h-10 w-px bg-slate-200 dark:bg-slate-700"></div>
-                            <div className="flex items-center gap-4">
-                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white ${s.period === 'Dia' ? 'bg-amber-500' : 'bg-purple-600'}`}>
-                                    <i className={s.period === 'Dia' ? 'fas fa-sun' : 'fas fa-moon'}></i>
-                                </div>
-                                <div>
-                                    <p className="text-sm font-bold uppercase">Plantão {s.period}</p>
-                                    <p className="text-xs text-slate-400 font-medium">{s.period === 'Dia' ? '07h às 19h' : '19h às 07h'}</p>
-                                </div>
+                            <div className="flex flex-wrap gap-1.5 md:justify-end">
+                                {s.staff.map((name, nIdx) => (
+                                    <span key={nIdx} className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${name.toLowerCase().includes(userName.toLowerCase()) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-slate-900 text-slate-500'}`}>
+                                        {name.split(' ')[0]}
+                                    </span>
+                                ))}
                             </div>
                         </div>
-                        <div className="flex flex-wrap gap-2 md:justify-end">
-                            <span className="text-[9px] font-black text-slate-400 uppercase mr-2 w-full md:w-auto text-right md:mb-0 mb-1">Equipe completa:</span>
-                            {s.staff.map((name, nIdx) => (
-                                <span key={nIdx} className={`px-3 py-1 rounded-lg text-[10px] font-bold border ${name.toLowerCase().includes(userName.toLowerCase()) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-slate-900 text-slate-500'}`}>
-                                    {name.split(' ')[0]}
-                                </span>
-                            ))}
-                        </div>
-                    </div>
-                )) : (
+                    );
+                }) : (
                     <div className="text-center py-20 text-slate-300 italic">
                         Nenhum plantão encontrado para você neste mês.
                     </div>

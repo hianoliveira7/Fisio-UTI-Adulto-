@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   fetchAnnouncements, 
@@ -65,13 +66,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [rosterViewMode, setRosterViewMode] = useState<'lista' | 'calendario' | 'semana'>('lista');
   const [weekOffset, setWeekOffset] = useState(0); 
   const [isSavingRoster, setIsSavingRoster] = useState(false);
-  const [activeSlot, setActiveSlot] = useState<{date: string, period: 'Dia'|'Noite'} | null>(null);
+  const [activeSlot, setActiveSlot] = useState<{date: string, period: 'Manhã'|'Tarde'|'Noite'} | null>(null);
   const [modalSearch, setModalSearch] = useState('');
 
   const [dashMonth, setDashMonth] = useState(new Date().getMonth());
   const [dashYear, setDashYear] = useState(new Date().getFullYear());
 
-  // States para novos itens de configuração
   const [newCondName, setNewCondName] = useState('');
   const [newCondType, setNewCondType] = useState<'motora' | 'respiratoria'>('motora');
   const [newGoalName, setNewGoalName] = useState('');
@@ -97,14 +97,14 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
       ]);
       
       if (results[0].status === 'fulfilled') setRealAnalytics(results[0].value);
-      if (results[1].status === 'fulfilled') setAnnouncements(results[1].value);
-      if (results[2].status === 'fulfilled') setProfiles(results[2].value as UserProfile[]);
-      if (results[3].status === 'fulfilled') setRoster(results[3].value as DutyShift[]);
-      if (results[4].status === 'fulfilled') setStaffCatalog(results[4].value as any[]);
-      if (results[5].status === 'fulfilled') setConductsList(results[5].value as any[]);
-      if (results[6].status === 'fulfilled') setDocuments(results[6].value as DocumentItem[]);
-      if (results[7].status === 'fulfilled') setAuditedAdmissions(results[7].value as any[]);
-      if (results[8].status === 'fulfilled') setGoalsList(results[8].value as any[]);
+      if (results[1].status === 'fulfilled') setAnnouncements(results[1].value || []);
+      if (results[2].status === 'fulfilled') setProfiles((results[2].value as UserProfile[]) || []);
+      if (results[3].status === 'fulfilled') setRoster((results[3].value as DutyShift[]) || []);
+      if (results[4].status === 'fulfilled') setStaffCatalog((results[4].value as any[]) || []);
+      if (results[5].status === 'fulfilled') setConductsList((results[5].value as any[]) || []);
+      if (results[6].status === 'fulfilled') setDocuments((results[6].value as DocumentItem[]) || []);
+      if (results[7].status === 'fulfilled') setAuditedAdmissions((results[7].value as any[]) || []);
+      if (results[8].status === 'fulfilled') setGoalsList((results[8].value as any[]) || []);
       
     } catch (err) {
       console.error("Erro ao carregar dados admin:", err);
@@ -169,7 +169,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     setRoster(newRoster);
   };
 
-  const removeStaffFromSlot = (e: React.MouseEvent, date: string, period: 'Dia' | 'Noite', name: string) => {
+  const removeStaffFromSlot = (e: React.MouseEvent, date: string, period: 'Manhã' | 'Tarde' | 'Noite', name: string) => {
     e.stopPropagation();
     setRoster(prev => prev.map(s => {
       if (s.date === date && s.period === period) {
@@ -413,7 +413,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                   </div>
                   <div>
                     <h2 className="text-2xl font-display font-bold text-slate-800 dark:text-white">Gestão de Escala</h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1 font-sans">Planejamento Visual de Plantões</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1 font-sans">Planejamento Visual de Plantões (Manhã, Tarde e Noite)</p>
                   </div>
                </div>
 
@@ -471,7 +471,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                         <thead>
                           <tr className="bg-slate-50 dark:bg-slate-950 text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
                               <th className="p-5 border-r dark:border-slate-800 w-28 text-center">Data</th>
-                              <th className="p-5 border-r dark:border-slate-800 text-amber-600 dark:text-amber-500 bg-amber-50/20"><i className="fas fa-sun mr-2"></i>DIA</th>
+                              <th className="p-5 border-r dark:border-slate-800 text-amber-600 dark:text-amber-500 bg-amber-50/20"><i className="fas fa-sun mr-2"></i>MANHÃ</th>
+                              <th className="p-5 border-r dark:border-slate-800 text-sky-600 dark:text-sky-500 bg-sky-50/20"><i className="fas fa-cloud-sun mr-2"></i>TARDE</th>
                               <th className="p-5 text-purple-600 dark:text-purple-400 bg-purple-50/20"><i className="fas fa-moon mr-2"></i>NOITE</th>
                           </tr>
                         </thead>
@@ -487,10 +488,10 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                       <span className={`block text-xl font-display font-bold leading-none ${weekend ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-800 dark:text-slate-200'}`}>{day}</span>
                                       <span className={`text-[10px] font-black uppercase tracking-tighter ${weekend ? 'text-indigo-500 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'}`}>{dayW}</span>
                                   </td>
-                                  {(['Dia', 'Noite'] as const).map(p => {
+                                  {(['Manhã', 'Tarde', 'Noite'] as const).map(p => {
                                       const shift = roster.find(s => s.date === dateStr && s.period === p);
                                       return (
-                                        <td key={p} onClick={() => setActiveSlot({ date: dateStr, period: p })} className="p-4 border-r last:border-r-0 dark:border-slate-800 min-w-[350px] cursor-pointer relative">
+                                        <td key={p} onClick={() => setActiveSlot({ date: dateStr, period: p })} className="p-4 border-r last:border-r-0 dark:border-slate-800 min-w-[250px] cursor-pointer relative">
                                           <div className="flex flex-wrap gap-2 items-center">
                                               {shift?.staff.map(name => (
                                                 <span key={name} className="inline-flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 rounded-xl text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-sm animate-fadeIn group/tag hover:border-indigo-400 transition-all">
@@ -527,28 +528,33 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                           const dateStr = `${day.toString().padStart(2, '0')}/${(currentMonth + 1).toString().padStart(2, '0')}`;
                           const shifts = roster.filter(s => s.date === dateStr);
                           return (
-                            <div key={day} className="bg-white dark:bg-slate-900 min-h-[120px] p-3 border-none flex flex-col group transition-all hover:bg-slate-50 dark:hover:bg-slate-800">
+                            <div key={day} className="bg-white dark:bg-slate-900 min-h-[160px] p-3 border-none flex flex-col group transition-all hover:bg-slate-50 dark:hover:bg-slate-800">
                                 <span className="text-sm font-black text-slate-400 dark:text-slate-500 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 mb-2">{day}</span>
-                                <div className="flex flex-col gap-2 flex-1">
-                                    {(['Dia', 'Noite'] as const).map(p => {
+                                <div className="flex flex-col gap-1.5 flex-1">
+                                    {(['Manhã', 'Tarde', 'Noite'] as const).map(p => {
                                       const s = shifts.find(item => item.period === p);
+                                      const getTheme = () => {
+                                          if(p === 'Manhã') return 'bg-amber-50 dark:bg-amber-900/30 border-amber-100 text-amber-700';
+                                          if(p === 'Tarde') return 'bg-sky-50 dark:bg-sky-900/30 border-sky-100 text-sky-700';
+                                          return 'bg-purple-50 dark:bg-purple-900/30 border-purple-100 text-purple-700';
+                                      };
                                       return (
                                         <div 
                                           key={p} 
                                           onClick={() => setActiveSlot({ date: dateStr, period: p })}
-                                          className={`p-2 rounded-xl border cursor-pointer transition-all ${p === 'Dia' ? 'bg-amber-50 dark:bg-amber-900/30 border-amber-100 dark:border-amber-800 text-amber-700 dark:text-amber-300' : 'bg-purple-50 dark:bg-purple-900/30 border-purple-100 dark:border-purple-800 text-purple-700 dark:text-purple-300'} hover:scale-[1.02] shadow-sm`}
+                                          className={`p-1.5 rounded-lg border cursor-pointer transition-all ${getTheme()} hover:scale-[1.02] shadow-sm`}
                                         >
-                                           <div className="flex items-center gap-1.5 mb-1">
-                                              <i className={`fas ${p === 'Dia' ? 'fa-sun' : 'fa-moon'} text-[9px]`}></i>
-                                              <span className="uppercase text-[7px] font-black truncate">{p}</span>
+                                           <div className="flex items-center gap-1 mb-0.5">
+                                              <i className={`fas ${p === 'Manhã' ? 'fa-sun' : p === 'Tarde' ? 'fa-cloud-sun' : 'fa-moon'} text-[8px]`}></i>
+                                              <span className="uppercase text-[6px] font-black truncate">{p}</span>
                                            </div>
-                                           <div className="flex flex-wrap gap-1">
+                                           <div className="flex flex-wrap gap-0.5">
                                               {s?.staff.map(name => (
-                                                <div key={name} className="w-5 h-5 rounded-lg bg-white dark:bg-slate-800 text-[8px] flex items-center justify-center border border-slate-200 dark:border-slate-700 font-bold shadow-xs truncate text-slate-800 dark:text-white" title={name}>
+                                                <div key={name} className="w-4 h-4 rounded bg-white dark:bg-slate-800 text-[7px] flex items-center justify-center border border-slate-200 dark:border-slate-700 font-bold shadow-xs truncate text-slate-800 dark:text-white" title={name}>
                                                    {name.substring(0, 1)}
                                                 </div>
                                               ))}
-                                              {(s?.staff.length || 0) === 0 && <div className="w-5 h-5 rounded-lg border border-dashed border-current opacity-30 flex items-center justify-center"><i className="fas fa-plus text-[6px]"></i></div>}
+                                              {(s?.staff.length || 0) === 0 && <div className="w-4 h-4 rounded border border-dashed border-current opacity-30 flex items-center justify-center"><i className="fas fa-plus text-[5px]"></i></div>}
                                            </div>
                                         </div>
                                       );
@@ -572,25 +578,35 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                <p className="text-2xl font-display font-bold text-slate-800 dark:text-white leading-none mt-1">{d.day}</p>
                                <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase font-sans">{monthName(d.month).substring(0,3)}</p>
                             </div>
-                            {(['Dia', 'Noite'] as const).map(p => {
+                            {(['Manhã', 'Tarde', 'Noite'] as const).map(p => {
                                const s = shifts.find(item => item.period === p);
+                               const getTheme = () => {
+                                   if(p === 'Manhã') return 'bg-amber-50/30 dark:bg-amber-900/10 border-amber-100';
+                                   if(p === 'Tarde') return 'bg-sky-50/30 dark:bg-sky-900/10 border-sky-100';
+                                   return 'bg-purple-50/30 dark:bg-purple-900/10 border-purple-100';
+                               };
+                               const getIcon = () => {
+                                   if(p === 'Manhã') return 'fa-sun text-amber-500';
+                                   if(p === 'Tarde') return 'fa-cloud-sun text-sky-500';
+                                   return 'fa-moon text-purple-500';
+                               };
                                return (
                                  <div 
                                    key={p} 
                                    onClick={() => setActiveSlot({ date: d.dateStr, period: p })}
-                                   className={`flex-1 p-4 rounded-[2rem] border-2 cursor-pointer transition-all flex flex-col gap-3 min-h-[180px] hover:border-indigo-400 shadow-sm ${p === 'Dia' ? 'bg-amber-50/30 dark:bg-amber-900/10 border-amber-100 dark:border-amber-800' : 'bg-purple-50/30 dark:bg-purple-900/10 border-purple-100 dark:border-purple-800'}`}
+                                   className={`flex-1 p-3 rounded-[1.5rem] border-2 cursor-pointer transition-all flex flex-col gap-2 min-h-[140px] hover:border-indigo-400 shadow-sm ${getTheme()}`}
                                  >
                                     <div className="flex items-center justify-between">
-                                       <i className={`fas ${p === 'Dia' ? 'fa-sun text-amber-500' : 'fa-moon text-purple-500'} text-xs`}></i>
-                                       <span className="text-[9px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-tighter">{p}</span>
+                                       <i className={`fas ${getIcon()} text-xs`}></i>
+                                       <span className="text-[8px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-tighter">{p}</span>
                                     </div>
-                                    <div className="space-y-1.5">
+                                    <div className="space-y-1">
                                        {s?.staff.map(name => (
-                                         <div key={name} className="text-[10px] font-bold bg-white dark:bg-slate-800 p-1.5 rounded-lg shadow-sm border border-slate-100 dark:border-slate-700 truncate text-slate-800 dark:text-white" title={name}>
+                                         <div key={name} className="text-[9px] font-bold bg-white dark:bg-slate-800 p-1 rounded-lg shadow-sm border border-slate-100 dark:border-slate-700 truncate text-slate-800 dark:text-white" title={name}>
                                             {name.split(' ')[0]}
                                          </div>
                                        ))}
-                                       <div className="py-2 text-center text-slate-300 dark:text-slate-600"><i className="fas fa-plus-circle"></i></div>
+                                       <div className="py-1 text-center text-slate-300 dark:text-slate-600"><i className="fas fa-plus-circle text-[10px]"></i></div>
                                     </div>
                                  </div>
                                )
@@ -606,7 +622,6 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
         {currentTab === 'ajustes' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 animate-fadeIn pb-20">
-             {/* Card: Profissionais */}
              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
                 <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-user-md text-indigo-500"></i> Profissionais</h3>
                 <div className="space-y-4">
@@ -651,7 +666,6 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 </div>
              </div>
 
-             {/* Card: Condutas */}
              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
                 <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-clipboard-check text-emerald-500"></i> Condutas Terapêuticas</h3>
                 <div className="space-y-4">
@@ -696,7 +710,6 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 </div>
              </div>
 
-             {/* Card: Metas */}
              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
                 <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-bullseye text-amber-500"></i> Metas Assistenciais</h3>
                 <div className="space-y-4">
@@ -791,7 +804,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
               <div className="flex justify-between items-start mb-6">
                  <div>
                     <h3 className="font-bold text-2xl text-slate-800 dark:text-white leading-none">{activeSlot.date}</h3>
-                    <p className={`text-xs font-black uppercase tracking-[0.2em] mt-2 ${activeSlot.period === 'Dia' ? 'text-amber-600 dark:text-amber-400' : 'text-purple-600 dark:text-purple-400'}`}>
+                    <p className={`text-xs font-black uppercase tracking-[0.2em] mt-2 ${activeSlot.period === 'Manhã' ? 'text-amber-600' : activeSlot.period === 'Tarde' ? 'text-sky-600' : 'text-purple-600'}`}>
                       Plantão {activeSlot.period.toUpperCase()}
                     </p>
                  </div>
