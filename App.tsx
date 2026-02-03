@@ -222,21 +222,21 @@ const App: React.FC = () => {
       </aside>
 
       <main className="flex-1 flex flex-col h-screen overflow-hidden relative">
-        <header className="h-16 flex items-center justify-between px-8 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 z-30">
+        <header className="h-20 flex items-center justify-between px-8 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 z-30">
           <div className="flex items-center gap-6">
              <button onClick={() => setSidebarOpen(true)} className="lg:hidden text-slate-500 hover:text-brand-600 transition-colors"><i className="fas fa-bars"></i></button>
              <span className="hidden md:block text-slate-500 dark:text-slate-400 font-bold text-[10px] uppercase tracking-widest">{currentDate}</span>
           </div>
-          <div className="flex items-center gap-4">
-             <button onClick={() => setIsModalOpen(true)} className="text-slate-400 hover:text-brand-600 transition-colors"><i className="fas fa-bullhorn"></i></button>
-             <button onClick={() => setDarkMode(!darkMode)} className="text-slate-400 hover:text-brand-600 transition-colors">{darkMode ? <i className="fas fa-sun"></i> : <i className="fas fa-moon"></i>}</button>
-             <div className="h-6 w-px bg-slate-200 dark:bg-slate-800"></div>
-             <button onClick={() => setIsProfileModalOpen(true)} className="flex items-center gap-3 hover:opacity-80 transition-opacity">
+          <div className="flex items-center gap-6">
+             <button onClick={() => setIsModalOpen(true)} className="text-slate-400 hover:text-brand-600 transition-colors"><i className="fas fa-bullhorn text-2xl"></i></button>
+             <button onClick={() => setDarkMode(!darkMode)} className="text-slate-400 hover:text-brand-600 transition-colors">{darkMode ? <i className="fas fa-sun text-2xl"></i> : <i className="fas fa-moon text-2xl"></i>}</button>
+             <div className="h-10 w-px bg-slate-200 dark:bg-slate-800"></div>
+             <button onClick={() => setIsProfileModalOpen(true)} className="flex items-center gap-4 hover:opacity-80 transition-opacity">
                 <div className="text-right hidden sm:block">
-                    <p className="text-xs font-bold text-slate-800 dark:text-white leading-tight">{currentUser?.full_name?.split(' ')[0]}</p>
-                    <p className="text-[9px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest">{userRole}</p>
+                    <p className="text-sm font-bold text-slate-800 dark:text-white leading-tight">{currentUser?.full_name?.split(' ')[0]}</p>
+                    <p className="text-[10px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest">{userRole}</p>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 flex items-center justify-center font-bold text-xs overflow-hidden border border-brand-100 dark:border-brand-800/50 shadow-sm">
+                <div className="w-16 h-16 rounded-2xl bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 flex items-center justify-center font-bold text-lg overflow-hidden border-2 border-brand-100 dark:border-brand-800 shadow-md transition-all duration-300">
                    {currentUser?.avatar_url ? <img src={currentUser.avatar_url} className="w-full h-full object-cover" alt="avatar" /> : (currentUser?.full_name?.substring(0,2) || 'US')}
                 </div>
              </button>
