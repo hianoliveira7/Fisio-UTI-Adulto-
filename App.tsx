@@ -1,5 +1,4 @@
-
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks } from './services/api';
 import { Announcement, UserProfile, UserTask } from './types';
@@ -39,6 +38,7 @@ const App: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeView, setActiveView] = useState<ViewType>('home');
   const [activeCategory, setActiveCategory] = useState<Category>('tudo');
+  const [showPopupBar, setShowPopupBar] = useState(true);
   
   const [receivedTask, setReceivedTask] = useState<UserTask | null>(null);
 
@@ -113,21 +113,39 @@ const App: React.FC = () => {
     return () => subscription.unsubscribe();
   }, []);
 
+  const loadAnnouncements = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
+    try {
+      const data = await fetchAnnouncements();
+      setAnnouncements(data);
+    } catch (err) {
+      console.error("Erro ao carregar mural:", err);
+    } finally {
+      if (showLoading) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isLoggedIn) return;
-    const loadAnnouncements = async (showLoading = true) => {
-      if (showLoading) setLoading(true);
-      try {
-        const data = await fetchAnnouncements();
-        setAnnouncements(data);
-      } catch (err) {
-        console.error("Erro ao carregar mural:", err);
-      } finally {
-        if (showLoading) setLoading(false);
-      }
-    };
+    
     loadAnnouncements();
-  }, [isLoggedIn]);
+
+    const channel = supabase
+      .channel('realtime_announcements')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'announcements' },
+        () => {
+          loadAnnouncements(false);
+          setShowPopupBar(true);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isLoggedIn, loadAnnouncements]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -160,6 +178,12 @@ const App: React.FC = () => {
     if (searchTerm) items = items.filter(item => item.title.toLowerCase().includes(searchTerm.toLowerCase()));
     return items;
   }, [allResources, activeCategory, searchTerm]);
+
+  const activeAnnouncements = useMemo(() => 
+    announcements.filter(a => a.ativo !== false), 
+  [announcements]);
+
+  const latestAnnouncement = useMemo(() => activeAnnouncements[0], [activeAnnouncements]);
 
   const handleCardClick = (title: string, e: React.MouseEvent) => {
     if (title === "Admissões") { e.preventDefault(); setActiveView('admissions'); }
@@ -228,7 +252,10 @@ const App: React.FC = () => {
              <span className="hidden md:block text-slate-500 dark:text-slate-400 font-bold text-[10px] uppercase tracking-widest">{currentDate}</span>
           </div>
           <div className="flex items-center gap-6">
-             <button onClick={() => setIsModalOpen(true)} className="text-slate-400 hover:text-brand-600 transition-colors"><i className="fas fa-bullhorn text-2xl"></i></button>
+             <button onClick={() => setIsModalOpen(true)} className="relative text-slate-400 hover:text-brand-600 transition-colors">
+                <i className="fas fa-bullhorn text-2xl"></i>
+                {activeAnnouncements.length > 0 && <span className="absolute -top-1 -right-1 w-3 h-3 bg-rose-500 border-2 border-white dark:border-slate-900 rounded-full"></span>}
+             </button>
              <button onClick={() => setDarkMode(!darkMode)} className="text-slate-400 hover:text-brand-600 transition-colors">{darkMode ? <i className="fas fa-sun text-2xl"></i> : <i className="fas fa-moon text-2xl"></i>}</button>
              <div className="h-10 w-px bg-slate-200 dark:bg-slate-800"></div>
              <button onClick={() => setIsProfileModalOpen(true)} className="flex items-center gap-4 hover:opacity-80 transition-opacity">
@@ -253,7 +280,7 @@ const App: React.FC = () => {
                    activeView === 'protocols' ? <DocumentLibraryView category="protocolo" onBack={() => setActiveView('home')} /> :
                    activeView === 'studies' ? <DocumentLibraryView category="estudo" onBack={() => setActiveView('home')} /> :
                    activeView === 'evolution' ? <EvolutionView onBack={() => setActiveView('home')} userRole={userRole} /> :
-                    <div className="space-y-12 animate-fadeIn">
+                    <div className="space-y-12 animate-fadeIn pb-24">
                       <div className="relative">
                           <div className="relative rounded-[3rem] p-10 lg:p-16 overflow-hidden border border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 transition-all duration-500">
                               <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-l from-brand-50/40 dark:from-brand-900/10 to-transparent pointer-events-none"></div>
@@ -330,6 +357,36 @@ const App: React.FC = () => {
                   </footer>
             </div>
         </div>
+
+        {/* Barra Pop-up de Avisos - Superior Direita */}
+        {activeView === 'home' && latestAnnouncement && showPopupBar && (
+          <div className="fixed top-24 right-6 w-full max-w-md px-4 z-[60] animate-fadeIn">
+              <div className={`flex items-center gap-4 p-4 rounded-3xl border shadow-2xl backdrop-blur-xl bg-white/90 dark:bg-slate-900/90 transition-all ${
+                  latestAnnouncement.prioridade?.toLowerCase().includes('alta') ? 'border-rose-500/50' : 
+                  latestAnnouncement.prioridade?.toLowerCase().includes('baixa') ? 'border-sky-400/50' : 'border-amber-400/50'
+              }`}>
+                  <div className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center text-xl shadow-lg ${
+                      latestAnnouncement.prioridade?.toLowerCase().includes('alta') ? 'bg-rose-500 text-white' : 
+                      latestAnnouncement.prioridade?.toLowerCase().includes('baixa') ? 'bg-sky-400 text-white' : 'bg-amber-400 text-white'
+                  }`}>
+                      <i className="fas fa-bullhorn animate-bounce"></i>
+                  </div>
+                  <div className="flex-1 overflow-hidden cursor-pointer" onClick={() => setIsModalOpen(true)}>
+                      <div className="flex items-center gap-2 mb-0.5">
+                          <h4 className="font-bold text-slate-800 dark:text-white text-sm truncate">{latestAnnouncement.titulo}</h4>
+                          <span className="text-[8px] font-black uppercase text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-md">{latestAnnouncement.data}</span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 font-medium">{latestAnnouncement.mensagem}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                      <button onClick={() => setIsModalOpen(true)} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-[9px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-300 transition-all">Ver Todos</button>
+                      <button onClick={() => setShowPopupBar(false)} className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all">
+                          <i className="fas fa-times"></i>
+                      </button>
+                  </div>
+              </div>
+          </div>
+        )}
       </main>
 
       <AnnouncementsModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} announcements={announcements} loading={loading} />

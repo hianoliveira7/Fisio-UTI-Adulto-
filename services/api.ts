@@ -166,17 +166,28 @@ export const fetchAnnouncements = async (): Promise<Announcement[]> => {
   if (error) return [];
   return (data || []).map((item: any): Announcement => ({
     id: item.id,
-    titulo: item.title,
-    mensagem: item.message,
-    prioridade: item.priority,
-    ativo: item.active,
-    data: new Date(item.created_at).toLocaleDateString('pt-BR')
+    titulo: item.title || item.titulo,
+    mensagem: item.message || item.mensagem,
+    prioridade: item.priority || item.prioridade,
+    ativo: item.active !== undefined ? item.active : (item.ativo !== undefined ? item.ativo : true),
+    data: item.created_at ? new Date(item.created_at).toLocaleDateString('pt-BR') : 'Sem data'
   }));
 };
 
 export const createAnnouncement = async (title: string, message: string, priority: string) => {
-  const { data, error } = await supabase.from('announcements').insert([{ title, message, priority, active: true }]);
-  if (error) throw error;
+  const payload: any = { title, message, priority, active: true };
+  const { data, error } = await supabase.from('announcements').insert([payload]).select();
+  
+  if (error) {
+    // Erro 42703 é "coluna indefinida" - Tenta fallback para português se as colunas estiverem em português no banco
+    if (error.code === '42703') {
+      const ptPayload = { titulo: title, mensagem: message, prioridade: priority, ativo: true };
+      const { data: retryData, error: retryError } = await supabase.from('announcements').insert([ptPayload]).select();
+      if (retryError) throw retryError;
+      return retryData;
+    }
+    throw error;
+  }
   return data;
 };
 
@@ -187,7 +198,14 @@ export const deleteAnnouncement = async (id: number) => {
 
 export const toggleAnnouncementStatus = async (id: number, currentStatus: boolean) => {
   const { error } = await supabase.from('announcements').update({ active: !currentStatus }).eq('id', id);
-  if (error) throw error;
+  if (error) {
+    if (error.code === '42703') {
+       const { error: retryError } = await supabase.from('announcements').update({ ativo: !currentStatus }).eq('id', id);
+       if (retryError) throw retryError;
+       return;
+    }
+    throw error;
+  }
 };
 
 export const fetchDocuments = async (): Promise<DocumentItem[]> => {
