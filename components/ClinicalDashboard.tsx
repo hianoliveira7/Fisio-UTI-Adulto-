@@ -142,7 +142,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm animate-slideUp">
             <div className="text-center mb-12">
                 <h4 className="text-2xl font-display font-bold text-slate-800 dark:text-white">Relatório de Evolução Funcional</h4>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Status de melhora global (MRC e FSS)</p>
+                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Status de melhora global (MRC e IMS)</p>
             </div>
             
             <div className="max-w-3xl mx-auto space-y-10">
@@ -176,8 +176,8 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
                     <thead>
                         <tr className="bg-slate-50 dark:bg-slate-950/50 text-[10px] font-black text-slate-400 uppercase tracking-widest">
                             <th className="px-6 py-5">Paciente</th>
-                            <th className="px-6 py-5">Admissão (MRC/FSS)</th>
-                            <th className="px-6 py-5">Atual (MRC/FSS)</th>
+                            <th className="px-6 py-5">Admissão (MRC/IMS)</th>
+                            <th className="px-6 py-5">Atual (MRC/IMS)</th>
                             <th className="px-6 py-5 text-center">Status Motor</th>
                             <th className="px-6 py-5 text-center">Tempo VM</th>
                             <th className="px-6 py-5 text-right">Ações</th>
@@ -194,8 +194,8 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
                                             <p className="text-[10px] text-slate-400 font-bold uppercase">Posto {p.posto} • L-{p.leito}</p>
                                         </div>
                                     </td>
-                                    <td className="px-6 py-5 text-xs font-bold text-slate-500">{p.admissionMRC} pts / {p.admissionFSS} pts</td>
-                                    <td className="px-6 py-5 text-xs font-bold text-slate-800 dark:text-white">{p.lastMRC} pts / {p.lastFSS} pts</td>
+                                    <td className="px-6 py-5 text-xs font-bold text-slate-500">{p.admissionMRC} pts / {p.admissionIMS} pts</td>
+                                    <td className="px-6 py-5 text-xs font-bold text-slate-800 dark:text-white">{p.lastMRC} pts / {p.lastIMS} pts</td>
                                     <td className="px-6 py-5 text-center">
                                         {p.alerts.motorRegression ? (
                                             <span className="px-3 py-1 rounded-full bg-rose-50 text-rose-600 text-[9px] font-black uppercase flex items-center justify-center gap-1 w-fit mx-auto border border-rose-100">

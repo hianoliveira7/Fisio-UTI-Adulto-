@@ -424,7 +424,7 @@ export const fetchAuditedAdmissions = async () => {
         if (!adm.birth_date) missing.push('Data Nasc.');
         if (!adm.height_cm) missing.push('Estatura');
         if (!adm.diagnostico) missing.push('Diagnóstico');
-        if (adm.fss_score === null || adm.fss_score === undefined) missing.push('Score FSS');
+        if (adm.ims_score === null || adm.ims_score === undefined) missing.push('Score IMS');
         if (adm.mrc_score === null || adm.mrc_score === undefined) missing.push('Score MRC');
         if (adm.is_vm === null || adm.is_vm === undefined) missing.push('Status VM');
         
