@@ -1,14 +1,10 @@
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.7';
+import { createClient } from '@supabase/supabase-js';
 
 /**
  * CONFIGURAÇÃO DO SUPABASE PARA VERCEL
- * 
- * Verificamos a existência de import.meta.env antes de acessar as chaves
- * para evitar erros em ambientes onde o objeto não está definido (como em pré-renderização ou builds específicos).
  */
 
-// Extraímos o objeto env com segurança
 const env = (import.meta as any)?.env;
 
 const supabaseUrl = 
@@ -22,7 +18,7 @@ const supabaseAnonKey =
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
-    storage: window.sessionStorage, // Mantém sessão apenas enquanto a aba estiver aberta
+    storage: window.sessionStorage,
     autoRefreshToken: true,
     detectSessionInUrl: true
   }

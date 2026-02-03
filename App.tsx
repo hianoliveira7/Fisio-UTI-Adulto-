@@ -1,23 +1,24 @@
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks, markTaskAsRead } from './services/api.ts';
-import { Announcement, ResourceItem, UserProfile, UserTask } from './types.ts';
-import { supabase } from './lib/supabase.ts';
-import QuickActionCard from './components/QuickActionCard.tsx';
-import AnnouncementsModal from './components/AnnouncementsModal.tsx';
-import UserProfileModal from './components/UserProfileModal.tsx';
-import SendPendencyModal from './components/SendPendencyModal.tsx';
-import SearchBar from './components/SearchBar.tsx';
-import AdmissionsView from './components/AdmissionsView.tsx';
-import MonitoringView from './components/MonitoringView.tsx';
-import EvolutionView from './components/EvolutionView.tsx';
-import LoginScreen from './components/LoginScreen.tsx';
-import AdminDashboard from './components/AdminDashboard.tsx';
-import UserRosterView from './components/UserRosterView.tsx';
-import CalculatorsView from './components/CalculatorsView.tsx';
-import HacorCalculatorView from './components/HacorCalculatorView.tsx';
-import DocumentLibraryView from './components/DocumentLibraryView.tsx';
-import { MAIN_TOOLS, PROTOCOLS, QUICK_LINKS, EVOLUTION_LINKS, STATION_LINKS, ATTENDANCE_LINKS } from './constants.tsx';
+import React, { useState, useEffect, useMemo } from 'react';
+import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
+import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks } from './services/api';
+import { Announcement, UserProfile, UserTask } from './types';
+import { supabase } from './lib/supabase';
+import QuickActionCard from './components/QuickActionCard';
+import AnnouncementsModal from './components/AnnouncementsModal';
+import UserProfileModal from './components/UserProfileModal';
+import SendPendencyModal from './components/SendPendencyModal';
+import SearchBar from './components/SearchBar';
+import AdmissionsView from './components/AdmissionsView';
+import MonitoringView from './components/MonitoringView';
+import EvolutionView from './components/EvolutionView';
+import LoginScreen from './components/LoginScreen';
+import AdminDashboard from './components/AdminDashboard';
+import UserRosterView from './components/UserRosterView';
+import CalculatorsView from './components/CalculatorsView';
+import HacorCalculatorView from './components/HacorCalculatorView';
+import DocumentLibraryView from './components/DocumentLibraryView';
+import { MAIN_TOOLS, PROTOCOLS, QUICK_LINKS, EVOLUTION_LINKS, ATTENDANCE_LINKS } from './constants';
 
 type Category = 'tudo' | 'rotina' | 'diretrizes' | 'sistemas' | 'gestao';
 type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evolution' | 'calculators' | 'hacor' | 'protocols' | 'studies';
@@ -41,10 +42,8 @@ const App: React.FC = () => {
   
   const [receivedTask, setReceivedTask] = useState<UserTask | null>(null);
 
-  // Fix: Check if profile has mandatory fields for assistential work as required by UserProfileModal
   const isProfileIncomplete = useMemo(() => {
     if (!currentUser) return false;
-    // Check for required fields defined in UserProfileModal: full_name, phone, professional_register, avatar_url, specialty
     return !currentUser.full_name || 
            !currentUser.phone || 
            !currentUser.professional_register || 
@@ -101,7 +100,7 @@ const App: React.FC = () => {
     };
     handleInitialSession();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event: AuthChangeEvent, session: Session | null) => {
       if (event === 'SIGNED_IN' && session) {
         validateAndFetchProfile(session.user.id);
       } else if (event === 'SIGNED_OUT') {
@@ -238,7 +237,7 @@ const App: React.FC = () => {
                     <p className="text-[9px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest">{userRole}</p>
                 </div>
                 <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 flex items-center justify-center font-bold text-xs overflow-hidden border border-brand-100 dark:border-brand-800/50 shadow-sm">
-                   {currentUser?.avatar_url ? <img src={currentUser.avatar_url} className="w-full h-full object-cover" /> : (currentUser?.full_name?.substring(0,2) || 'US')}
+                   {currentUser?.avatar_url ? <img src={currentUser.avatar_url} className="w-full h-full object-cover" alt="avatar" /> : (currentUser?.full_name?.substring(0,2) || 'US')}
                 </div>
              </button>
           </div>
@@ -289,7 +288,6 @@ const App: React.FC = () => {
                                        </div>
                                   </div>
                                   
-                                  {/* Elemento Decorativo Estético Substituindo o Mascote */}
                                   <div className="hidden lg:flex shrink-0 w-80 h-80 items-center justify-center relative">
                                       <div className="absolute inset-0 bg-brand-600/5 dark:bg-brand-400/5 rounded-full animate-pulse"></div>
                                       <div className="w-56 h-56 rounded-[3rem] bg-gradient-to-br from-brand-50 to-white dark:from-slate-800 dark:to-slate-900 flex items-center justify-center shadow-inner border border-brand-100 dark:border-brand-800 relative z-10 rotate-3">

@@ -1,16 +1,23 @@
 
-// Fix: Removed non-existent import DetailedPatientMetric from types.ts
-import { Announcement, DashboardData, DutyShift, ClinicalMetrics, DocumentItem, UserTask } from '../types';
+import { Announcement, DashboardData, DutyShift, ClinicalMetrics, DocumentItem, UserTask, UserProfile } from '../types';
 import { supabase } from '../lib/supabase';
 
-export const fetchProfiles = async () => {
+export const fetchProfiles = async (): Promise<UserProfile[]> => {
   const { data, error } = await supabase.from('profiles').select('*').order('full_name');
   if (error) throw error;
-  return (data || []).map(p => ({
-    ...p,
+  return (data || []).map((p: any): UserProfile => ({
+    id: p.id,
+    email: p.email || 'E-mail não registrado',
+    full_name: p.full_name,
+    role: (p.role || 'user').toLowerCase() as 'admin' | 'user',
     is_approved: p.is_approved === true || p.role === 'admin',
-    role: (p.role || 'user').toLowerCase(),
-    email: p.email || 'E-mail não registrado'
+    avatar_url: p.avatar_url,
+    phone: p.phone,
+    professional_register: p.professional_register,
+    birth_date: p.birth_date,
+    specialty: p.specialty,
+    emergency_contact: p.emergency_contact,
+    created_at: p.created_at
   }));
 };
 
@@ -22,7 +29,7 @@ export const fetchUserProfile = async (userId: string) => {
 
 export const updateUserProfile = async (
   userId: string, 
-  updates: any
+  updates: Partial<UserProfile>
 ) => {
   const { data, error } = await supabase.from('profiles').update(updates).eq('id', userId).select();
   if (error) throw error;
@@ -70,7 +77,7 @@ export const fetchMyPendingTasks = async (userId: string): Promise<UserTask[]> =
     .eq('is_read', false)
     .order('created_at', { ascending: false });
   if (error) return [];
-  return data || [];
+  return (data || []) as UserTask[];
 };
 
 export const markTaskAsRead = async (taskId: string) => {
@@ -90,7 +97,6 @@ export const uploadUserAvatar = async (userId: string, file: File) => {
   const fileExt = file.name.split('.').pop();
   const fileName = `${userId}-${Date.now()}.${fileExt}`;
 
-  // Upload para o bucket 'avatars' específico
   const { error: uploadError } = await supabase.storage
     .from('avatars')
     .upload(fileName, file, {
@@ -123,7 +129,12 @@ export const updateUserRole = async (userId: string, newRole: 'admin' | 'user') 
 export const fetchGlobalRoster = async (monthYear: string): Promise<DutyShift[]> => {
   const { data, error } = await supabase.from('roster').select('*').eq('month_year', monthYear);
   if (error) return [];
-  return data.map(item => ({ id: item.id, date: item.date, period: item.period, staff: item.staff }));
+  return (data || []).map((item: any): DutyShift => ({ 
+    id: item.id, 
+    date: item.date, 
+    period: item.period as 'Dia' | 'Noite', 
+    staff: item.staff 
+  }));
 };
 
 export const saveGlobalRoster = async (monthYear: string, shifts: DutyShift[]) => {
@@ -134,11 +145,11 @@ export const saveGlobalRoster = async (monthYear: string, shifts: DutyShift[]) =
     
   if (deleteError) throw deleteError;
   
-  const activeShifts = shifts.filter(s => s.staff && s.staff.length > 0);
+  const activeShifts = shifts.filter((s: DutyShift) => s.staff && s.staff.length > 0);
   
   if (activeShifts.length === 0) return [];
   
-  const payload = activeShifts.map(s => ({
+  const payload = activeShifts.map((s: DutyShift) => ({
     month_year: monthYear,
     date: s.date,
     period: s.period,
@@ -153,7 +164,7 @@ export const saveGlobalRoster = async (monthYear: string, shifts: DutyShift[]) =
 export const fetchAnnouncements = async (): Promise<Announcement[]> => {
   const { data, error } = await supabase.from('announcements').select('*').order('created_at', { ascending: false });
   if (error) return [];
-  return data.map(item => ({
+  return (data || []).map((item: any): Announcement => ({
     id: item.id,
     titulo: item.title,
     mensagem: item.message,
@@ -182,7 +193,7 @@ export const toggleAnnouncementStatus = async (id: number, currentStatus: boolea
 export const fetchDocuments = async (): Promise<DocumentItem[]> => {
   const { data, error } = await supabase.from('documents').select('*').order('created_at', { ascending: false });
   if (error) return [];
-  return data || [];
+  return (data || []) as DocumentItem[];
 };
 
 export const uploadDocument = async (file: File, category: 'protocolo' | 'estudo', folder: string) => {
@@ -239,7 +250,7 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
   const { data: evolutions, error: evoError } = await supabase.from('evolutions').select('*').order('created_at', { ascending: true });
   if (evoError) throw evoError;
 
-  const activePatientsInRange = admissions.filter(adm => {
+  const activePatientsInRange = (admissions || []).filter((adm: any) => {
     const created = new Date(adm.created_at);
     return created <= endDate;
   });
@@ -257,7 +268,6 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
     'Traqueostomia': 0
   };
   
-  // Atualizado para incluir postos de 1 a 5 e compatibilidade com A/B
   const wardOutcomes: Record<string, any> = {
     '1': { Alta: 0, Óbito: 0, Evasão: 0 },
     '2': { Alta: 0, Óbito: 0, Evasão: 0 },
@@ -272,13 +282,13 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
   let stableFunc = 0;
   let worsenedFunc = 0;
 
-  const processedPatients = activePatientsInRange.map(adm => {
-    const pEvos = evolutions.filter(e => e.admission_id === adm.id);
-    const vmDates = new Set(pEvos.filter(e => e.is_vm).map(e => e.created_at.split('T')[0]));
+  const processedPatients = activePatientsInRange.map((adm: any) => {
+    const pEvos = (evolutions || []).filter((e: any) => e.admission_id === adm.id);
+    const vmDates = new Set(pEvos.filter((e: any) => e.is_vm).map((e: any) => e.created_at.split('T')[0]));
     const daysInVM = vmDates.size;
 
     if (adm.is_vm && adm.data_intubacao) {
-      const firstTreEvo = pEvos.find(e => e.tre_elegivel);
+      const firstTreEvo = pEvos.find((e: any) => e.tre_elegivel);
       if (firstTreEvo && firstTreEvo.data_tre) {
         const iotDate = new Date(adm.data_intubacao);
         const treDate = new Date(firstTreEvo.data_tre);
@@ -288,7 +298,7 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
       }
     }
 
-    pEvos.forEach(e => {
+    pEvos.forEach((e: any) => {
         if (e.houve_aspiracao) accidentalExtubations++;
         if (e.tre_elegivel === false && e.motivo_nao_tre) {
             treNotDoneReasons[e.motivo_nao_tre] = (treNotDoneReasons[e.motivo_nao_tre] || 0) + 1;
@@ -309,7 +319,6 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
     const initialMRC = adm.mrc_score || 0;
     const finalMRC = lastEvo?.forca_muscular || initialMRC;
     
-    // Trocado de FSS para IMS na lógica de análise funcional
     const initialIMS = adm.ims_score || 0;
     const finalIMS = lastEvo?.ims_score || initialIMS;
 
@@ -334,7 +343,7 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
       lastMRC: finalMRC,
       admissionIMS: initialIMS,
       lastIMS: finalIMS,
-      failedExtubation: pEvos.some(e => e.falha_extubacao),
+      failedExtubation: pEvos.some((e: any) => e.falha_extubacao),
       alerts: {
         prolongedVM: daysInVM > 7,
         criticalVM: daysInVM > 14,
@@ -344,17 +353,17 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
     };
   });
 
-  const totalAdm = processedPatients.filter(p => p.type === 'admissao').length;
-  const inVMCount = processedPatients.filter(p => p.daysInVM > 0).length;
+  const totalAdm = processedPatients.filter((p: any) => p.type === 'admissao').length;
+  const inVMCount = processedPatients.filter((p: any) => p.daysInVM > 0).length;
 
   return {
     timeframe,
     stats: {
         totalPatients: processedPatients.length,
-        avgVMTime: inVMCount > 0 ? (processedPatients.reduce((acc, p) => acc + p.daysInVM, 0) / inVMCount).toFixed(1) : '0',
+        avgVMTime: inVMCount > 0 ? (processedPatients.reduce((acc: number, p: any) => acc + p.daysInVM, 0) / inVMCount).toFixed(1) : '0',
         avgTimeToFirstTre: treCount > 0 ? (totalTimeToFirstTre / treCount).toFixed(1) : 'N/A',
         accidentalExtubations,
-        totalTRENotDone: Object.values(treNotDoneReasons).reduce((a, b) => a + b, 0)
+        totalTRENotDone: Object.values(treNotDoneReasons).reduce((a: number, b: number) => a + b, 0)
     },
     fimVmBreakdown,
     treNotDoneReasons,
@@ -366,14 +375,14 @@ export const fetchRealAnalytics = async (month: number, year: number, timeframe:
         total: processedPatients.length
     },
     alerts: {
-        prolongedVM: processedPatients.filter(p => p.alerts.prolongedVM).length,
-        motorRegression: processedPatients.filter(p => p.alerts.motorRegression).length,
-        criticalPatients: processedPatients.filter(p => p.alerts.criticalVM || p.failedExtubation).length
+        prolongedVM: processedPatients.filter((p: any) => p.alerts.prolongedVM).length,
+        motorRegression: processedPatients.filter((p: any) => p.alerts.motorRegression).length,
+        criticalPatients: processedPatients.filter((p: any) => p.alerts.criticalVM || p.failedExtubation).length
     },
     patientList: processedPatients,
     comparison: {
       admissionsHistory: [10, 12, 8, 14, 11, totalAdm],
-      vmTimeHistory: [4.5, 4.0, 5.2, 4.1, 3.8, inVMCount > 0 ? parseFloat((processedPatients.reduce((acc, p) => acc + p.daysInVM, 0) / inVMCount).toFixed(1)) : 0]
+      vmTimeHistory: [4.5, 4.0, 5.2, 4.1, 3.8, inVMCount > 0 ? parseFloat((processedPatients.reduce((acc: number, p: any) => acc + p.daysInVM, 0) / inVMCount).toFixed(1)) : 0]
     }
   };
 };
@@ -410,7 +419,7 @@ export const fetchAuditedAdmissions = async () => {
     
     if (error) throw error;
 
-    const audited = data.map(adm => {
+    const audited = (data || []).map((adm: any) => {
         const missing = [];
         if (!adm.birth_date) missing.push('Data Nasc.');
         if (!adm.height_cm) missing.push('Estatura');

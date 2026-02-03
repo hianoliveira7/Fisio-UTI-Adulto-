@@ -1,6 +1,7 @@
+
 import React, { useState, useEffect, useMemo } from 'react';
-import { fetchDocuments } from '../services/api.ts';
-import { DocumentItem } from '../types.ts';
+import { fetchDocuments } from '../services/api';
+import { DocumentItem } from '../types';
 
 interface Props {
   category: 'protocolo' | 'estudo';
@@ -35,7 +36,7 @@ const DocumentLibraryView: React.FC<Props> = ({ category, onBack }) => {
           <button onClick={onBack} className="w-12 h-12 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:text-indigo-600 transition-all shadow-sm"><i className="fas fa-arrow-left"></i></button>
           <div>
             <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white leading-none uppercase">{category}s</h2>
-            <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-2">Biblioteca Digital UTI Pediátrica</p>
+            <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-2">Biblioteca Digital UTI Adulto</p>
           </div>
         </div>
         <div className="relative w-64">

@@ -40,7 +40,7 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
         fetchProfiles(),
         fetchAdmissions()
       ]).then(([profilesData, admissionsData]) => {
-        setUsers(profilesData.filter(u => u.id !== currentUserId && u.is_approved));
+        setUsers(profilesData.filter((u: UserProfile) => u.id !== currentUserId && u.is_approved));
         setPatients(admissionsData || []);
       });
     }
@@ -112,7 +112,7 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
                 className="w-full p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border-none outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-sm"
               >
                 <option value="">Selecione o profissional...</option>
-                {users.map(u => (
+                {users.map((u: UserProfile) => (
                   <option key={u.id} value={u.id}>{u.full_name}</option>
                 ))}
               </select>
@@ -144,8 +144,8 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
                 >
                   <option value="">Nenhum</option>
                   {patients
-                    .filter(p => !selectedPosto || p.posto === selectedPosto)
-                    .map(p => (
+                    .filter((p: any) => !selectedPosto || p.posto === selectedPosto)
+                    .map((p: any) => (
                       <option key={p.id} value={p.patient_name}>{p.patient_name} ({p.leito})</option>
                   ))}
                 </select>
