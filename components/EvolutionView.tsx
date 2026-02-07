@@ -131,6 +131,14 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     return () => clearTimeout(handler);
   }, [searchQuery, selectedPatient]);
 
+  // Automação do desfecho Óbito quando o motivo do fim de VM é Óbito
+  useEffect(() => {
+    if (motivoFimVM === 'Óbito') {
+      setDesfechoPlantao('Óbito');
+      setDataDesfecho(new Date().toLocaleString('pt-BR'));
+    }
+  }, [motivoFimVM]);
+
   useEffect(() => {
     if (selectedPatient) {
       if (selectedPatient.posto) {
@@ -232,7 +240,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     }
     if (fimVM) sbar += `EXTUBAÇÃO/FIM VM: Sim - ${motivoFimVM}\n`;
     if (falhaExtubacao || isFalhaExtubacaoReint) sbar += `FALHA DE EXTUBAÇÃO: Sim - ${motivoFalhaExt}\n`;
-    if (houveAspiracao) sbar += `EXTUBAÇÃO ACIDENTAL: Sim\n`;
+    if (houveAspiracao || motivoFimVM === 'Extubação acidental') sbar += `EXTUBAÇÃO ACIDENTAL: Sim\n`;
     
     // Novo registro no SBAR para intubação
     if (novaIntubacao) {
@@ -243,7 +251,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     }
 
     sbar += `\n${divider}EVOLUÇÃO E CONDUTA\n${divider}`;
-    sbar += `OBSERVAÇÕES: ${obs[turno as 'Dia'|'Noite'] || 'Sem intercorrências.'}\n`;
+    sbar += `OBSERVAÇÕES: ${obs[turno as 'Day'|'Noite'] || 'Sem intercorrências.'}\n`;
     sbar += `CONDUTA MOTORA: ${recomendaMotoras.join(', ') || 'Posicionamento'}\n`;
     sbar += `CONDUTA RESP: ${recomendaResp.join(', ') || 'Monitorização'}\n`;
     if (desfechoPlantao !== 'Nenhum') sbar += `\nDESFECHO FINAL: ${desfechoPlantao.toUpperCase()} em ${dataDesfecho}\n`;
@@ -271,10 +279,9 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
       tre_elegivel: treElegivel === true, data_tre: dataTre || null, motivo_nao_tre: motivoNaoTre || null,
       fim_vm: fimVM === true, motivo_fim_vm: motivoFimVM || null, falha_extubacao: (falhaExtubacao === true || isFalhaExtubacaoReint === true),
       data_falha_ext: null, motivo_falha_ext: motivoFalhaExt || null,
-      houve_aspiracao: houveAspiracao === true,
+      houve_aspiracao: houveAspiracao === true || motivoFimVM === 'Extubação acidental',
       data_aspiracao: dataAspiracao || null, desfecho_plantao: desfechoPlantao === 'Nenhum' ? 'CONTINUANTE' : desfechoPlantao,
       data_desfecho: dataDesfecho || null, condutas_motoras: recomendaMotoras, condutas_resp: recomendaResp, created_at: now,
-      // Novos campos para persistência
       nova_intubacao: novaIntubacao === true,
       is_reintubacao: isReintubacao === true,
       is_falha_extubacao_reint: isFalhaExtubacaoReint === true,
@@ -283,7 +290,9 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     };
     try {
       await saveEvolution(payload);
-      if (fimVM === true) { await updateAdmission(selectedPatient.id, { data_extubacao: now }); }
+      if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 
+          await updateAdmission(selectedPatient.id, { data_extubacao: now }); 
+      }
       setReportText(generateSBAR());
       setShowReport(true);
     } catch (err: any) {
@@ -411,7 +420,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
 
       <form onSubmit={handleFinish} className="space-y-10 max-w-5xl mx-auto w-full">
         {activeSection === 'identificacao' && (
-          <div className="space-y-6 animate-slideUp">
+          <div className="space-y-6 animate-fadeIn">
             <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
               <h3 className="text-xl font-display font-bold text-indigo-600 dark:text-indigo-400 mb-8 flex items-center gap-3">Identificação e Equipe</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
@@ -486,7 +495,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
         )}
 
         {activeSection === 'avaliacao' && (
-          <div className="space-y-8 animate-slideUp">
+          <div className="space-y-8 animate-fadeIn">
             <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
               <h4 className="text-[11px] font-black text-indigo-500 dark:text-indigo-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-brain"></i> Avaliação Neurológica</h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -537,7 +546,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                 </select>
             </div>
 
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm relative z-10">
               <h4 className="text-[11px] font-black text-rose-500 dark:text-rose-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-heartbeat"></i> Avaliação Cardiovascular</h4>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div>
@@ -572,15 +581,15 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm relative z-20">
               <h4 className="text-[11px] font-black text-cyan-600 dark:text-cyan-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-lungs"></i> Avaliação Respiratória</h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-                <div>
+                <div className="relative z-30">
                   <p className="text-sm font-bold text-slate-800 dark:text-white mb-4">Suporte Ventilatório</p>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => {setIsVM(true); setHasOutroDisp(null);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Em VM</button>
-                    <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(true);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs ${isVM === false && hasOutroDisp ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Oxigenioterapia</button>
-                    <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(false);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs ${isVM === false && !hasOutroDisp ? 'bg-emerald-600 border-emerald-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Ar Ambiente</button>
+                  <div className="flex flex-wrap gap-2 pointer-events-auto">
+                    <button type="button" onClick={() => {setIsVM(true); setHasOutroDisp(null);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Em VM</button>
+                    <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(true);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && hasOutroDisp ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Oxigenioterapia</button>
+                    <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(false);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && !hasOutroDisp ? 'bg-emerald-600 border-emerald-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Ar Ambiente</button>
                   </div>
                 </div>
                 <div className="space-y-4">
@@ -654,7 +663,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
         )}
         
         {activeSection === 'imagens' && (
-           <div className="space-y-8 animate-slideUp">
+           <div className="space-y-8 animate-fadeIn">
              <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
                 <h4 className="text-[11px] font-black text-slate-600 dark:text-slate-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-x-ray"></i> Exames de Imagem</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -667,7 +676,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
         )}
 
         {activeSection === 'funcionalidade' && (
-           <div className="space-y-8 animate-slideUp">
+           <div className="space-y-8 animate-fadeIn">
              <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
                 <h4 className="text-[11px] font-black text-amber-600 dark:text-amber-500 uppercase mb-8 flex items-center gap-2"><i className="fas fa-running"></i> Funcionalidade (IMS)</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -698,7 +707,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
         )}
 
         {activeSection === 'ocorrencias' && (
-           <div className="space-y-8 animate-slideUp">
+           <div className="space-y-8 animate-fadeIn">
              <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
                 <h3 className="text-xl font-display font-bold text-rose-600 dark:text-rose-500 mb-10">Ocorrências e Desfechos</h3>
                 
@@ -709,7 +718,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                             <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">TRE Realizado?</p>
                             <div className="flex gap-4 mb-4">
                                 <button type="button" onClick={() => { setTreElegivel(true); setDataTre(new Date().toISOString().split('T')[0]); setMotivoNaoTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                <button type="button" onClick={() => { setTreElegivel(false); setDataTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === false ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                <button type="button" onClick={() => { setTreElegivel(false); setDataTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === false ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                             </div>
                             {treElegivel === false && (
                                 <select value={motivoNaoTre} onChange={e => setMotivoNaoTre(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
@@ -732,32 +741,24 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                             <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Extubação/Fim de VM?</p>
                             <div className="flex gap-4 mb-4">
                                 <button type="button" onClick={() => setFimVM(true)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                <button type="button" onClick={() => setFimVM(false)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === false ? 'bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                <button type="button" onClick={() => { setFimVM(false); setMotivoFimVM(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === false ? 'bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                             </div>
                             {fimVM === true && (
-                                <select value={motivoFimVM} onChange={e => setModoVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
+                                <select value={motivoFimVM} onChange={e => setMotivoFimVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
                                     <option value="">Selecione o motivo...</option>
-                                    <option value="Sucesso no Desmame">Sucesso no Desmame</option>
-                                    <option value="Extubação Paliativa">Extubação Paliativa</option>
+                                    <option value="Extubação">Extubação</option>
+                                    <option value="Extubação a critério médico">Extubação a critério médico</option>
+                                    <option value="Fim de desmame ventilatório (só coloque esse motivo após paciente 48hs fora da vm)">Fim de desmame ventilatório (só coloque esse motivo após paciente 48hs fora da vm)</option>
+                                    <option value="Extubação acidental">Extubação acidental</option>
                                     <option value="Óbito">Óbito</option>
-                                    <option value="Traqueostomia">Traqueostomia</option>
                                 </select>
                             )}
-                        </div>
-
-                        <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                            <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Extubação Acidental?</p>
-                            <div className="flex gap-4">
-                                <button type="button" onClick={() => setHouveAspiracao(true)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${houveAspiracao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                <button type="button" onClick={() => setHouveAspiracao(false)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${houveAspiracao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
-                            </div>
                         </div>
                       </>
                     )}
 
                     {!isVM && (
                       <>
-                        {/* Se estiver em Ar Ambiente (isVM=false e hasOutroDisp=false), mostra fluxo de Nova Intubação */}
                         {!hasOutroDisp ? (
                           <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
                             <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Nova Intubação?</p>
@@ -826,7 +827,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                       </>
                     )}
 
-                    {modoVM !== 'Óbito' && (
+                    {/* Campo Desfecho Geral do Plantão - Oculto se motivo for Óbito */}
+                    {motivoFimVM !== 'Óbito' && (
                       <div className="p-6 bg-slate-100 dark:bg-slate-950 rounded-3xl mt-6 animate-fadeIn shadow-inner">
                           <p className="font-bold text-sm uppercase tracking-widest text-slate-700 dark:text-slate-200 mb-4">Desfecho Geral do Plantão</p>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -843,7 +845,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
         )}
 
         {activeSection === 'periodo' && (
-          <div className="space-y-8 animate-slideUp">
+          <div className="space-y-8 animate-fadeIn">
             <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
               <div className="flex items-center justify-between mb-8">
                 <h4 className="text-[10px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest">Relatório por Turno</h4>
@@ -860,7 +862,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
         )}
 
         {activeSection === 'recomendacoes' && (
-          <div className="space-y-10 animate-slideUp">
+          <div className="space-y-10 animate-fadeIn">
             <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
               <h3 className="text-xl font-display font-bold text-emerald-600 dark:text-emerald-500 mb-10">Condutas Aplicadas</h3>
               

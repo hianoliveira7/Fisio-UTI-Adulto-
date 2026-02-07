@@ -71,6 +71,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
   const [dashMonth, setDashMonth] = useState(new Date().getMonth());
   const [dashYear, setDashYear] = useState(new Date().getFullYear());
+  const [dashPosto, setDashPosto] = useState('todos');
 
   const [newCondName, setNewCondName] = useState('');
   const [newCondType, setNewCondType] = useState<'motora' | 'respiratoria'>('motora');
@@ -85,7 +86,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     setLoading(true);
     try {
       const results = await Promise.allSettled([
-        fetchRealAnalytics(dashMonth, dashYear),
+        fetchRealAnalytics(dashMonth, dashYear, dashPosto),
         fetchAnnouncements(),
         fetchProfiles(),
         fetchGlobalRoster(monthYearRoster),
@@ -113,7 +114,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     }
   };
 
-  useEffect(() => { loadData(); }, [monthYearRoster, dashMonth, dashYear, currentTab]);
+  useEffect(() => { loadData(); }, [monthYearRoster, dashMonth, dashYear, dashPosto, currentTab]);
 
   const handleNotifyUser = async (recipientId: string, patientName: string, missingFields: string[]) => {
       if (!currentUser) return;
@@ -267,15 +268,40 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
       <main className="flex-1 p-8 overflow-y-auto bg-slate-50 dark:bg-slate-950">
         {currentTab === 'dashboard' && (
           <div className="animate-fadeIn">
-            <header className="mb-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <header className="mb-10 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
               <div>
                 <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white">Indicadores</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">Performance da UTI</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">Performance Clínica da Unidade</p>
               </div>
-              <div className="flex items-center gap-4 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                 <button onClick={() => setDashMonth(prev => prev === 0 ? 11 : prev - 1)} className="w-10 h-10 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 transition-colors"><i className="fas fa-chevron-left"></i></button>
-                 <span className="text-xs font-black uppercase tracking-widest min-w-[120px] text-center text-slate-800 dark:text-slate-200">{monthName(dashMonth)} {dashYear}</span>
-                 <button onClick={() => setDashMonth(prev => prev === 11 ? 0 : prev + 1)} className="w-10 h-10 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 transition-colors"><i className="fas fa-chevron-right"></i></button>
+              <div className="flex flex-wrap items-center gap-4 bg-white dark:bg-slate-900 p-3 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                 <div className="flex items-center gap-2 px-4 border-r dark:border-slate-700">
+                    <i className="fas fa-hospital-user text-indigo-500 text-xs"></i>
+                    <select 
+                      value={dashPosto} 
+                      onChange={e => setDashPosto(e.target.value)}
+                      className="bg-transparent text-xs font-black uppercase tracking-widest outline-none border-none text-slate-700 dark:text-slate-200"
+                    >
+                      <option value="todos">Todos os Postos</option>
+                      <option value="1">Posto 1</option>
+                      <option value="2">Posto 2</option>
+                      <option value="3">Posto 3</option>
+                      <option value="4">Posto 4</option>
+                      <option value="5">Posto 5</option>
+                    </select>
+                 </div>
+                 <div className="flex items-center gap-2">
+                    <button onClick={() => setDashMonth(prev => prev === 0 ? 11 : prev - 1)} className="w-8 h-8 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-400 transition-colors"><i className="fas fa-chevron-left"></i></button>
+                    <span className="text-[10px] font-black uppercase tracking-widest min-w-[100px] text-center text-slate-800 dark:text-slate-200">{monthName(dashMonth)}</span>
+                    <button onClick={() => setDashMonth(prev => prev === 11 ? 0 : prev + 1)} className="w-8 h-8 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-400 transition-colors"><i className="fas fa-chevron-right"></i></button>
+                 </div>
+                 <div className="h-6 w-px bg-slate-100 dark:bg-slate-700"></div>
+                 <select 
+                    value={dashYear} 
+                    onChange={e => setDashYear(parseInt(e.target.value))}
+                    className="bg-transparent text-[10px] font-black outline-none border-none text-slate-500"
+                 >
+                    {[2023, 2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+                 </select>
               </div>
             </header>
             <ClinicalDashboard data={realAnalytics} periodLabel={`${monthName(dashMonth)} ${dashYear}`} />

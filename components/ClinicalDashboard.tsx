@@ -1,246 +1,368 @@
 
 import React, { useState } from 'react';
-import { AnalyticsData, ComparisonStats } from '../types';
 
 interface Props {
   periodLabel: string;
-  data: AnalyticsData | null;
+  data: any | null;
 }
 
-const KPICard = ({ title, stats, icon, color }: { title: string, stats: ComparisonStats, icon: string, color: string }) => (
-  <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm group hover:shadow-md transition-all">
+const DataCard = ({ title, value, subValue, icon, color, list, onClick }: any) => (
+  <div 
+    onClick={onClick}
+    className={`bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-all ${onClick ? 'cursor-pointer hover:border-indigo-400' : ''}`}
+  >
     <div className="flex justify-between items-start mb-4">
-      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl shadow-inner ${color}`}>
+      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl ${color}`}>
         <i className={`fas ${icon}`}></i>
       </div>
-      <div className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 ${stats.percentChange >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
-        <i className={`fas ${stats.percentChange >= 0 ? 'fa-arrow-up' : 'fa-arrow-down'}`}></i>
-        {Math.abs(stats.percentChange)}%
-      </div>
+      {subValue && (
+        <span className="text-[10px] font-black bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-lg text-slate-500">{subValue}</span>
+      )}
     </div>
     <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{title}</h4>
-    <div className="flex items-baseline gap-2">
-      <span className="text-3xl font-display font-black text-slate-800 dark:text-white">{stats.current}</span>
-      <span className="text-[10px] font-bold text-slate-400">vs {stats.previous}</span>
-    </div>
+    <div className="text-3xl font-display font-black text-slate-800 dark:text-white mb-4">{value}</div>
+    
+    {list && Object.keys(list).length > 0 && (
+      <div className="space-y-2 mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+        {Object.entries(list).map(([key, val]: any) => (
+          <div key={key} className="flex justify-between items-center">
+            <span className="text-[9px] font-bold text-slate-500 uppercase truncate pr-4">{key}</span>
+            <span className="text-xs font-black text-indigo-600">{val}</span>
+          </div>
+        ))}
+      </div>
+    )}
   </div>
 );
 
-const TrendChart = ({ data }: { data: { label: string, value: number }[] }) => {
-  const max = Math.max(...data.map(d => d.value), 1);
-  return (
-    <div className="h-32 flex items-end justify-between gap-2 px-2 mt-4">
-      {data.map((d, i) => (
-        <div key={i} className="flex-1 flex flex-col items-center gap-2 group">
-          <div 
-            className="w-full bg-indigo-500 rounded-t-lg transition-all duration-500 group-hover:bg-indigo-400 group-hover:scale-y-105 origin-bottom" 
-            style={{ height: `${(d.value / max) * 100}%`, minHeight: '4px' }}
-          ></div>
-          <span className="text-[8px] font-black text-slate-400 uppercase">{d.label}</span>
+const ExtubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
+    if (!isOpen) return null;
+    return (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
+                <div className="flex justify-between items-center mb-6">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shadow-sm">
+                            <i className="fas fa-check-circle"></i>
+                        </div>
+                        <h3 className="text-xl font-bold">Resumo de Extubações</h3>
+                    </div>
+                    <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition-all"><i className="fas fa-times"></i></button>
+                </div>
+                <div className="space-y-4">
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total de Fim de VM</p>
+                        <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{total}</p>
+                    </div>
+                    <div className="space-y-3 pt-2">
+                        {Object.entries(breakdown || {}).map(([key, val]: any) => (
+                            <div key={key} className="flex justify-between items-center p-4 bg-white dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-800">
+                                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
+                                <span className="px-3 py-1 bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400 rounded-lg font-black text-sm">{val}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
+            </div>
         </div>
-      ))}
+    );
+};
+
+const CensusModal = ({ isOpen, onClose, data }: any) => {
+  const [modalTab, setModalTab] = useState<'geral' | 'calendario'>('calendario');
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+
+  if (!isOpen || !data) return null;
+
+  const daysInMonth = Object.keys(data.dailyStats).length;
+  const firstDay = new Date(data.year, data.month, 1).getDay();
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+      <div className="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-[3rem] shadow-2xl border border-white/20 overflow-hidden flex flex-col max-h-[90vh]">
+        <header className="px-8 py-6 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
+           <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg"><i className="fas fa-users"></i></div>
+              <div>
+                 <h3 className="text-xl font-bold">Detalhamento de Censo e Perfil</h3>
+                 <p className="text-[10px] font-black uppercase text-indigo-500 tracking-widest">{data.periodLabel}</p>
+              </div>
+           </div>
+           <button onClick={onClose} className="w-10 h-10 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center transition-all"><i className="fas fa-times"></i></button>
+        </header>
+
+        <div className="flex bg-white dark:bg-slate-900 p-4 border-b dark:border-slate-800 gap-2">
+            <button onClick={() => setModalTab('calendario')} className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase transition-all ${modalTab === 'calendario' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-100'}`}>Calendário Mensal</button>
+            <button onClick={() => setModalTab('geral')} className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase transition-all ${modalTab === 'geral' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-100'}`}>Visão Geral</button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-8">
+           {modalTab === 'calendario' && (
+             <div className="space-y-8">
+                <div className="grid grid-cols-7 gap-3">
+                   {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(d => (
+                     <div key={d} className="text-center text-[10px] font-black text-slate-400 uppercase">{d}</div>
+                   ))}
+                   {Array.from({ length: firstDay }).map((_, i) => <div key={i} />)}
+                   {Object.entries(data.dailyStats).map(([day, stats]: any) => (
+                     <button 
+                        key={day} 
+                        onClick={() => setSelectedDay(parseInt(day))}
+                        className={`aspect-square rounded-2xl border-2 p-2 flex flex-col items-center justify-center transition-all hover:scale-105 ${selectedDay === parseInt(day) ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-900/30' : 'border-slate-100 dark:border-slate-800'}`}
+                     >
+                        <span className="text-xs font-black text-slate-400 mb-1">{day}</span>
+                        <span className="text-lg font-bold text-slate-800 dark:text-white leading-none">{stats.patients}</span>
+                        <p className="text-[8px] font-bold text-slate-400 uppercase mt-0.5">PCTS</p>
+                        {Object.keys(stats.outcomes).length > 0 && <div className="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1 shadow-sm animate-pulse"></div>}
+                     </button>
+                   ))}
+                </div>
+
+                {selectedDay && (
+                  <div className="bg-slate-50 dark:bg-slate-800/50 rounded-3xl p-6 border border-indigo-100 dark:border-indigo-900 animate-slideUp">
+                     <h4 className="font-bold text-lg mb-4 flex justify-between items-center">
+                        <span>Desfechos no dia {selectedDay}</span>
+                        <span className="text-[10px] font-black px-3 py-1 bg-white dark:bg-slate-700 rounded-lg shadow-sm border">{Object.keys(data.dailyStats[selectedDay].outcomes).length} Ocorrências</span>
+                     </h4>
+                     <div className="space-y-3">
+                        {data.dailyStats[selectedDay].outcomeDetails.length > 0 ? data.dailyStats[selectedDay].outcomeDetails.map((o: any, i: number) => (
+                          <div key={i} className="flex items-center justify-between p-4 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 group hover:border-indigo-400 transition-all">
+                             <div className="flex items-center gap-4">
+                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold ${o.type === 'Óbito' ? 'bg-slate-700' : o.type === 'Alta' ? 'bg-emerald-500' : 'bg-amber-500'}`}>
+                                  {o.type.charAt(0)}
+                                </div>
+                                <div>
+                                   <p className="text-sm font-bold">{o.patient}</p>
+                                   <p className="text-[10px] font-black uppercase text-slate-400">Posto {o.posto} • Desfecho: {o.type}</p>
+                                </div>
+                             </div>
+                             <i className="fas fa-chevron-right text-slate-200 group-hover:text-indigo-400 transition-colors"></i>
+                          </div>
+                        )) : <p className="text-center py-6 text-slate-400 italic text-sm">Nenhum desfecho registrado neste dia.</p>}
+                     </div>
+                  </div>
+                )}
+             </div>
+           )}
+
+           {modalTab === 'geral' && (
+              <div className="space-y-8 animate-fadeIn">
+                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div className="p-8 bg-indigo-50 dark:bg-indigo-900/30 rounded-[2.5rem] border border-indigo-100 dark:border-indigo-800">
+                       <p className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mb-2">Admitidos no Período</p>
+                       <p className="text-5xl font-display font-black">{data.general.totalAdmitted}</p>
+                    </div>
+                    <div className="p-8 bg-emerald-50 dark:bg-emerald-900/30 rounded-[2.5rem] border border-emerald-100 dark:border-emerald-800">
+                       <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest mb-2">Atualmente Internados</p>
+                       <p className="text-5xl font-display font-black">{data.general.currentlyActive}</p>
+                    </div>
+                    <div className="p-8 bg-slate-900 text-white rounded-[2.5rem] shadow-xl">
+                       <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Desfechos Registrados</p>
+                       <p className="text-5xl font-display font-black text-white">{Object.values(data.general.outcomesTotal).reduce((a: any, b: any) => a + b, 0)}</p>
+                    </div>
+                 </div>
+
+                 <div className="bg-white dark:bg-slate-800 p-8 rounded-[3rem] border shadow-sm">
+                    <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-8">Estatísticas por Categoria de Desfecho</h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                       {Object.entries(data.general.outcomesTotal).map(([type, count]: any) => (
+                         <div key={type} className="p-6 bg-slate-50 dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 text-center">
+                            <p className="text-[9px] font-black text-slate-500 uppercase mb-1">{type}</p>
+                            <p className="text-3xl font-black text-indigo-600">{count}</p>
+                         </div>
+                       ))}
+                    </div>
+                 </div>
+              </div>
+           )}
+        </div>
+      </div>
     </div>
   );
 };
 
 const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
-  const [activeDomain, setActiveDomain] = useState<'resp' | 'motor' | 'assist' | 'trends'>('resp');
+  const [showCensusModal, setShowCensusModal] = useState(false);
+  const [showExtubationModal, setShowExtubationModal] = useState(false);
 
-  if (!data) {
-    return (
-      <div className="bg-white dark:bg-slate-900 p-20 rounded-[3rem] text-center border-2 border-dashed border-slate-200 dark:border-slate-800">
-        <i className="fas fa-chart-line text-4xl text-slate-200 mb-4"></i>
-        <h4 className="text-xl font-bold">Iniciando análise assistencial...</h4>
-        <p className="text-slate-400 mt-2">Os indicadores estão sendo processados a partir das evoluções clínicas.</p>
-      </div>
-    );
-  }
+  if (!data) return (
+    <div className="p-20 text-center bg-white dark:bg-slate-900 rounded-[3rem] border-2 border-dashed border-slate-200">
+       <i className="fas fa-chart-line text-4xl text-slate-200 mb-4"></i>
+       <p className="font-bold text-slate-400">Processando indicadores...</p>
+    </div>
+  );
 
   return (
-    <div className="space-y-8 animate-fadeIn pb-20 no-print">
+    <div className="space-y-12 animate-fadeIn pb-24">
+      <CensusModal isOpen={showCensusModal} onClose={() => setShowCensusModal(false)} data={data} />
+      <ExtubationModal 
+        isOpen={showExtubationModal} 
+        onClose={() => setShowExtubationModal(false)} 
+        breakdown={data.respSpec.extubationsBreakdown}
+        total={data.respSpec.extubations}
+      />
       
-      {/* Navegação de Domínios */}
-      <div className="bg-white dark:bg-slate-900 p-2 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap gap-2">
-        {[
-          { id: 'resp', label: 'Respiratório', icon: 'fa-lungs' },
-          { id: 'motor', label: 'Motor & Mobilidade', icon: 'fa-walking' },
-          { id: 'assist', label: 'Dados Assistenciais', icon: 'fa-users' },
-          { id: 'trends', label: 'Análise de Tendência', icon: 'fa-chart-area' }
-        ].map(domain => (
-          <button 
-            key={domain.id} 
-            onClick={() => setActiveDomain(domain.id as any)}
-            className={`flex-1 min-w-[150px] py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-3 border-2 ${activeDomain === domain.id ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-transparent border-transparent text-slate-400 hover:text-slate-600'}`}
-          >
-            <i className={`fas ${domain.icon} text-sm`}></i> {domain.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Domínio Respiratório */}
-      {activeDomain === 'resp' && (
-        <div className="space-y-8 animate-slideUp">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <KPICard title="Intubações" stats={data.respiratory.intubations} icon="fa-plus-circle" color="bg-rose-50 text-rose-500" />
-            <KPICard title="Extubações" stats={data.respiratory.extubations} icon="fa-check-circle" color="bg-emerald-50 text-emerald-500" />
-            <KPICard title="Falhas de Extubação" stats={data.respiratory.failures} icon="fa-times-circle" color="bg-amber-50 text-amber-500" />
-            <KPICard title="Reintubações" stats={data.respiratory.reintubations} icon="fa-redo" color="bg-slate-100 text-slate-600" />
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border shadow-sm col-span-2">
-              <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-8 flex items-center gap-2">
-                <i className="fas fa-tachometer-alt text-indigo-500"></i> População Ventilada & Suporte
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
-                <div className="text-center p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
-                  <p className="text-[10px] font-black text-slate-400 uppercase mb-2">VMRD (VM Ratio Day)</p>
-                  <p className="text-4xl font-display font-black text-indigo-600">{data.respiratory.usage.vmrd}%</p>
-                  <p className="text-[8px] font-bold text-slate-400 mt-2">Utilização de Ventilador/Dia</p>
-                </div>
-                <div className="text-center p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
-                  <p className="text-[10px] font-black text-slate-400 uppercase mb-2">Pacientes TQT</p>
-                  <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{data.respiratory.population.tqt}</p>
-                  <p className="text-[8px] font-bold text-slate-400 mt-2">{data.respiratory.population.tqtWeaned} fora da VM (Desmame)</p>
-                </div>
-                <div className="text-center p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
-                  <p className="text-[10px] font-black text-slate-400 uppercase mb-2">Procedimentos VNI</p>
-                  <p className="text-4xl font-display font-black text-emerald-600">{data.respiratory.usage.vni}</p>
-                  <p className="text-[8px] font-bold text-slate-400 mt-2">Aplicações no período</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-slate-900 rounded-[2.5rem] p-8 text-white shadow-xl flex flex-col justify-between">
-              <div>
-                <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-6">Ajustes Ventilatórios</h4>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center p-4 bg-white/5 rounded-2xl">
-                    <span className="text-xs font-bold">Ajustes Individuais</span>
-                    <span className="text-xl font-black">{data.respiratory.adjustments.single}</span>
-                  </div>
-                  <div className="flex justify-between items-center p-4 bg-white/5 rounded-2xl">
-                    <span className="text-xs font-bold">Ajustes Setoriais (Múltiplos)</span>
-                    <span className="text-xl font-black text-indigo-400">{data.respiratory.adjustments.sector}</span>
-                  </div>
-                </div>
-              </div>
-              <div className="mt-8 pt-8 border-t border-white/10">
-                <div className="flex items-center gap-3">
-                  <i className="fas fa-info-circle text-indigo-400"></i>
-                  <p className="text-[9px] font-medium text-slate-400 leading-relaxed italic">Ajustes setoriais indicam intervenções em protocolo de desmame coletivo do plantão.</p>
-                </div>
-              </div>
-            </div>
-          </div>
+      {/* 1. Respiratórios Específicos */}
+      <section className="space-y-6">
+        <h3 className="text-xs font-black text-indigo-500 uppercase tracking-[0.3em] flex items-center gap-3">
+          <i className="fas fa-lungs-virus"></i> Análise Respiratória Crítica
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <DataCard title="Intubações" value={data.respSpec.intubations} icon="fa-plus-circle" color="bg-rose-50 text-rose-500" />
+          <DataCard 
+            title="Extubações" 
+            value={data.respSpec.extubations} 
+            icon="fa-check-circle" 
+            color="bg-emerald-50 text-emerald-500" 
+            subValue="Clique p/ detalhar"
+            onClick={() => setShowExtubationModal(true)}
+          />
+          <DataCard title="Falhas Extubação" value={data.respSpec.failures} icon="fa-times-circle" color="bg-amber-50 text-amber-500" />
+          <DataCard title="Tempo Médio VM" value={`${data.respSpec.avgVmDays} d`} icon="fa-clock" color="bg-indigo-50 text-indigo-600" subValue="Por Paciente" />
         </div>
-      )}
 
-      {/* Domínio Motor */}
-      {activeDomain === 'motor' && (
-        <div className="space-y-8 animate-slideUp">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
-              <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-10 flex items-center gap-2">
-                <i className="fas fa-chair text-amber-500"></i> Sedestação em Poltrona
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+           <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 shadow-sm">
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6 flex justify-between">
+                 <span>Reintubações por Motivo</span>
+                 <i className="fas fa-redo text-indigo-400"></i>
               </h4>
-              <div className="space-y-8">
-                {[
-                  { label: 'Ativa', val: data.motor.sedestation.active, color: 'bg-emerald-500' },
-                  { label: 'Passiva', val: data.motor.sedestation.passive, color: 'bg-amber-400' },
-                  { label: 'Beira-Leito', val: data.motor.sedestation.bedside, color: 'bg-indigo-400' }
-                ].map(item => (
-                  <div key={item.label} className="space-y-2">
-                    <div className="flex justify-between items-baseline">
-                      <span className="text-[10px] font-black uppercase text-slate-500">{item.label}</span>
-                      <span className="text-lg font-black">{item.val}</span>
-                    </div>
-                    <div className="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div 
-                        className={`h-full ${item.color} rounded-full transition-all duration-1000`} 
-                        style={{ width: `${(item.val / (data.assistive.totalPatients.current || 1)) * 100}%` }}
-                      ></div>
-                    </div>
+              <div className="space-y-3">
+                {Object.entries(data.respSpec.reintMotives).length > 0 ? Object.entries(data.respSpec.reintMotives).map(([m, v]: any) => (
+                  <div key={m} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl">
+                    <span className="text-xs font-bold">{m}</span>
+                    <span className="px-3 py-1 bg-white dark:bg-slate-700 rounded-lg font-black text-indigo-600 shadow-sm">{v}</span>
+                  </div>
+                )) : <p className="text-center py-6 text-slate-400 italic text-sm">Nenhuma reintubação registrada.</p>}
+              </div>
+           </div>
+           <div className="bg-slate-900 p-8 rounded-[2.5rem] text-white shadow-xl">
+              <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-6 flex justify-between">
+                 <span>TRE - Análise de Falhas</span>
+                 <i className="fas fa-stethoscope"></i>
+              </h4>
+              <div className="mb-6 flex items-center gap-4 p-4 bg-white/5 rounded-2xl">
+                 <p className="text-[10px] font-bold opacity-60">TEMPO MÉDIO VM ATÉ 1º TRE</p>
+                 <p className="text-2xl font-black">{data.respSpec.avgTimeToTre} dias</p>
+              </div>
+              <div className="space-y-2">
+                <p className="text-[9px] font-black text-slate-500 uppercase mb-2">Motivos de TRE não realizado:</p>
+                {Object.entries(data.respSpec.treFailMotives).map(([m, v]: any) => (
+                  <div key={m} className="flex justify-between text-xs py-1 border-b border-white/10">
+                    <span className="opacity-70">{m}</span>
+                    <span className="font-black text-indigo-400">{v}</span>
                   </div>
                 ))}
               </div>
-            </div>
+           </div>
+        </div>
+      </section>
 
+      {/* 2. Moradores */}
+      {data.respSpec.moradores.length > 0 && (
+        <section className="bg-amber-50 dark:bg-amber-900/10 p-8 rounded-[3rem] border border-amber-200">
+           <h4 className="text-amber-700 dark:text-amber-400 font-black text-xs uppercase tracking-widest mb-6 flex items-center gap-2">
+              <i className="fas fa-home"></i> Pacientes Moradores (VM Prolongada)
+           </h4>
+           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {data.respSpec.moradores.map((m: any) => (
+                <div key={m.name} className="bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-amber-100 flex justify-between items-center">
+                  <span className="text-xs font-black text-slate-700 dark:text-slate-200 truncate pr-2">{m.name}</span>
+                  <span className="shrink-0 px-2 py-1 bg-amber-100 text-amber-700 rounded-lg text-[10px] font-black">{m.days} dias</span>
+                </div>
+              ))}
+           </div>
+        </section>
+      )}
+
+      {/* 3. Dados Gerais e Suporte */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+         <div className="lg:col-span-1 space-y-6">
+            <h3 className="text-xs font-black text-slate-500 uppercase tracking-widest px-2">Censo e Perfil</h3>
+            <DataCard 
+                title="Censo no Período" 
+                value={data.general.uniquePatients} 
+                icon="fa-users" 
+                color="bg-indigo-50 text-indigo-600" 
+                onClick={() => setShowCensusModal(true)}
+                subValue="Clique p/ detalhar"
+            />
+            <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border shadow-sm space-y-6">
+               <div className="flex gap-4">
+                  <div className="flex-1 p-4 bg-blue-50 dark:bg-blue-900/20 rounded-2xl text-center">
+                     <p className="text-[9px] font-black text-blue-600 mb-1">MASCULINO</p>
+                     <p className="text-xl font-black">{data.general.genderDist.M}%</p>
+                  </div>
+                  <div className="flex-1 p-4 bg-pink-50 dark:bg-pink-900/20 rounded-2xl text-center">
+                     <p className="text-[9px] font-black text-pink-600 mb-1">FEMININO</p>
+                     <p className="text-xl font-black">{data.general.genderDist.F}%</p>
+                  </div>
+               </div>
+               <div className="space-y-4 pt-4 border-t">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-500">Média Idade Geral</span>
+                    <span className="text-lg font-black">{data.general.avgAge}a</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-indigo-500">Média Idade em VM</span>
+                    <span className="text-lg font-black text-indigo-600">{data.general.avgAgeVm}a</span>
+                  </div>
+               </div>
+            </div>
+         </div>
+
+         <div className="lg:col-span-2 space-y-6">
+            <h3 className="text-xs font-black text-slate-500 uppercase tracking-widest px-2">Suporte Ventilatório e O2</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border shadow-sm flex flex-col justify-between">
-                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6">Mobilidade</h4>
-                <div className="space-y-6">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><i className="fas fa-shoe-prints"></i></div>
-                    <div><p className="text-2xl font-black">{data.motor.mobility.ambulation}</p><p className="text-[9px] font-bold text-slate-400 uppercase">Deambulações</p></div>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><i className="fas fa-tree"></i></div>
-                    <div><p className="text-2xl font-black">{data.motor.mobility.walks}</p><p className="text-[9px] font-bold text-slate-400 uppercase">Passeios Terapêuticos</p></div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border shadow-sm flex flex-col justify-between">
-                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6">Exercícios</h4>
-                <div className="space-y-6">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i className="fas fa-dumbbell"></i></div>
-                    <div><p className="text-2xl font-black">{data.motor.exercises.resisted}</p><p className="text-[9px] font-bold text-slate-400 uppercase">Resistidos</p></div>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i className="fas fa-bicycle"></i></div>
-                    <div><p className="text-2xl font-black">{data.motor.exercises.mechanotherapy}</p><p className="text-[9px] font-bold text-slate-400 uppercase">Mecanoterapia</p></div>
-                  </div>
-                </div>
-              </div>
+               <DataCard title="Total Intubados" value={data.respSupport.totalIntubated} icon="fa-user-nurse" color="bg-cyan-50 text-cyan-600" />
+               <DataCard title="Total TQT" value={data.respSupport.totalTqt} subValue={`Ar Ambiente: ${data.respSupport.tqtArAmbiente}`} icon="fa-hospital-user" color="bg-slate-100 text-slate-700" />
+               <DataCard title="Uso de VNI" value={data.respSupport.vniTotalPatients} subValue={`Total Aplicado: ${data.respSupport.vniUsageCount}`} icon="fa-mask" color="bg-purple-50 text-purple-600" />
+               <DataCard title="O2 Suplementar" value={Object.keys(data.respSupport.o2Interfaces).length} list={data.respSupport.o2Interfaces} icon="fa-tint" color="bg-blue-50 text-blue-500" />
             </div>
-          </div>
-        </div>
-      )}
+         </div>
+      </section>
 
-      {/* Domínio Assistencial */}
-      {activeDomain === 'assist' && (
-        <div className="animate-slideUp">
-          <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
-            <div className="flex flex-col md:flex-row justify-between items-center gap-8">
-              <div className="text-center md:text-left">
-                <h4 className="text-4xl font-display font-black text-slate-800 dark:text-white">{data.assistive.totalPatientsMonth}</h4>
-                <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest mt-1">Total de Pacientes / Mês</p>
-                <div className="mt-4 flex items-center gap-2 justify-center md:justify-start">
-                   <span className="text-xs font-bold text-slate-500">Média diária:</span>
-                   <span className="px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-lg font-black text-indigo-600">
-                     {(data.assistive.totalPatientsMonth / 30).toFixed(1)}
-                   </span>
-                </div>
+      {/* 4. Performance de Metas e Condutas */}
+      <section className="space-y-8">
+         <h3 className="text-xs font-black text-emerald-600 uppercase tracking-[0.3em] flex items-center gap-3">
+          <i className="fas fa-running"></i> Metas Assistenciais vs Execução
+        </h3>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+           <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
+              <h4 className="text-[10px] font-black text-amber-600 uppercase mb-8">Metas Definidas na Admissão</h4>
+              <div className="space-y-4">
+                 {Object.entries(data.performance.metasCounts).map(([m, v]: any) => (
+                   <div key={m} className="space-y-1">
+                      <div className="flex justify-between text-[10px] font-bold uppercase">
+                         <span className="text-slate-500 truncate pr-4">{m}</span>
+                         <span className="text-amber-600">{v}</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                         <div className="h-full bg-amber-400 rounded-full" style={{ width: `${Math.min((v/data.general.uniquePatients)*100, 100)}%` }}></div>
+                      </div>
+                   </div>
+                 ))}
               </div>
-              <div className="h-20 w-px bg-slate-100 dark:bg-slate-800 hidden md:block"></div>
-              <div className="flex-1 w-full max-w-lg">
-                 <h5 className="text-[9px] font-black text-slate-400 uppercase mb-4 text-center">Distribuição de Evoluções por Período</h5>
-                 <TrendChart data={data.trends} />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Análise de Tendência */}
-      {activeDomain === 'trends' && (
-        <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm animate-slideUp">
-           <div className="text-center mb-12">
-              <h4 className="text-2xl font-display font-bold text-slate-800 dark:text-white">Trend Assistencial Temporal</h4>
-              <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Comparação de demanda assistencial nos últimos períodos</p>
            </div>
-           <div className="max-w-4xl mx-auto">
-             <TrendChart data={data.trends} />
-             <div className="mt-10 p-6 bg-indigo-50 dark:bg-indigo-900/10 rounded-3xl border border-dashed border-indigo-200 dark:border-indigo-800 flex items-center justify-between">
-                <p className="text-sm font-bold text-indigo-700 dark:text-indigo-400 italic">"A análise de tendência permite prever sobrecarga setorial e planejar melhor as intervenções assistenciais."</p>
-                <button onClick={() => window.print()} className="px-6 py-3 bg-indigo-600 text-white rounded-xl font-bold text-[10px] uppercase shadow-lg">Gerar PDF</button>
-             </div>
+           <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
+              <h4 className="text-[10px] font-black text-emerald-600 uppercase mb-8">Condutas Realizadas (Evoluções)</h4>
+              <div className="space-y-4">
+                 {Object.entries(data.performance.condutasCounts).map(([c, v]: any) => (
+                   <div key={c} className="space-y-1">
+                      <div className="flex justify-between text-[10px] font-bold uppercase">
+                         <span className="text-slate-500 truncate pr-4">{c}</span>
+                         <span className="text-emerald-600">{v}</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                         <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.min((v/(data.general.uniquePatients*30))*100, 100)}%` }}></div>
+                      </div>
+                   </div>
+                 ))}
+              </div>
            </div>
         </div>
-      )}
-
+      </section>
     </div>
   );
 };

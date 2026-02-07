@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { supabase } from '../lib/supabase';
 
@@ -171,7 +170,7 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
 
         <div className="mt-12 text-center">
             <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.5em]">HGP - Gestão Hospitalar de Precisão</p>
-            <p className="text-[8px] font-bold text-slate-400 uppercase mt-2">&copy; 2024 • Sistema Auditado • Hian Oliveira</p>
+            <p className="text-[8px] font-bold text-slate-400 uppercase mt-2">&copy; 2024 • Sistema Auditado</p>
         </div>
       </div>
     </div>

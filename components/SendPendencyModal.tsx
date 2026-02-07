@@ -40,13 +40,21 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
         fetchProfiles(),
         fetchAdmissions()
       ]).then(([profilesData, admissionsData]) => {
-        setUsers(profilesData.filter((u: UserProfile) => u.id !== currentUserId && u.is_approved));
+        // Permitir ver a si mesmo na lista para testes e lembretes próprios
+        setUsers(profilesData.filter((u: UserProfile) => u.is_approved));
         setPatients(admissionsData || []);
+      }).catch(err => {
+        console.error("Erro ao carregar dados do modal:", err);
       });
     }
-  }, [isOpen, currentUserId]);
+  }, [isOpen]);
 
   const handleSend = async () => {
+    if (!currentUserId) {
+      alert("Erro de autenticação: Seu ID de usuário não foi encontrado. Tente recarregar a página.");
+      return;
+    }
+
     let finalMessage = selectedMessage;
     if (customMessage.trim()) {
       finalMessage = selectedMessage 
@@ -54,11 +62,20 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
         : customMessage;
     }
 
-    if (!selectedRecipient || !finalMessage) return;
+    if (!selectedRecipient || !finalMessage) {
+      alert("Selecione um destinatário e uma mensagem.");
+      return;
+    }
     
     setLoading(true);
     try {
-      await sendUserTask(currentUserId, currentUserName, selectedRecipient, finalMessage, selectedPatientName || undefined);
+      await sendUserTask(
+        currentUserId, 
+        currentUserName, 
+        selectedRecipient, 
+        finalMessage, 
+        selectedPatientName || undefined
+      );
       setSuccess(true);
       setTimeout(() => {
         setSuccess(false);
@@ -69,8 +86,9 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
         setCustomMessage('');
         onClose();
       }, 2000);
-    } catch (err) {
-      alert("Erro ao enviar pendência.");
+    } catch (err: any) {
+      console.error("Erro ao enviar:", err);
+      alert("Erro ao enviar pendência: " + (err.message || "Verifique sua conexão com o banco."));
     } finally {
       setLoading(false);
     }
@@ -113,7 +131,9 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
               >
                 <option value="">Selecione o profissional...</option>
                 {users.map((u: UserProfile) => (
-                  <option key={u.id} value={u.id}>{u.full_name}</option>
+                  <option key={u.id} value={u.id}>
+                    {u.full_name} {u.id === currentUserId ? "(Eu)" : ""}
+                  </option>
                 ))}
               </select>
             </div>

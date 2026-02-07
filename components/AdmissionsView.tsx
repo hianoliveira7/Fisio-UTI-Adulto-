@@ -1,4 +1,3 @@
-
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { saveAdmission, fetchAdmissions, updateAdmission } from '../services/api';
@@ -190,7 +189,17 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
     setIsSubmitting(true);
     setErrorMsg(null);
 
-    // Converte e trata valores para evitar NaN que causa erro no banco de dados
+    // Validação de Ano para IOT
+    if (isVM && dataIntubacao) {
+      const selectedYear = new Date(dataIntubacao + 'T00:00:00').getFullYear();
+      const currentYear = new Date().getFullYear();
+      if (selectedYear !== currentYear) {
+        setErrorMsg(`Data de IOT inválida. O ano deve ser o atual (${currentYear}).`);
+        setIsSubmitting(false);
+        return;
+      }
+    }
+
     const parsedHeight = parseFloat(height) || 0;
     const parsedIms = parseInt(imsScore) || 0;
     const parsedMrc = parseInt(mrcScore) || 0;

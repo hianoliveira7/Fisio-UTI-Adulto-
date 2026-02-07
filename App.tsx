@@ -210,7 +210,7 @@ const App: React.FC = () => {
         <div className="h-24 flex items-center px-8 border-b border-slate-50 dark:border-slate-800/50 cursor-pointer" onClick={() => { setActiveView('home'); setSidebarOpen(false); }}>
             <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center text-lg shadow-lg"><i className="fas fa-stethoscope"></i></div>
             <div className="ml-3">
-              <h1 className="font-display font-bold text-lg text-slate-900 dark:text-white leading-none">Portal UTI</h1>
+              <h1 className="font-display font-bold text-lg text-slate-900 dark:white leading-none">Portal UTI</h1>
               <p className="text-[10px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest mt-1">Adulto • Gestão Clinica</p>
             </div>
         </div>
@@ -349,12 +349,6 @@ const App: React.FC = () => {
                       </div>
                     </div>
                   }
-
-                  <footer className="mt-20 pb-4 text-center opacity-30 select-none">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-slate-400 dark:text-slate-500">
-                      Hian Oliveira
-                    </p>
-                  </footer>
             </div>
         </div>
 
