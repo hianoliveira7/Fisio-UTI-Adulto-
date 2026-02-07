@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { fetchAdmissions, saveEvolution, fetchStaffCatalog, fetchConducts, fetchLastEvolution, updateAdmission, fetchGoals } from '../services/api';
@@ -89,6 +88,13 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
   const [recomendaMotoras, setRecomendaMotoras] = useState<string[]>([]);
   const [recomendaResp, setRecomendaResp] = useState<string[]>([]);
 
+  // Novos estados para lógica de intubação e via aérea
+  const [novaIntubacao, setNovaIntubacao] = useState<boolean | null>(null);
+  const [isReintubacao, setIsReintubacao] = useState<boolean | null>(null);
+  const [isFalhaExtubacaoReint, setIsFalhaExtubacaoReint] = useState<boolean | null>(null);
+  const [tipoViaAerea, setTipoViaAerea] = useState<'TOT' | 'TQT' | ''>('');
+  const [tqtArAmbiente, setTqtArAmbiente] = useState<boolean>(false);
+
   useEffect(() => {
     const loadInitialData = async () => {
       setIsStaffLoading(true);
@@ -127,7 +133,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
 
   useEffect(() => {
     if (selectedPatient) {
-      // Atualiza o posto automaticamente baseado no paciente selecionado
       if (selectedPatient.posto) {
           setInternalPosto(selectedPatient.posto);
       }
@@ -149,12 +154,14 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
             if (lastEvo.is_vm) {
                setModoVM(lastEvo.modo_vm || 'PCV');
                setParametrosVM(lastEvo.parametros_vm || '');
+               setTipoViaAerea(lastEvo.tipo_via_aerea || '');
                setHasOutroDisp(null);
             } else {
                const dispositivo = lastEvo.outro_disp;
                if (!dispositivo || dispositivo === 'Ar Ambiente' || dispositivo === 'null') {
                   setHasOutroDisp(false);
                   setQualDisp('Cateter Nasal');
+                  setTqtArAmbiente(lastEvo.tqt_ar_ambiente || false);
                } else {
                   setHasOutroDisp(true);
                   setQualDisp(dispositivo);
@@ -179,6 +186,9 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
             setFalhaExtubacao(null);
             setHouveAspiracao(null);
             setDesfechoPlantao('Nenhum');
+            setNovaIntubacao(null);
+            setIsReintubacao(null);
+            setIsFalhaExtubacaoReint(null);
           }
         } catch (err) {
           console.error("Erro ao carregar evolução anterior:", err);
@@ -205,8 +215,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     sbar += `CARDIO: Ritmo: ${ritmoCardiaco} | Hemod: ${hemodinamica} | DVA: ${dvas}\n`;
     sbar += `RESPIRATÓRIO:\n`;
     sbar += isVM 
-        ? ` - EM VM: ${modoVM} | Params: ${parametrosVM || 'N/I'}\n` 
-        : ` - ESPONTÂNEA: ${hasOutroDisp ? qualDisp : 'Ar Ambiente'}\n`;
+        ? ` - EM VM (${tipoViaAerea || 'TOT'}): ${modoVM} | Params: ${parametrosVM || 'N/I'}\n` 
+        : ` - ESPONTÂNEA: ${hasOutroDisp ? qualDisp : 'Ar Ambiente' + (tqtArAmbiente ? ' (Em TQT)' : '')}\n`;
     sbar += ` - SpO2: ${spo2} | Padrão: ${padraoResp}\n`;
     sbar += ` - Ausculta: ${auscultaPulmonar || 'N/I'}\n`;
     sbar += `\nNÍVEL DE INDEPENDÊNCIA: ${nivelIndependencia}\n`;
@@ -221,8 +231,17 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
       sbar += `TRE: ${treElegivel ? 'Realizado em ' + formattedDataTre : 'Não realizado'} ${motivoNaoTre ? `(${motivoNaoTre})` : ''}\n`;
     }
     if (fimVM) sbar += `EXTUBAÇÃO/FIM VM: Sim - ${motivoFimVM}\n`;
-    if (falhaExtubacao) sbar += `FALHA DE EXTUBAÇÃO: Sim - ${motivoFalhaExt}\n`;
+    if (falhaExtubacao || isFalhaExtubacaoReint) sbar += `FALHA DE EXTUBAÇÃO: Sim - ${motivoFalhaExt}\n`;
     if (houveAspiracao) sbar += `EXTUBAÇÃO ACIDENTAL: Sim\n`;
+    
+    // Novo registro no SBAR para intubação
+    if (novaIntubacao) {
+      sbar += `NOVA INTUBAÇÃO: Sim\n`;
+      if (isReintubacao) {
+        sbar += `REINTUBAÇÃO: Sim ${isFalhaExtubacaoReint ? '(Falha de extubação: ' + motivoFalhaExt + ')' : ''}\n`;
+      }
+    }
+
     sbar += `\n${divider}EVOLUÇÃO E CONDUTA\n${divider}`;
     sbar += `OBSERVAÇÕES: ${obs[turno as 'Dia'|'Noite'] || 'Sem intercorrências.'}\n`;
     sbar += `CONDUTA MOTORA: ${recomendaMotoras.join(', ') || 'Posicionamento'}\n`;
@@ -245,16 +264,22 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
       is_vm: isVM === true, modo_vm: modoVM || null, parametros_vm: parametrosVM || null,
       outro_disp: hasOutroDisp ? qualDisp : (isVM ? null : 'Ar Ambiente'), marcadores_resp: marcadoresResp || null,
       padrao_resp: padraoResp, spo2: spo2 || null, esforco_resp: esforcoResp, ausculta_pulmonar: auscultaPulmonar || null,
-      exames_imagem: examesImagem || null, raio_x: raioX || null, fss_score: 0, // FSS zerado para compatibilidade
+      exames_imagem: examesImagem || null, raio_x: raioX || null, fss_score: 0,
       ims_score: parseInt(imsScore) || 0,
       forca_muscular: parseInt(mrcScore) || 0, metas_motoras: metasMotoras, metas_resp: metasResp,
       obs_manha: turno === 'Dia' ? obs['Dia'] : null, obs_noite: turno === 'Noite' ? obs['Noite'] : null,
       tre_elegivel: treElegivel === true, data_tre: dataTre || null, motivo_nao_tre: motivoNaoTre || null,
-      fim_vm: fimVM === true, motivo_fim_vm: motivoFimVM || null, falha_extubacao: falhaExtubacao === true,
+      fim_vm: fimVM === true, motivo_fim_vm: motivoFimVM || null, falha_extubacao: (falhaExtubacao === true || isFalhaExtubacaoReint === true),
       data_falha_ext: null, motivo_falha_ext: motivoFalhaExt || null,
       houve_aspiracao: houveAspiracao === true,
       data_aspiracao: dataAspiracao || null, desfecho_plantao: desfechoPlantao === 'Nenhum' ? 'CONTINUANTE' : desfechoPlantao,
-      data_desfecho: dataDesfecho || null, condutas_motoras: recomendaMotoras, condutas_resp: recomendaResp, created_at: now
+      data_desfecho: dataDesfecho || null, condutas_motoras: recomendaMotoras, condutas_resp: recomendaResp, created_at: now,
+      // Novos campos para persistência
+      nova_intubacao: novaIntubacao === true,
+      is_reintubacao: isReintubacao === true,
+      is_falha_extubacao_reint: isFalhaExtubacaoReint === true,
+      tipo_via_aerea: isVM ? tipoViaAerea : null,
+      tqt_ar_ambiente: (!isVM && !hasOutroDisp) ? tqtArAmbiente : false
     };
     try {
       await saveEvolution(payload);
@@ -318,6 +343,11 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     setDataDesfecho('');
     setRecomendaMotoras([]);
     setRecomendaResp([]);
+    setNovaIntubacao(null);
+    setIsReintubacao(null);
+    setIsFalhaExtubacaoReint(null);
+    setTipoViaAerea('');
+    setTqtArAmbiente(false);
   };
 
   const toggleItem = (list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, item: string) => {
@@ -548,7 +578,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                 <div>
                   <p className="text-sm font-bold text-slate-800 dark:text-white mb-4">Suporte Ventilatório</p>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setIsVM(true)} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Em VM</button>
+                    <button type="button" onClick={() => {setIsVM(true); setHasOutroDisp(null);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Em VM</button>
                     <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(true);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs ${isVM === false && hasOutroDisp ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Oxigenioterapia</button>
                     <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(false);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs ${isVM === false && !hasOutroDisp ? 'bg-emerald-600 border-emerald-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Ar Ambiente</button>
                   </div>
@@ -556,6 +586,11 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                 <div className="space-y-4">
                   {isVM && (
                     <div className="space-y-3 animate-fadeIn">
+                       <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Via Aérea Invasiva</label>
+                       <div className="flex gap-4 mb-3">
+                          <button type="button" onClick={() => setTipoViaAerea('TOT')} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border-2 transition-all ${tipoViaAerea === 'TOT' ? 'bg-cyan-600 border-cyan-600 text-white' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}>TOT</button>
+                          <button type="button" onClick={() => setTipoViaAerea('TQT')} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border-2 transition-all ${tipoViaAerea === 'TQT' ? 'bg-cyan-600 border-cyan-600 text-white' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}>TQT</button>
+                       </div>
                        <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Modo & Parâmetros</label>
                        <div className="grid grid-cols-2 gap-4">
                         <select value={modoVM} onChange={e => setModoVM(e.target.value)} className="p-4 border border-slate-100 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 font-bold text-xs outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
@@ -583,6 +618,14 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                             <option value="TQT (O2)">Traqueostomia (Com O2)</option>
                             <option value="TQT (Ar)">Traqueostomia (Ar Ambiente)</option>
                         </select>
+                    </div>
+                  )}
+                  {isVM === false && !hasOutroDisp && (
+                    <div className="space-y-3 animate-fadeIn pt-4">
+                       <label className="flex items-center gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-emerald-400 transition-all">
+                          <input type="checkbox" checked={tqtArAmbiente} onChange={e => setTqtArAmbiente(e.target.checked)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500" />
+                          <span className="text-[10px] font-bold text-slate-700 dark:text-slate-200 uppercase tracking-widest">Paciente traqueostomizado? (TQT)</span>
+                       </label>
                     </div>
                   )}
                 </div>
@@ -688,11 +731,11 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                         <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
                             <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Extubação/Fim de VM?</p>
                             <div className="flex gap-4 mb-4">
-                                <button type="button" onClick={() => setFimVM(true)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                <button type="button" onClick={() => setFimVM(true)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
                                 <button type="button" onClick={() => setFimVM(false)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === false ? 'bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                             </div>
                             {fimVM === true && (
-                                <select value={motivoFimVM} onChange={e => setMotivoFimVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
+                                <select value={motivoFimVM} onChange={e => setModoVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
                                     <option value="">Selecione o motivo...</option>
                                     <option value="Sucesso no Desmame">Sucesso no Desmame</option>
                                     <option value="Extubação Paliativa">Extubação Paliativa</option>
@@ -713,28 +756,77 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                     )}
 
                     {!isVM && (
-                      <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                          <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Falha de Extubação?</p>
-                          <div className="flex gap-4 mb-4">
-                              <button type="button" onClick={() => setFalhaExtubacao(true)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                              <button type="button" onClick={() => setFalhaExtubacao(false)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                      <>
+                        {/* Se estiver em Ar Ambiente (isVM=false e hasOutroDisp=false), mostra fluxo de Nova Intubação */}
+                        {!hasOutroDisp ? (
+                          <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                            <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Nova Intubação?</p>
+                            <div className="flex gap-4 mb-4">
+                              <button type="button" onClick={() => { setNovaIntubacao(true); setIsReintubacao(null); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${novaIntubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                              <button type="button" onClick={() => { setNovaIntubacao(false); setIsReintubacao(null); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${novaIntubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                            </div>
+
+                            {novaIntubacao === true && (
+                              <div className="mt-6 space-y-6 pl-4 border-l-2 border-slate-200 dark:border-slate-700 animate-fadeIn">
+                                <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">É uma reintubação?</p>
+                                <div className="flex gap-4">
+                                  <button type="button" onClick={() => { setIsReintubacao(true); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === true ? 'bg-rose-500 text-white border-rose-600' : 'bg-white dark:bg-slate-800 text-slate-500'}`}>SIM</button>
+                                  <button type="button" onClick={() => { setIsReintubacao(false); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === false ? 'bg-slate-600 text-white border-slate-700' : 'bg-white dark:bg-slate-800 text-slate-500'}`}>NÃO</button>
+                                </div>
+
+                                {isReintubacao === true && (
+                                  <div className="mt-6 space-y-6 animate-fadeIn">
+                                    <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">Foi falha de extubação?</p>
+                                    <div className="flex gap-4 mb-4">
+                                      <button type="button" onClick={() => { setIsFalhaExtubacaoReint(true); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isFalhaExtubacaoReint === true ? 'bg-rose-700 text-white border-rose-800' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>SIM</button>
+                                      <button type="button" onClick={() => { setIsFalhaExtubacaoReint(false); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isFalhaExtubacaoReint === false ? 'bg-slate-700 text-white border-slate-800' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>NÃO</button>
+                                    </div>
+                                    
+                                    {isFalhaExtubacaoReint === true && (
+                                      <div className="mt-4 animate-fadeIn">
+                                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-2 block">Motivo da Falha</label>
+                                        <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                            <option value="">Selecione o motivo da falha...</option>
+                                            <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
+                                            <option value="Excesso de Secreção">Excesso de Secreção</option>
+                                            <option value="Fadiga Muscular">Fadiga Muscular</option>
+                                            <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
+                                            <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
+                                            <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
+                                            <option value="Outros">Outros</option>
+                                        </select>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
-                          {falhaExtubacao === true && (
-                              <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
-                                  <option value="">Selecione o motivo da falha...</option>
-                                  <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
-                                  <option value="Excesso de Secreção">Excesso de Secreção</option>
-                                  <option value="Fadiga Muscular">Fadiga Muscular</option>
-                                  <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
-                                  <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
-                                  <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
-                                  <option value="Outros">Outros</option>
-                              </select>
-                          )}
-                      </div>
+                        ) : (
+                          <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                              <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Falha de Extubação?</p>
+                              <div className="flex gap-4 mb-4">
+                                  <button type="button" onClick={() => { setFalhaExtubacao(true); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                  <button type="button" onClick={() => { setFalhaExtubacao(false); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                              </div>
+                              {falhaExtubacao === true && (
+                                  <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                      <option value="">Selecione o motivo da falha...</option>
+                                      <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
+                                      <option value="Excesso de Secreção">Excesso de Secreção</option>
+                                      <option value="Fadiga Muscular">Fadiga Muscular</option>
+                                      <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
+                                      <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
+                                      <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
+                                      <option value="Outros">Outros</option>
+                                  </select>
+                              )}
+                          </div>
+                        )}
+                      </>
                     )}
 
-                    {motivoFimVM !== 'Óbito' && (
+                    {modoVM !== 'Óbito' && (
                       <div className="p-6 bg-slate-100 dark:bg-slate-950 rounded-3xl mt-6 animate-fadeIn shadow-inner">
                           <p className="font-bold text-sm uppercase tracking-widest text-slate-700 dark:text-slate-200 mb-4">Desfecho Geral do Plantão</p>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

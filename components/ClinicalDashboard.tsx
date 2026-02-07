@@ -1,452 +1,246 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
+import { AnalyticsData, ComparisonStats } from '../types';
 
 interface Props {
   periodLabel: string;
-  data: any; 
+  data: AnalyticsData | null;
 }
 
+const KPICard = ({ title, stats, icon, color }: { title: string, stats: ComparisonStats, icon: string, color: string }) => (
+  <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm group hover:shadow-md transition-all">
+    <div className="flex justify-between items-start mb-4">
+      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl shadow-inner ${color}`}>
+        <i className={`fas ${icon}`}></i>
+      </div>
+      <div className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 ${stats.percentChange >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
+        <i className={`fas ${stats.percentChange >= 0 ? 'fa-arrow-up' : 'fa-arrow-down'}`}></i>
+        {Math.abs(stats.percentChange)}%
+      </div>
+    </div>
+    <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{title}</h4>
+    <div className="flex items-baseline gap-2">
+      <span className="text-3xl font-display font-black text-slate-800 dark:text-white">{stats.current}</span>
+      <span className="text-[10px] font-bold text-slate-400">vs {stats.previous}</span>
+    </div>
+  </div>
+);
+
+const TrendChart = ({ data }: { data: { label: string, value: number }[] }) => {
+  const max = Math.max(...data.map(d => d.value), 1);
+  return (
+    <div className="h-32 flex items-end justify-between gap-2 px-2 mt-4">
+      {data.map((d, i) => (
+        <div key={i} className="flex-1 flex flex-col items-center gap-2 group">
+          <div 
+            className="w-full bg-indigo-500 rounded-t-lg transition-all duration-500 group-hover:bg-indigo-400 group-hover:scale-y-105 origin-bottom" 
+            style={{ height: `${(d.value / max) * 100}%`, minHeight: '4px' }}
+          ></div>
+          <span className="text-[8px] font-black text-slate-400 uppercase">{d.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
-  const [activeTab, setActiveTab] = useState<'geral' | 'vent' | 'desfechos' | 'funcional' | 'pacientes' | 'alertas'>('geral');
-  const [filterPosto, setFilterPosto] = useState<'all' | '1' | '2' | '3' | '4' | '5'>('all');
+  const [activeDomain, setActiveDomain] = useState<'resp' | 'motor' | 'assist' | 'trends'>('resp');
 
-  // Cálculo de métricas filtradas
-  const metrics = useMemo(() => {
-    if (!data || !data.patientList) return null;
-
-    const filteredPatients = filterPosto === 'all' 
-      ? data.patientList 
-      : data.patientList.filter((p: any) => p.posto === filterPosto);
-
-    const totalPatients = filteredPatients.length;
-    if (totalPatients === 0) return { empty: true, totalPatients: 0 };
-
-    // Stats Gerais
-    const patientsInVM = filteredPatients.filter((p: any) => p.daysInVM > 0);
-    const avgVMTime = patientsInVM.length > 0 
-      ? (patientsInVM.reduce((acc: number, p: any) => acc + p.daysInVM, 0) / patientsInVM.length).toFixed(1) 
-      : '0';
-
-    const patientsWithTre = filteredPatients.filter((p: any) => p.timeToFirstTre !== null);
-    const avgTimeToFirstTre = patientsWithTre.length > 0 
-      ? (patientsWithTre.reduce((acc: number, p: any) => acc + p.timeToFirstTre, 0) / patientsWithTre.length).toFixed(1) 
-      : 'N/A';
-
-    const accidentalExtubations = filteredPatients.reduce((acc: number, p: any) => acc + (p.accidentalExtubationsCount || 0), 0);
-    
-    const treNotDoneReasons: Record<string, number> = {};
-    filteredPatients.forEach((p: any) => {
-      p.treNotDoneReasons?.forEach((r: string) => {
-        treNotDoneReasons[r] = (treNotDoneReasons[r] || 0) + 1;
-      });
-    });
-
-    const totalTRENotDone = Object.values(treNotDoneReasons).reduce((a, b) => a + b, 0);
-
-    // Fim de VM
-    const fimVmBreakdown: Record<string, number> = {
-      'Sucesso no Desmame': 0,
-      'Extubação Paliativa': 0,
-      'Óbito': 0,
-      'Traqueostomia': 0
-    };
-    filteredPatients.forEach((p: any) => {
-      p.fimVmReasons?.forEach((r: string) => {
-        if (fimVmBreakdown[r] !== undefined) fimVmBreakdown[r]++;
-      });
-    });
-
-    // Desfechos por Posto
-    const wardOutcomes: Record<string, any> = {};
-    const postosToProcess = filterPosto === 'all' ? ['1', '2', '3', '4', '5'] : [filterPosto];
-    
-    postosToProcess.forEach(posto => {
-      wardOutcomes[posto] = { Alta: 0, Óbito: 0, Evasão: 0 };
-      const pPosto = filteredPatients.filter((p: any) => p.posto === posto);
-      pPosto.forEach((p: any) => {
-        p.outcomes?.forEach((o: string) => {
-          if (wardOutcomes[posto][o] !== undefined) wardOutcomes[posto][o]++;
-        });
-      });
-    });
-
-    // Funcionalidade
-    let improved = 0;
-    let stable = 0;
-    let worsened = 0;
-    filteredPatients.forEach((p: any) => {
-      const mrcDiff = p.lastMRC - p.admissionMRC;
-      const imsDiff = p.lastIMS - p.admissionIMS;
-      if (mrcDiff > 0 || imsDiff > 0) improved++;
-      else if (mrcDiff < 0 || imsDiff < 0) worsened++;
-      else stable++;
-    });
-
-    return {
-      empty: false,
-      totalPatients,
-      avgVMTime,
-      avgTimeToFirstTre,
-      accidentalExtubations,
-      totalTRENotDone,
-      fimVmBreakdown,
-      treNotDoneReasons,
-      wardOutcomes,
-      functionalTrends: { improved, stable, worsened, total: totalPatients },
-      patientList: filteredPatients,
-      alerts: {
-        prolongedVM: filteredPatients.filter((p: any) => p.alerts.prolongedVM).length,
-        motorRegression: filteredPatients.filter((p: any) => p.alerts.motorRegression).length,
-        criticalPatients: filteredPatients.filter((p: any) => p.alerts.criticalVM || p.failedExtubation).length
-      }
-    };
-  }, [data, filterPosto]);
-
-  if (!data || !metrics) return null;
-
-  const getPercent = (val: number, total: number) => total > 0 ? Math.round((val / total) * 100) : 0;
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  if (metrics.empty) {
+  if (!data) {
     return (
-      <div className="bg-white dark:bg-slate-900 p-20 rounded-[3rem] text-center border-2 border-dashed">
-          <i className="fas fa-database text-4xl text-slate-200 mb-4"></i>
-          <h4 className="text-xl font-bold">Sem dados para este filtro</h4>
-          <p className="text-slate-400 mt-2">Não encontramos pacientes registrados no posto {filterPosto} neste período.</p>
+      <div className="bg-white dark:bg-slate-900 p-20 rounded-[3rem] text-center border-2 border-dashed border-slate-200 dark:border-slate-800">
+        <i className="fas fa-chart-line text-4xl text-slate-200 mb-4"></i>
+        <h4 className="text-xl font-bold">Iniciando análise assistencial...</h4>
+        <p className="text-slate-400 mt-2">Os indicadores estão sendo processados a partir das evoluções clínicas.</p>
       </div>
     );
   }
 
-  // Cast para garantir acesso às propriedades sem erros de undefined após check de empty
-  const m = metrics as any;
-
   return (
-    <div className="space-y-8 animate-fadeIn pb-20 relative">
+    <div className="space-y-8 animate-fadeIn pb-20 no-print">
       
-      {/* HEADER DE INDICADORES E FILTROS */}
-      <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-8 border border-slate-200 dark:border-slate-800 shadow-sm no-print">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-8">
-            <div>
-                <h3 className="text-2xl font-display font-bold text-slate-800 dark:text-white">Análise Assistencial</h3>
-                <p className="text-xs font-black text-indigo-500 uppercase tracking-widest mt-1">Escopo: {data.timeframe} • {periodLabel}</p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-                <div className="flex bg-slate-100 dark:bg-slate-800 p-1.5 rounded-2xl overflow-x-auto no-scrollbar">
-                    {[
-                      { id: 'geral', label: 'Início', icon: 'fa-home' },
-                      { id: 'vent', label: 'Ventilatório', icon: 'fa-lungs' },
-                      { id: 'desfechos', label: 'Desfechos', icon: 'fa-door-open' },
-                      { id: 'funcional', label: 'Funcional', icon: 'fa-running' },
-                      { id: 'pacientes', label: 'Progresso', icon: 'fa-list-ul' },
-                      { id: 'alertas', label: 'Alertas', icon: 'fa-exclamation-triangle' }
-                    ].map(t => (
-                        <button key={t.id} onClick={() => setActiveTab(t.id as any)} className={`px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 whitespace-nowrap ${activeTab === t.id ? 'bg-white dark:bg-slate-700 text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}>
-                           <i className={`fas ${t.icon}`}></i> {t.label}
-                        </button>
-                    ))}
-                </div>
-                <div className="h-8 w-px bg-slate-200 dark:bg-slate-800 hidden md:block"></div>
-                <select value={filterPosto} onChange={e => setFilterPosto(e.target.value as any)} className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 rounded-xl text-[10px] font-black uppercase outline-none focus:ring-2 focus:ring-indigo-500">
-                    <option value="all">Todos os Postos</option>
-                    <option value="1">Posto 1</option>
-                    <option value="2">Posto 2</option>
-                    <option value="3">Posto 3</option>
-                    <option value="4">Posto 4</option>
-                    <option value="5">Posto 5</option>
-                </select>
-                <button onClick={handlePrint} className="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center hover:bg-slate-800 transition-all shadow-lg" title="Imprimir Relatório"><i className="fas fa-print"></i></button>
-            </div>
-        </div>
+      {/* Navegação de Domínios */}
+      <div className="bg-white dark:bg-slate-900 p-2 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap gap-2">
+        {[
+          { id: 'resp', label: 'Respiratório', icon: 'fa-lungs' },
+          { id: 'motor', label: 'Motor & Mobilidade', icon: 'fa-walking' },
+          { id: 'assist', label: 'Dados Assistenciais', icon: 'fa-users' },
+          { id: 'trends', label: 'Análise de Tendência', icon: 'fa-chart-area' }
+        ].map(domain => (
+          <button 
+            key={domain.id} 
+            onClick={() => setActiveDomain(domain.id as any)}
+            className={`flex-1 min-w-[150px] py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-3 border-2 ${activeDomain === domain.id ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-transparent border-transparent text-slate-400 hover:text-slate-600'}`}
+          >
+            <i className={`fas ${domain.icon} text-sm`}></i> {domain.label}
+          </button>
+        ))}
       </div>
 
-      {/* VISTA PARA IMPRESSÃO */}
-      <div className="hidden print:block print:p-0 print:m-0 font-sans text-black">
-        <header className="mb-8 border-b-2 border-black pb-4 flex justify-between items-end">
-            <div>
-                <h1 className="text-2xl font-bold uppercase tracking-tighter">Relatório de Indicadores Clínicos - UTI Adulto</h1>
-                <p className="text-sm font-bold text-slate-700 uppercase">Período: {periodLabel} | Posto: {filterPosto === 'all' ? 'Todos' : `Posto ${filterPosto}`}</p>
-            </div>
-            <div className="text-right text-xs">
-                <p>Documento gerado em: {new Date().toLocaleString('pt-BR')}</p>
-                <p>Total de Pacientes Analisados: {m.totalPatients}</p>
-            </div>
-        </header>
+      {/* Domínio Respiratório */}
+      {activeDomain === 'resp' && (
+        <div className="space-y-8 animate-slideUp">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <KPICard title="Intubações" stats={data.respiratory.intubations} icon="fa-plus-circle" color="bg-rose-50 text-rose-500" />
+            <KPICard title="Extubações" stats={data.respiratory.extubations} icon="fa-check-circle" color="bg-emerald-50 text-emerald-500" />
+            <KPICard title="Falhas de Extubação" stats={data.respiratory.failures} icon="fa-times-circle" color="bg-amber-50 text-amber-500" />
+            <KPICard title="Reintubações" stats={data.respiratory.reintubations} icon="fa-redo" color="bg-slate-100 text-slate-600" />
+          </div>
 
-        <section className="mb-10 grid grid-cols-4 gap-4">
-            <div className="border border-black p-4 text-center">
-                <p className="text-[10px] font-black uppercase mb-1">Média de Dias em VM</p>
-                <p className="text-2xl font-bold">{m.avgVMTime}</p>
-            </div>
-            <div className="border border-black p-4 text-center">
-                <p className="text-[10px] font-black uppercase mb-1">Dias para 1º TRE</p>
-                <p className="text-2xl font-bold">{m.avgTimeToFirstTre}</p>
-            </div>
-            <div className="border border-black p-4 text-center">
-                <p className="text-[10px] font-black uppercase mb-1">Extub. Acidentais</p>
-                <p className="text-2xl font-bold">{m.accidentalExtubations}</p>
-            </div>
-            <div className="border border-black p-4 text-center">
-                <p className="text-[10px] font-black uppercase mb-1">TREs não realizados</p>
-                <p className="text-2xl font-bold">{m.totalTRENotDone}</p>
-            </div>
-        </section>
-
-        <section className="mb-10">
-            <h2 className="text-lg font-bold border-b border-black mb-4 uppercase">Desfechos Ventilatórios</h2>
-            <table className="w-full text-left border-collapse">
-                <thead>
-                    <tr className="bg-slate-100 border border-black">
-                        <th className="p-2 text-xs font-bold border border-black">Motivo do Fim da VM</th>
-                        <th className="p-2 text-xs font-bold border border-black text-center">Quantidade</th>
-                        <th className="p-2 text-xs font-bold border border-black text-center">Percentual</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {Object.entries(m.fimVmBreakdown || {}).map(([cat, val]: [string, any]) => (
-                        <tr key={cat} className="border border-black">
-                            <td className="p-2 text-xs border border-black">{cat}</td>
-                            <td className="p-2 text-xs border border-black text-center font-bold">{val}</td>
-                            <td className="p-2 text-xs border border-black text-center">{getPercent(val, m.totalPatients)}%</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-        </section>
-
-        <section className="mb-10">
-            <h2 className="text-lg font-bold border-b border-black mb-4 uppercase">Evolução Funcional (Status Global)</h2>
-            <div className="flex gap-10 justify-around">
-                <div className="text-center">
-                    <p className="text-sm font-bold">MELHORA</p>
-                    <p className="text-2xl font-bold">{m.functionalTrends?.improved}</p>
-                    <p className="text-xs">({getPercent(m.functionalTrends?.improved || 0, m.functionalTrends?.total || 1)}%)</p>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border shadow-sm col-span-2">
+              <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-8 flex items-center gap-2">
+                <i className="fas fa-tachometer-alt text-indigo-500"></i> População Ventilada & Suporte
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
+                <div className="text-center p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
+                  <p className="text-[10px] font-black text-slate-400 uppercase mb-2">VMRD (VM Ratio Day)</p>
+                  <p className="text-4xl font-display font-black text-indigo-600">{data.respiratory.usage.vmrd}%</p>
+                  <p className="text-[8px] font-bold text-slate-400 mt-2">Utilização de Ventilador/Dia</p>
                 </div>
-                <div className="text-center">
-                    <p className="text-sm font-bold">ESTÁVEL</p>
-                    <p className="text-2xl font-bold">{m.functionalTrends?.stable}</p>
-                    <p className="text-xs">({getPercent(m.functionalTrends?.stable || 0, m.functionalTrends?.total || 1)}%)</p>
+                <div className="text-center p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
+                  <p className="text-[10px] font-black text-slate-400 uppercase mb-2">Pacientes TQT</p>
+                  <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{data.respiratory.population.tqt}</p>
+                  <p className="text-[8px] font-bold text-slate-400 mt-2">{data.respiratory.population.tqtWeaned} fora da VM (Desmame)</p>
                 </div>
-                <div className="text-center">
-                    <p className="text-sm font-bold">REGRESSÃO</p>
-                    <p className="text-2xl font-bold">{m.functionalTrends?.worsened}</p>
-                    <p className="text-xs">({getPercent(m.functionalTrends?.worsened || 0, m.functionalTrends?.total || 1)}%)</p>
+                <div className="text-center p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
+                  <p className="text-[10px] font-black text-slate-400 uppercase mb-2">Procedimentos VNI</p>
+                  <p className="text-4xl font-display font-black text-emerald-600">{data.respiratory.usage.vni}</p>
+                  <p className="text-[8px] font-bold text-slate-400 mt-2">Aplicações no período</p>
                 </div>
+              </div>
             </div>
-        </section>
-        
-        <footer className="mt-10 pt-4 border-t border-black text-[10px] text-center italic">
-            Este relatório é para uso institucional e clínico. Os dados são originados de evoluções e admissões auditadas.
-        </footer>
-      </div>
 
-      {/* PAINEL GERAL (KPIs) - VISÍVEL NA TELA */}
-      {activeTab === 'geral' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 animate-slideUp no-print">
-            <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl border shadow-sm">
-                <p className="text-[10px] font-black text-slate-400 uppercase mb-2">Tempo Médio VM</p>
-                <p className="text-4xl font-display font-bold text-cyan-600">{m.avgVMTime} <small className="text-base font-bold text-slate-400">dias</small></p>
+            <div className="bg-slate-900 rounded-[2.5rem] p-8 text-white shadow-xl flex flex-col justify-between">
+              <div>
+                <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-6">Ajustes Ventilatórios</h4>
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center p-4 bg-white/5 rounded-2xl">
+                    <span className="text-xs font-bold">Ajustes Individuais</span>
+                    <span className="text-xl font-black">{data.respiratory.adjustments.single}</span>
+                  </div>
+                  <div className="flex justify-between items-center p-4 bg-white/5 rounded-2xl">
+                    <span className="text-xs font-bold">Ajustes Setoriais (Múltiplos)</span>
+                    <span className="text-xl font-black text-indigo-400">{data.respiratory.adjustments.sector}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-8 pt-8 border-t border-white/10">
+                <div className="flex items-center gap-3">
+                  <i className="fas fa-info-circle text-indigo-400"></i>
+                  <p className="text-[9px] font-medium text-slate-400 leading-relaxed italic">Ajustes setoriais indicam intervenções em protocolo de desmame coletivo do plantão.</p>
+                </div>
+              </div>
             </div>
-            <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl border shadow-sm">
-                <p className="text-[10px] font-black text-slate-400 uppercase mb-2">1º TRE (Elegibilidade)</p>
-                <p className="text-4xl font-display font-bold text-indigo-600">{m.avgTimeToFirstTre} <small className="text-base font-bold text-slate-400">dias</small></p>
-            </div>
-            <div className="bg-rose-50 dark:bg-rose-900/10 p-8 rounded-3xl border border-rose-100 shadow-sm">
-                <p className="text-[10px] font-black text-rose-500 uppercase mb-2">Extubação Acidental</p>
-                <p className="text-4xl font-display font-bold text-rose-600">{m.accidentalExtubations}</p>
-            </div>
-            <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl border shadow-sm">
-                <p className="text-[10px] font-black text-slate-400 uppercase mb-2">TREs Não Realizados</p>
-                <p className="text-4xl font-display font-bold text-slate-800 dark:text-white">{m.totalTRENotDone}</p>
-            </div>
+          </div>
         </div>
       )}
 
-      {/* PAINEL VENTILATÓRIO */}
-      {activeTab === 'vent' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 animate-slideUp no-print">
+      {/* Domínio Motor */}
+      {activeDomain === 'motor' && (
+        <div className="space-y-8 animate-slideUp">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
-                <h4 className="text-sm font-black text-slate-400 uppercase mb-8">Fim de VM por Categoria</h4>
-                <div className="space-y-6">
-                    {Object.entries(m.fimVmBreakdown || {}).map(([cat, val]: [string, any]) => (
-                        <div key={cat} className="space-y-2">
-                            <div className="flex justify-between text-xs font-bold uppercase">
-                                <span>{cat}</span>
-                                <span>{val}</span>
-                            </div>
-                            <div className="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                <div className={`h-full ${cat === 'Sucesso no Desmame' ? 'bg-emerald-500' : cat === 'Óbito' ? 'bg-slate-400' : 'bg-indigo-400'}`} style={{ width: `${getPercent(val, m.totalPatients)}%` }}></div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </div>
-            <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
-                <h4 className="text-sm font-black text-slate-400 uppercase mb-8">Motivos para não realização de TRE</h4>
-                <div className="grid grid-cols-1 gap-3 overflow-y-auto max-h-[300px] pr-2 custom-scrollbar">
-                    {Object.entries(m.treNotDoneReasons || {}).length > 0 ? Object.entries(m.treNotDoneReasons).map(([motivo, count]: [string, any]) => (
-                        <div key={motivo} className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl flex justify-between items-center">
-                            <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{motivo}</span>
-                            <span className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center font-black text-xs">{count}</span>
-                        </div>
-                    )) : <p className="text-center py-10 text-slate-400 italic">Nenhum registro de omissão de TRE.</p>}
-                </div>
-            </div>
-        </div>
-      )}
-
-      {/* PAINEL DE DESFECHOS POR POSTO */}
-      {activeTab === 'desfechos' && (
-        <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm animate-slideUp no-print">
-            <h4 className="text-sm font-black text-slate-400 uppercase mb-10">Monitoramento de Desfechos por Posto</h4>
-            <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-8">
-                {Object.keys(m.wardOutcomes || {}).map(posto => (
-                    <div key={posto} className="space-y-4">
-                        <div className="flex items-center gap-3 border-b pb-2">
-                            <div className="w-3 h-3 rounded-full bg-indigo-500"></div>
-                            <h5 className="font-bold text-sm">POSTO {posto}</h5>
-                        </div>
-                        <div className="space-y-2">
-                            {['Alta', 'Óbito', 'Evasão'].map(tipo => {
-                                const val = m.wardOutcomes?.[posto]?.[tipo] || 0;
-                                return (
-                                    <div key={tipo} className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-800 rounded-xl">
-                                        <p className="text-[9px] font-bold text-slate-400 uppercase">{tipo}</p>
-                                        <p className={`text-lg font-display font-bold ${tipo === 'Alta' ? 'text-emerald-500' : tipo === 'Óbito' ? 'text-rose-500' : 'text-amber-500'}`}>{val}</p>
-                                    </div>
-                                )
-                            })}
-                        </div>
+              <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-10 flex items-center gap-2">
+                <i className="fas fa-chair text-amber-500"></i> Sedestação em Poltrona
+              </h4>
+              <div className="space-y-8">
+                {[
+                  { label: 'Ativa', val: data.motor.sedestation.active, color: 'bg-emerald-500' },
+                  { label: 'Passiva', val: data.motor.sedestation.passive, color: 'bg-amber-400' },
+                  { label: 'Beira-Leito', val: data.motor.sedestation.bedside, color: 'bg-indigo-400' }
+                ].map(item => (
+                  <div key={item.label} className="space-y-2">
+                    <div className="flex justify-between items-baseline">
+                      <span className="text-[10px] font-black uppercase text-slate-500">{item.label}</span>
+                      <span className="text-lg font-black">{item.val}</span>
                     </div>
+                    <div className="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                      <div 
+                        className={`h-full ${item.color} rounded-full transition-all duration-1000`} 
+                        style={{ width: `${(item.val / (data.assistive.totalPatients.current || 1)) * 100}%` }}
+                      ></div>
+                    </div>
+                  </div>
                 ))}
+              </div>
             </div>
-        </div>
-      )}
 
-      {/* PAINEL FUNCIONAL */}
-      {activeTab === 'funcional' && (
-        <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm animate-slideUp no-print">
-            <div className="text-center mb-12">
-                <h4 className="text-2xl font-display font-bold text-slate-800 dark:text-white">Relatório de Evolução Funcional</h4>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Status de melhora global (MRC e IMS)</p>
-            </div>
-            
-            <div className="max-w-3xl mx-auto space-y-10">
-                <div className="flex items-end justify-around h-64 gap-8">
-                    {[
-                        { label: 'Melhora', val: m.functionalTrends?.improved || 0, color: 'bg-emerald-500 shadow-emerald-200' },
-                        { label: 'Estável', val: m.functionalTrends?.stable || 0, color: 'bg-slate-400 shadow-slate-200' },
-                        { label: 'Regressão', val: m.functionalTrends?.worsened || 0, color: 'bg-rose-500 shadow-rose-200' }
-                    ].map(trend => (
-                        <div key={trend.label} className="flex-1 flex flex-col items-center gap-4 group">
-                            <div className="text-2xl font-black text-slate-700 dark:text-white">{trend.val} <small className="text-xs">pcts</small></div>
-                            <div className={`w-full ${trend.color} rounded-t-3xl transition-all duration-700 group-hover:brightness-110`} style={{ height: `${getPercent(trend.val, m.functionalTrends?.total || 1)}%`, minHeight: '10px' }}></div>
-                            <span className="text-xs font-black uppercase text-slate-400">{trend.label}</span>
-                        </div>
-                    ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border shadow-sm flex flex-col justify-between">
+                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6">Mobilidade</h4>
+                <div className="space-y-6">
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><i className="fas fa-shoe-prints"></i></div>
+                    <div><p className="text-2xl font-black">{data.motor.mobility.ambulation}</p><p className="text-[9px] font-bold text-slate-400 uppercase">Deambulações</p></div>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><i className="fas fa-tree"></i></div>
+                    <div><p className="text-2xl font-black">{data.motor.mobility.walks}</p><p className="text-[9px] font-bold text-slate-400 uppercase">Passeios Terapêuticos</p></div>
+                  </div>
                 </div>
-                
-                <div className="p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-dashed flex items-center justify-between">
-                    <p className="text-sm font-bold text-slate-600 dark:text-slate-300">Taxa de Recuperação Funcional:</p>
-                    <span className="text-2xl font-black text-emerald-500">{getPercent(m.functionalTrends?.improved || 0, m.functionalTrends?.total || 1)}%</span>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border shadow-sm flex flex-col justify-between">
+                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6">Exercícios</h4>
+                <div className="space-y-6">
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i className="fas fa-dumbbell"></i></div>
+                    <div><p className="text-2xl font-black">{data.motor.exercises.resisted}</p><p className="text-[9px] font-bold text-slate-400 uppercase">Resistidos</p></div>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i className="fas fa-bicycle"></i></div>
+                    <div><p className="text-2xl font-black">{data.motor.exercises.mechanotherapy}</p><p className="text-[9px] font-bold text-slate-400 uppercase">Mecanoterapia</p></div>
+                  </div>
                 </div>
+              </div>
             </div>
+          </div>
         </div>
       )}
 
-      {/* TABELA DE PACIENTES */}
-      {activeTab === 'pacientes' && (
-        <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border shadow-sm overflow-hidden animate-slideUp no-print">
-            <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                    <thead>
-                        <tr className="bg-slate-50 dark:bg-slate-950/50 text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                            <th className="px-6 py-5">Paciente</th>
-                            <th className="px-6 py-5">Admissão (MRC/IMS)</th>
-                            <th className="px-6 py-5">Atual (MRC/IMS)</th>
-                            <th className="px-6 py-5 text-center">Status Motor</th>
-                            <th className="px-6 py-5 text-center">Tempo VM</th>
-                            <th className="px-6 py-5 text-right">Ações</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {m.patientList?.map((p: any) => {
-                            const mrcGain = p.lastMRC - p.admissionMRC;
-                            return (
-                                <tr key={p.id} className="group hover:bg-slate-50/50 transition-colors">
-                                    <td className="px-6 py-5">
-                                        <div>
-                                            <p className="font-bold text-slate-800 dark:text-white leading-tight">{p.name}</p>
-                                            <p className="text-[10px] text-slate-400 font-bold uppercase">Posto {p.posto} • L-{p.leito}</p>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-5 text-xs font-bold text-slate-500">{p.admissionMRC} pts / {p.admissionIMS} pts</td>
-                                    <td className="px-6 py-5 text-xs font-bold text-slate-800 dark:text-white">{p.lastMRC} pts / {p.lastIMS} pts</td>
-                                    <td className="px-6 py-5 text-center">
-                                        {p.alerts.motorRegression ? (
-                                            <span className="px-3 py-1 rounded-full bg-rose-50 text-rose-600 text-[9px] font-black uppercase flex items-center justify-center gap-1 w-fit mx-auto border border-rose-100">
-                                                <i className="fas fa-arrow-down"></i> Regressão
-                                            </span>
-                                        ) : mrcGain > 0 ? (
-                                            <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-600 text-[9px] font-black uppercase flex items-center justify-center gap-1 w-fit mx-auto border border-emerald-100">
-                                                <i className="fas fa-arrow-up"></i> +{mrcGain} pts
-                                            </span>
-                                        ) : (
-                                            <span className="px-3 py-1 rounded-full bg-slate-50 text-slate-400 text-[9px] font-black uppercase w-fit mx-auto border border-slate-100">Estável</span>
-                                        )}
-                                    </td>
-                                    <td className="px-6 py-5 text-center">
-                                        <span className={`text-sm font-bold ${p.alerts.criticalVM ? 'text-rose-500' : p.alerts.prolongedVM ? 'text-amber-500' : 'text-slate-700 dark:text-slate-300'}`}>
-                                            {p.daysInVM} dias
-                                        </span>
-                                    </td>
-                                    <td className="px-6 py-5 text-right"><button className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center hover:bg-indigo-600 hover:text-white"><i className="fas fa-external-link-alt text-[10px]"></i></button></td>
-                                </tr>
-                            )
-                        })}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-      )}
-
-      {/* ALERTAS */}
-      {activeTab === 'alertas' && (
-        <div className="space-y-6 animate-slideUp no-print">
-            {m.patientList?.some((p: any) => p.alerts.criticalVM || p.alerts.motorRegression || p.failedExtubation) ? (
-                m.patientList.filter((p: any) => p.alerts.prolongedVM || p.alerts.motorRegression || p.failedExtubation).map((p: any) => (
-                    <div key={p.id} className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border-l-8 border-rose-500 shadow-sm flex flex-col md:flex-row justify-between items-center gap-6">
-                        <div className="flex items-center gap-6">
-                            <div className="w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-900/20 text-rose-600 flex items-center justify-center text-3xl">
-                                <i className="fas fa-user-injured"></i>
-                            </div>
-                            <div>
-                                <h4 className="text-xl font-bold text-slate-800 dark:text-white">{p.name}</h4>
-                                <p className="text-xs font-bold text-slate-400 uppercase mt-1">Leito {p.leito} • Posto {p.posto}</p>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2">
-                            {p.alerts.criticalVM && <span className="px-4 py-2 rounded-xl bg-rose-600 text-white text-[10px] font-black uppercase">VM Crítica (+14d)</span>}
-                            {p.alerts.motorRegression && <span className="px-4 py-2 rounded-xl bg-amber-100 text-amber-700 text-[10px] font-black uppercase">Perda Funcional</span>}
-                            {p.failedExtubation && <span className="px-4 py-2 rounded-xl bg-slate-900 text-white text-[10px] font-black uppercase">Falha Prévia</span>}
-                        </div>
-
-                        <button className="px-6 py-3 bg-slate-100 dark:bg-slate-800 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-600 hover:text-white transition-all">Revisar Conduta</button>
-                    </div>
-                ))
-            ) : (
-                <div className="bg-white dark:bg-slate-900 p-20 rounded-[3rem] text-center border-2 border-dashed">
-                    <div className="w-20 h-20 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center text-3xl mx-auto mb-6"><i className="fas fa-check-circle"></i></div>
-                    <h4 className="text-xl font-bold">Nenhum Alerta Crítico</h4>
-                    <p className="text-slate-400 mt-2">Todos os pacientes estão dentro dos protocolos de segurança.</p>
+      {/* Domínio Assistencial */}
+      {activeDomain === 'assist' && (
+        <div className="animate-slideUp">
+          <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
+            <div className="flex flex-col md:flex-row justify-between items-center gap-8">
+              <div className="text-center md:text-left">
+                <h4 className="text-4xl font-display font-black text-slate-800 dark:text-white">{data.assistive.totalPatientsMonth}</h4>
+                <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest mt-1">Total de Pacientes / Mês</p>
+                <div className="mt-4 flex items-center gap-2 justify-center md:justify-start">
+                   <span className="text-xs font-bold text-slate-500">Média diária:</span>
+                   <span className="px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-lg font-black text-indigo-600">
+                     {(data.assistive.totalPatientsMonth / 30).toFixed(1)}
+                   </span>
                 </div>
-            )}
+              </div>
+              <div className="h-20 w-px bg-slate-100 dark:bg-slate-800 hidden md:block"></div>
+              <div className="flex-1 w-full max-w-lg">
+                 <h5 className="text-[9px] font-black text-slate-400 uppercase mb-4 text-center">Distribuição de Evoluções por Período</h5>
+                 <TrendChart data={data.trends} />
+              </div>
+            </div>
+          </div>
         </div>
       )}
+
+      {/* Análise de Tendência */}
+      {activeDomain === 'trends' && (
+        <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm animate-slideUp">
+           <div className="text-center mb-12">
+              <h4 className="text-2xl font-display font-bold text-slate-800 dark:text-white">Trend Assistencial Temporal</h4>
+              <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Comparação de demanda assistencial nos últimos períodos</p>
+           </div>
+           <div className="max-w-4xl mx-auto">
+             <TrendChart data={data.trends} />
+             <div className="mt-10 p-6 bg-indigo-50 dark:bg-indigo-900/10 rounded-3xl border border-dashed border-indigo-200 dark:border-indigo-800 flex items-center justify-between">
+                <p className="text-sm font-bold text-indigo-700 dark:text-indigo-400 italic">"A análise de tendência permite prever sobrecarga setorial e planejar melhor as intervenções assistenciais."</p>
+                <button onClick={() => window.print()} className="px-6 py-3 bg-indigo-600 text-white rounded-xl font-bold text-[10px] uppercase shadow-lg">Gerar PDF</button>
+             </div>
+           </div>
+        </div>
+      )}
+
     </div>
   );
 };
