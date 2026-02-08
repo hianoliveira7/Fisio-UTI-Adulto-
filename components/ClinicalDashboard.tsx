@@ -230,7 +230,7 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
                     </div>
                     <div className="p-8 bg-slate-900 text-white rounded-[2.5rem] shadow-xl">
                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Desfechos Registrados</p>
-                       <p className="text-5xl font-display font-black text-white">{Object.values(data.general.outcomesTotal).reduce((a: any, b: any) => a + b, 0)}</p>
+                       <p className="text-5xl font-display font-black text-white">{(Object.values(data.general.outcomesTotal) as number[]).reduce((a, b) => a + b, 0)}</p>
                     </div>
                  </div>
 
