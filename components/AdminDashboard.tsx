@@ -192,22 +192,6 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
   const uniqueCreators = useMemo(() => Array.from(new Set(enrichedAuditedAdmissions.map((a: any) => a.creator_name).filter(Boolean))), [enrichedAuditedAdmissions]);
 
-  // Ações em Lote
-  const handleExportCSV = () => {
-    const headers = "Paciente,Posto,Leito,Responsavel,Progresso,Pendencias\n";
-    const rows = filteredAuditedAdmissions.map((a: any) => 
-      `${a.patient_name},${a.posto},${a.leito},${a.creator_name},${a.progress}%,${a.missing_fields.join(' | ')}`
-    ).join("\n");
-    
-    const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.setAttribute("download", `auditoria_fisioterapia_${new Date().toLocaleDateString()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const handleNotifyBulk = async () => {
     if (!currentUser) return;
     const pending = enrichedAuditedAdmissions.filter((a: any) => a.progress < 100 && a.created_by);
@@ -457,24 +441,19 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                         <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white">Auditoria de Qualidade</h2>
                         <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">Gestão ativa de completude e veracidade dos dados</p>
                     </div>
-                    <div className="flex flex-wrap gap-3">
+                    <div className="flex items-center gap-3">
                         <button 
                             onClick={() => loadData()}
                             className="px-6 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-50 transition-all flex items-center gap-2 shadow-sm"
                         >
                             <i className={`fas fa-sync-alt ${loading ? 'fa-spin' : ''}`}></i> Atualizar Lista
                         </button>
-                        <button 
-                            onClick={handleExportCSV}
-                            className="px-6 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-50 transition-all flex items-center gap-2 shadow-sm"
-                        >
-                            <i className="fas fa-file-csv text-indigo-500"></i> Exportar CSV
-                        </button>
+                        <div className="h-10 w-px bg-slate-200 dark:bg-slate-800 hidden md:block mx-1"></div>
                         <button 
                             onClick={() => handleOpenQuickMessage()}
                             className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase tracking-widest shadow-xl shadow-indigo-500/20 hover:bg-indigo-700 transition-all flex items-center gap-2"
                         >
-                            <i className="fas fa-paper-plane"></i> Enviar Mensagem à Equipe
+                            <i className="fas fa-paper-plane"></i> Enviar Mensagem
                         </button>
                         <button 
                             onClick={handleNotifyBulk}
