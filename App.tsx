@@ -8,6 +8,7 @@ import AnnouncementsModal from './components/AnnouncementsModal';
 import UserProfileModal from './components/UserProfileModal';
 import SendPendencyModal from './components/SendPendencyModal';
 import ReceivedPendencyModal from './components/ReceivedPendencyModal';
+import OnboardingTutorial from './components/OnboardingTutorial';
 import SearchBar from './components/SearchBar';
 import AdmissionsView from './components/AdmissionsView';
 import MonitoringView from './components/MonitoringView';
@@ -32,6 +33,7 @@ const App: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isPendencyModalOpen, setIsPendencyModalOpen] = useState(false);
+  const [isTutorialOpen, setIsTutorialOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [greeting, setGreeting] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -52,17 +54,16 @@ const App: React.FC = () => {
            !currentUser.specialty;
   }, [currentUser]);
 
+  // Carrega apenas as pendências endereçadas ao usuário logado (Recipient ID)
   const loadMyTasks = useCallback(async (userId: string) => {
     const tasks = await fetchMyPendingTasks(userId);
     const now = Date.now();
     
-    // Filtra pendências que estão "sonecadas" (adiadas)
     const availableTasks = tasks.filter(t => {
       const snoozeUntil = localStorage.getItem(`snooze_${t.id}`);
       if (snoozeUntil && parseInt(snoozeUntil) > now) {
         return false;
       }
-      // Se já passou o tempo, removemos do localStorage para limpar
       if (snoozeUntil) localStorage.removeItem(`snooze_${t.id}`);
       return true;
     });
@@ -152,13 +153,12 @@ const App: React.FC = () => {
     }
   }, []);
 
-  // Loop de verificação para re-exibir pendências adiadas
   useEffect(() => {
     if (!isLoggedIn || !currentUser) return;
 
     const checkSnoozedInterval = setInterval(() => {
       loadMyTasks(currentUser.id);
-    }, 60000); // Verifica a cada 1 minuto
+    }, 60000);
 
     return () => clearInterval(checkSnoozedInterval);
   }, [isLoggedIn, currentUser, loadMyTasks]);
@@ -168,7 +168,6 @@ const App: React.FC = () => {
     
     loadAnnouncements();
 
-    // 1. Canal Realtime para Avisos (Mural)
     const announcementsChannel = supabase
       .channel('realtime_announcements')
       .on(
@@ -181,7 +180,7 @@ const App: React.FC = () => {
       )
       .subscribe();
 
-    // 2. Canal Realtime para Pendências Recebidas (Tasks)
+    // Filtro em tempo real garante que usuários recebam APENAS tarefas direcionadas a eles
     const tasksChannel = supabase
       .channel('realtime_tasks')
       .on(
@@ -193,9 +192,9 @@ const App: React.FC = () => {
           filter: `recipient_id=eq.${currentUser.id}` 
         },
         (payload) => {
-          // Quando uma NOVA pendência chega, mostramos imediatamente 
-          // (a menos que já tenha havido uma ação de snooze nela - improvável para INSERT)
-          setReceivedTask(payload.new as UserTask);
+          if (payload.new.recipient_id === currentUser.id) {
+            setReceivedTask(payload.new as UserTask);
+          }
         }
       )
       .subscribe();
@@ -233,7 +232,7 @@ const App: React.FC = () => {
 
   const filteredResources = useMemo(() => {
     let items = allResources;
-    if (activeCategory !== 'tudo') items = items.filter(item => item.catType === activeCategory);
+    if (activeCategory !== 'tudo') items = items.filter(item => (item as any).catType === activeCategory);
     if (searchTerm) items = items.filter(item => item.title.toLowerCase().includes(searchTerm.toLowerCase()));
     return items;
   }, [allResources, activeCategory, searchTerm]);
@@ -254,6 +253,22 @@ const App: React.FC = () => {
     else if (title === "Protocolos") { e.preventDefault(); setActiveView('protocols'); }
     else if (title === "Estudos") { e.preventDefault(); setActiveView('studies'); }
     else if (title === "Pendências") { e.preventDefault(); setIsPendencyModalOpen(true); }
+  };
+
+  const handleProfileComplete = () => {
+    setIsProfileModalOpen(false);
+    validateAndFetchProfile(currentUser?.id || '');
+    
+    // Mostra o tutorial APENAS se for o perfil 'user' e for a primeira vez
+    const tutorialSeen = localStorage.getItem('tutorial_v1_seen');
+    if (!tutorialSeen && userRole === 'user') {
+      setTimeout(() => setIsTutorialOpen(true), 1000);
+    }
+  };
+
+  const closeTutorial = () => {
+    setIsTutorialOpen(false);
+    localStorage.setItem('tutorial_v1_seen', 'true');
   };
 
   if (!isLoggedIn) return <LoginScreen onLogin={() => {}} />;
@@ -300,6 +315,14 @@ const App: React.FC = () => {
         </div>
 
         <div className="p-4 border-t border-slate-50 dark:border-slate-800">
+            {userRole === 'user' && (
+              <button 
+                onClick={() => setIsTutorialOpen(true)}
+                className="w-full py-3 mb-2 rounded-xl bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-400 font-bold text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2"
+              >
+                <i className="fas fa-question-circle"></i> Ajuda / Guia
+              </button>
+            )}
             <button onClick={() => supabase.auth.signOut()} className="w-full py-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2"><i className="fas fa-sign-out-alt"></i> Sair</button>
         </div>
       </aside>
@@ -349,14 +372,19 @@ const App: React.FC = () => {
                                 <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-10">
                                     <div className="flex-1">
                                          <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-brand-600/10 dark:bg-brand-400/10 text-brand-700 dark:text-brand-300 rounded-full text-[10px] font-black uppercase tracking-[0.15em] mb-8 backdrop-blur-md border border-brand-200/50 dark:border-brand-700/30">
-                                            <i className="fas fa-shield-alt animate-pulse"></i> Acesso Restrito • Equipe Assistencial
+                                            <i className="fas fa-shield-alt animate-pulse"></i> Acesso Restrito • Equipe {userRole === 'admin' ? 'Administrativa' : 'Assistencial'}
                                          </div>
                                          <h2 className="text-4xl lg:text-6xl font-display font-extrabold text-slate-900 dark:text-white mb-6 leading-[1.1] tracking-tight">
                                             {greeting}, <br/>
                                             <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 to-emerald-500">{currentUser?.full_name?.split(' ')[0]}</span>
                                          </h2>
+                                         
+                                         {/* Frases personalizadas por Cargo */}
                                          <p className="text-slate-500 dark:text-slate-400 text-lg mb-12 max-w-xl font-medium leading-relaxed">
-                                            Bem-vindo à sua central de decisão clínica. Monitore indicadores, acesse protocolos e gerencie a assistência respiratória com precisão e agilidade.
+                                            {userRole === 'admin' 
+                                              ? 'Painel de Controle Estratégico. Gerencie permissões da equipe, analise indicadores de qualidade global e mantenha a integridade da base de dados assistenciais.'
+                                              : 'Sua central de decisão clínica. Registre admissões, evolua seus pacientes e acesse calculadoras baseadas em evidências com agilidade e precisão.'
+                                            }
                                          </p>
                                          
                                          <div className="flex flex-wrap gap-6">
@@ -457,7 +485,14 @@ const App: React.FC = () => {
         onClose={() => { setReceivedTask(null); if(currentUser) loadMyTasks(currentUser.id); }} 
         onSnooze={handleSnoozeTask}
       />
-      <UserProfileModal isOpen={isProfileModalOpen || isProfileIncomplete} onClose={() => setIsProfileModalOpen(false)} currentUser={currentUser} onProfileUpdate={() => validateAndFetchProfile(currentUser?.id || '')} mandatory={isProfileIncomplete} />
+      <UserProfileModal 
+        isOpen={isProfileModalOpen || isProfileIncomplete} 
+        onClose={() => setIsProfileModalOpen(false)} 
+        currentUser={currentUser} 
+        onProfileUpdate={handleProfileComplete} 
+        mandatory={isProfileIncomplete} 
+      />
+      <OnboardingTutorial isOpen={isTutorialOpen} onClose={closeTutorial} />
     </div>
   );
 };

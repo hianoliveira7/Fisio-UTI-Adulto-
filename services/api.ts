@@ -1,3 +1,4 @@
+
 import { Announcement, DutyShift, DocumentItem, UserTask, UserProfile, AnalyticsData, DashboardData } from '../types';
 import { supabase } from '../lib/supabase';
 
@@ -37,9 +38,11 @@ export const updateUserProfile = async (userId: string, updates: Partial<UserPro
   return data;
 };
 
-export const sendUserTask = async (senderId: string, senderName: string, recipientId: string, message: string, patientName?: string) => {
+export const sendUserTask = async (senderId: string, senderName: string, recipientId: string, message: string, patientName?: string, senderRole: string = 'user') => {
   const payload: any = { 
     sender_id: senderId, 
+    sender_name: senderName,
+    sender_role: senderRole,
     recipient_id: recipientId, 
     message: message, 
     is_read: false 
@@ -448,10 +451,26 @@ export const fetchAdmissions = async (s?: string) => {
   if (s) q = q.ilike('patient_name', `%${s}%`);
   const { data } = await q; return data || [];
 };
+
+// AUDITORIA REFINADA: Agora usa select('*') para evitar erros de colunas faltantes e busca TODOS os pacientes.
 export const fetchAuditedAdmissions = async () => {
-  const { data } = await supabase.from('admissions').select('*, created_at, created_by, creator_name, updated_at, updated_by, updator_name').order('created_at', { ascending: false });
-  return (data || []).map((adm: any) => ({ ...adm, missing_fields: ['birth_date', 'height_cm', 'diagnostico'].filter(f => !adm[f]) }));
+  const { data, error } = await supabase
+    .from('admissions')
+    .select('*')
+    .order('created_at', { ascending: false });
+  
+  if (error) {
+    console.error("Erro ao buscar auditoria:", error);
+    return [];
+  }
+
+  const criticalFields = ['birth_date', 'height_cm', 'diagnostico'];
+  return (data || []).map((adm: any) => {
+    const missing = criticalFields.filter(f => !adm[f]);
+    return { ...adm, missing_fields: missing };
+  });
 };
+
 export const fetchActivePatientByBed = async (p: string, l: string) => {
   const { data } = await supabase.from('admissions').select('*').eq('posto', p).eq('leito', l).order('created_at', { ascending: false }).limit(1);
   return data?.[0] || null;

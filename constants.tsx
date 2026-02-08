@@ -1,4 +1,3 @@
-
 import { ResourceItem } from './types';
 
 export const METAS_MOTORAS = [
@@ -83,7 +82,7 @@ export const MAIN_TOOLS: ResourceItem[] = [
   {
     title: "Notificações",
     icon: "fas fa-exclamation-circle",
-    url: "#",
+    url: "https://docs.google.com/forms/d/e/1FAIpQLSdz4eayobATZ9ruMiNeXLp8Zfh6l2tVu3nPJb81SrtW5bZ8OA/viewform",
     category: "todos",
     description: "Relatar intercorrências",
     theme: "pink"
@@ -126,7 +125,7 @@ export const PROTOCOLS: ResourceItem[] = [
   {
     title: "Bundle PAV",
     icon: "fas fa-check-double",
-    url: "#",
+    url: "https://docs.google.com/forms/d/e/1FAIpQLSdXN4PgbH2mThlrTS7Jx4mwuyAjC8-FxN7up6l8EnhSgscIyQ/viewform?pli=1",
     category: "todos",
     description: "Checklist de prevenção",
     theme: "pink"
@@ -191,6 +190,7 @@ export const ATTENDANCE_LINKS: ResourceItem[] = [
 ];
 
 export const STATION_LINKS = [
+  { name: "Posto 1", url: "#" },
   { name: "Posto 1", url: "#" },
   { name: "Posto 2", url: "#" },
   { name: "Posto 3", url: "#" },

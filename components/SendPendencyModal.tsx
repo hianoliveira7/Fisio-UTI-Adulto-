@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { fetchProfiles, sendUserTask, fetchAdmissions } from '../services/api';
+import { fetchProfiles, sendUserTask, fetchAdmissions, fetchUserProfile } from '../services/api';
 import { UserProfile } from '../types';
 
 interface Props {
@@ -26,6 +26,7 @@ const PREDEFINED_MESSAGES = [
 const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, currentUserName }) => {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [patients, setPatients] = useState<any[]>([]);
+  const [senderProfile, setSenderProfile] = useState<UserProfile | null>(null);
   const [selectedRecipient, setSelectedRecipient] = useState('');
   const [selectedPosto, setSelectedPosto] = useState('');
   const [selectedPatientName, setSelectedPatientName] = useState('');
@@ -38,20 +39,21 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
     if (isOpen) {
       Promise.all([
         fetchProfiles(),
-        fetchAdmissions()
-      ]).then(([profilesData, admissionsData]) => {
-        // Permitir ver a si mesmo na lista para testes e lembretes próprios
+        fetchAdmissions(),
+        fetchUserProfile(currentUserId)
+      ]).then(([profilesData, admissionsData, profile]) => {
         setUsers(profilesData.filter((u: UserProfile) => u.is_approved));
         setPatients(admissionsData || []);
+        setSenderProfile(profile as UserProfile);
       }).catch(err => {
         console.error("Erro ao carregar dados do modal:", err);
       });
     }
-  }, [isOpen]);
+  }, [isOpen, currentUserId]);
 
   const handleSend = async () => {
     if (!currentUserId) {
-      alert("Erro de autenticação: Seu ID de usuário não foi encontrado. Tente recarregar a página.");
+      alert("Erro de autenticação: Seu ID de usuário não foi encontrado.");
       return;
     }
 
@@ -74,7 +76,8 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
         currentUserName, 
         selectedRecipient, 
         finalMessage, 
-        selectedPatientName || undefined
+        selectedPatientName || undefined,
+        senderProfile?.role || 'user'
       );
       setSuccess(true);
       setTimeout(() => {
@@ -88,7 +91,7 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
       }, 2000);
     } catch (err: any) {
       console.error("Erro ao enviar:", err);
-      alert("Erro ao enviar pendência: " + (err.message || "Verifique sua conexão com o banco."));
+      alert("Erro ao enviar pendência.");
     } finally {
       setLoading(false);
     }

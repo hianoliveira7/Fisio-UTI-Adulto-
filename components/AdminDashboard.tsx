@@ -50,6 +50,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [goalsList, setGoalsList] = useState<any[]>([]);
   const [auditedAdmissions, setAuditedAdmissions] = useState<any[]>([]);
   
+  // Estados de Filtro da Auditoria
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditFilterStatus, setAuditFilterStatus] = useState<'todos' | 'pendentes' | 'completos' | 'criticos'>('todos');
+  const [auditFilterProf, setAuditFilterProf] = useState('todos');
+  const [auditFilterField, setAuditFilterField] = useState('todos');
+
   const [muralTitle, setMuralTitle] = useState('');
   const [muralMsg, setMuralMsg] = useState('');
   const [muralPrio, setMuralPrio] = useState('media');
@@ -80,12 +86,27 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffType, setNewStaffType] = useState<'medico' | 'enfermeiro'>('medico');
 
+  const [isQuickMessageOpen, setIsQuickMessageOpen] = useState(false);
+  const [quickRecipientId, setQuickRecipientId] = useState('');
+  const [quickMessageText, setQuickMessageText] = useState('');
+  const [isSendingMsg, setIsSendingMsg] = useState(false);
+
   const monthYearRoster = useMemo(() => `${(currentMonth + 1).toString().padStart(2, '0')}/${currentYear}`, [currentMonth, currentYear]);
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const results = await Promise.allSettled([
+      const [
+        analyticsRes,
+        announcementsRes,
+        profilesRes,
+        rosterRes,
+        staffRes,
+        conductsRes,
+        documentsRes,
+        auditedRes,
+        goalsRes
+      ] = await Promise.all([
         fetchRealAnalytics(dashMonth, dashYear, dashPosto),
         fetchAnnouncements(),
         fetchProfiles(),
@@ -97,15 +118,15 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         fetchGoals()
       ]);
       
-      if (results[0].status === 'fulfilled') setRealAnalytics(results[0].value);
-      if (results[1].status === 'fulfilled') setAnnouncements(results[1].value || []);
-      if (results[2].status === 'fulfilled') setProfiles((results[2].value as UserProfile[]) || []);
-      if (results[3].status === 'fulfilled') setRoster((results[3].value as DutyShift[]) || []);
-      if (results[4].status === 'fulfilled') setStaffCatalog((results[4].value as any[]) || []);
-      if (results[5].status === 'fulfilled') setConductsList((results[5].value as any[]) || []);
-      if (results[6].status === 'fulfilled') setDocuments((results[6].value as DocumentItem[]) || []);
-      if (results[7].status === 'fulfilled') setAuditedAdmissions((results[7].value as any[]) || []);
-      if (results[8].status === 'fulfilled') setGoalsList((results[8].value as any[]) || []);
+      setRealAnalytics(analyticsRes);
+      setAnnouncements(announcementsRes || []);
+      setProfiles(profilesRes || []);
+      setRoster(rosterRes || []);
+      setStaffCatalog(staffRes || []);
+      setConductsList(conductsRes || []);
+      setDocuments(documentsRes || []);
+      setAuditedAdmissions(auditedRes || []);
+      setGoalsList(goalsRes || []);
       
     } catch (err) {
       console.error("Erro ao carregar dados admin:", err);
@@ -116,15 +137,136 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
   useEffect(() => { loadData(); }, [monthYearRoster, dashMonth, dashYear, dashPosto, currentTab]);
 
+  // Lógica de Auditoria Estendida
+  const enrichedAuditedAdmissions = useMemo(() => {
+    const criticalFields = ['birth_date', 'height_cm', 'diagnostico', 'ims_score', 'mrc_score', 'gender'];
+    const now = new Date();
+
+    return auditedAdmissions.map(adm => {
+      const missing = criticalFields.filter(f => {
+        const val = adm[f];
+        // Se for IMS ou MRC, o valor 0 é válido e não deve ser considerado pendente.
+        const isZeroValid = f === 'ims_score' || f === 'mrc_score';
+        
+        if (isZeroValid) {
+          return val === null || val === undefined || val === '';
+        }
+        
+        return val === null || val === undefined || val === '' || val === 0;
+      });
+
+      const progress = Math.round(((criticalFields.length - missing.length) / criticalFields.length) * 100);
+      
+      // Validação de Inconsistência
+      const inconsistencies = [];
+      if (adm.height_cm > 0 && (adm.height_cm < 100 || adm.height_cm > 230)) inconsistencies.push('Altura Improvável');
+      
+      // Validação de Evolução Pendente (Admitido há mais de 24h)
+      const isOldAdmission = (now.getTime() - new Date(adm.created_at).getTime()) > (24 * 60 * 60 * 1000);
+
+      return {
+        ...adm,
+        missing_fields: missing,
+        progress,
+        is_gold: progress === 100,
+        inconsistencies,
+        is_delayed: isOldAdmission && missing.length > 0
+      };
+    });
+  }, [auditedAdmissions]);
+
+  const filteredAuditedAdmissions = useMemo(() => {
+    return enrichedAuditedAdmissions.filter(adm => {
+      const matchesSearch = adm.patient_name.toLowerCase().includes(auditSearch.toLowerCase());
+      const matchesProf = auditFilterProf === 'todos' || adm.creator_name === auditFilterProf;
+      const matchesField = auditFilterField === 'todos' || adm.missing_fields.includes(auditFilterField);
+      
+      let matchesStatus = true;
+      if (auditFilterStatus === 'pendentes') matchesStatus = adm.progress < 100;
+      else if (auditFilterStatus === 'completos') matchesStatus = adm.progress === 100;
+      else if (auditFilterStatus === 'criticos') matchesStatus = adm.inconsistencies.length > 0 || adm.is_delayed;
+
+      return matchesSearch && matchesProf && matchesField && matchesStatus;
+    });
+  }, [enrichedAuditedAdmissions, auditSearch, auditFilterStatus, auditFilterProf, auditFilterField]);
+
+  const uniqueCreators = useMemo(() => Array.from(new Set(enrichedAuditedAdmissions.map(a => a.creator_name).filter(Boolean))), [enrichedAuditedAdmissions]);
+
+  // Ações em Lote
+  const handleExportCSV = () => {
+    const headers = "Paciente,Posto,Leito,Responsavel,Progresso,Pendencias\n";
+    const rows = filteredAuditedAdmissions.map(a => 
+      `${a.patient_name},${a.posto},${a.leito},${a.creator_name},${a.progress}%,${a.missing_fields.join(' | ')}`
+    ).join("\n");
+    
+    const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.setAttribute("download", `auditoria_fisioterapia_${new Date().toLocaleDateString()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleNotifyBulk = async () => {
+    if (!currentUser) return;
+    const pending = enrichedAuditedAdmissions.filter(a => a.progress < 100 && a.created_by);
+    if (pending.length === 0) {
+      alert("Não há pendências para notificar.");
+      return;
+    }
+
+    if (!confirm(`Deseja notificar automaticamente os ${pending.length} registros com pendências?`)) return;
+
+    setIsSendingMsg(true);
+    try {
+      for (const adm of pending) {
+        await sendUserTask(
+          currentUser.id, 
+          currentUser.full_name, 
+          adm.created_by, 
+          `AUDITORIA AUTOMÁTICA: O registro do paciente ${adm.patient_name} possui ${adm.progress}% de completude. Pendências: ${adm.missing_fields.join(', ')}.`,
+          undefined,
+          'admin'
+        );
+      }
+      alert("Notificações enviadas com sucesso!");
+    } catch (err) {
+      alert("Erro ao enviar notificações em massa.");
+    } finally {
+      setIsSendingMsg(false);
+    }
+  };
+
+  const handleOpenQuickMessage = (physioId?: string) => {
+    if (physioId) setQuickRecipientId(physioId);
+    setIsQuickMessageOpen(true);
+  };
+
+  const handleSendQuickMessage = async () => {
+    if (!currentUser || !quickRecipientId || !quickMessageText) {
+      alert("Selecione um destinatário e digite uma mensagem.");
+      return;
+    }
+    setIsSendingMsg(true);
+    try {
+      await sendUserTask(currentUser.id, currentUser.full_name, quickRecipientId, quickMessageText, undefined, currentUser.role);
+      alert("Mensagem enviada com sucesso!");
+      setIsQuickMessageOpen(false);
+      setQuickMessageText('');
+      setQuickRecipientId('');
+    } catch (err) {
+      alert("Erro ao enviar mensagem.");
+    } finally {
+      setIsSendingMsg(false);
+    }
+  };
+
   const handleNotifyUser = async (recipientId: string, patientName: string, missingFields: string[]) => {
       if (!currentUser) return;
-      try {
-          const msg = `Auditoria de Admissão: Possui campos não preenchidos: ${missingFields.join(', ')}. Por favor, complete o registro para manter a qualidade dos dados.`;
-          await sendUserTask(currentUser.id, currentUser.full_name, recipientId, msg, patientName);
-          alert("Notificação enviada com sucesso!");
-      } catch (err) {
-          alert("Erro ao notificar usuário.");
-      }
+      setQuickRecipientId(recipientId);
+      setQuickMessageText(`Auditoria Crítica: O registro do paciente ${patientName.toUpperCase()} está incompleto. Por favor, preencha: ${missingFields.join(', ')}.`);
+      setIsQuickMessageOpen(true);
   };
 
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
@@ -309,77 +451,172 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         )}
 
         {currentTab === 'auditoria' && (
-            <div className="animate-fadeIn space-y-8">
-                <header className="mb-10">
-                    <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white">Auditoria de Qualidade</h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">Status de preenchimento das admissões</p>
+            <div className="animate-fadeIn space-y-8 pb-20">
+                <header className="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
+                    <div>
+                        <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white">Auditoria de Qualidade</h2>
+                        <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">Gestão ativa de completude e veracidade dos dados</p>
+                    </div>
+                    <div className="flex flex-wrap gap-3">
+                        <button 
+                            onClick={() => loadData()}
+                            className="px-6 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-50 transition-all flex items-center gap-2 shadow-sm"
+                        >
+                            <i className={`fas fa-sync-alt ${loading ? 'fa-spin' : ''}`}></i> Atualizar Lista
+                        </button>
+                        <button 
+                            onClick={handleExportCSV}
+                            className="px-6 py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-50 transition-all flex items-center gap-2 shadow-sm"
+                        >
+                            <i className="fas fa-file-csv text-indigo-500"></i> Exportar CSV
+                        </button>
+                        <button 
+                            onClick={() => handleOpenQuickMessage()}
+                            className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase tracking-widest shadow-xl shadow-indigo-500/20 hover:bg-indigo-700 transition-all flex items-center gap-2"
+                        >
+                            <i className="fas fa-paper-plane"></i> Enviar Mensagem à Equipe
+                        </button>
+                        <button 
+                            onClick={handleNotifyBulk}
+                            disabled={isSendingMsg}
+                            className="px-6 py-3 bg-rose-600 text-white rounded-2xl font-bold text-xs uppercase tracking-widest shadow-xl shadow-rose-500/20 hover:bg-rose-700 transition-all flex items-center gap-2"
+                        >
+                            {isSendingMsg ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-bell"></i>} Notificar Todos
+                        </button>
+                    </div>
                 </header>
+
+                {/* Filtros Avançados */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                    <div className="relative">
+                        <div className="relative flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500/50 transition-all">
+                            <div className="pl-5 text-slate-400">
+                                <i className="fas fa-search"></i>
+                            </div>
+                            <input 
+                                type="text"
+                                placeholder="Paciente..."
+                                value={auditSearch}
+                                onChange={(e) => setAuditSearch(e.target.value)}
+                                className="w-full bg-transparent border-none py-4 px-4 text-sm font-bold text-slate-800 dark:text-white outline-none placeholder:text-slate-400"
+                            />
+                        </div>
+                    </div>
+                    
+                    <select 
+                        value={auditFilterStatus} 
+                        onChange={e => setAuditFilterStatus(e.target.value as any)}
+                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
+                    >
+                        <option value="todos">Status: Todos</option>
+                        <option value="pendentes">Status: Pendentes</option>
+                        <option value="completos">Status: Completos</option>
+                        <option value="criticos">Status: Críticos / Alertas</option>
+                    </select>
+
+                    <select 
+                        value={auditFilterProf} 
+                        onChange={e => setAuditFilterProf(e.target.value)}
+                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
+                    >
+                        <option value="todos">Responsável: Todos</option>
+                        {uniqueCreators.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+
+                    <select 
+                        value={auditFilterField} 
+                        onChange={e => setAuditFilterField(e.target.value)}
+                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
+                    >
+                        <option value="todos">Pendência: Qualquer</option>
+                        <option value="height_cm">Falta: Altura</option>
+                        <option value="diagnostico">Falta: Diagnóstico</option>
+                        <option value="ims_score">Falta: IMS</option>
+                        <option value="mrc_score">Falta: MRC</option>
+                    </select>
+                </div>
                 
                 <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                    <table className="w-full text-left">
-                        <thead>
-                            <tr className="bg-slate-50 dark:bg-slate-950/50 text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">
-                                <th className="px-6 py-5">Paciente</th>
-                                <th className="px-6 py-5">Responsável (Admissão)</th>
-                                <th className="px-6 py-5">Status / Campos Pendentes</th>
-                                <th className="px-6 py-5 text-right">Ação</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {auditedAdmissions.length > 0 ? auditedAdmissions.map((adm) => {
-                                const hasMissing = adm.missing_fields.length > 0;
-                                return (
-                                    <tr key={adm.id} className={`group transition-colors ${hasMissing ? 'bg-rose-50/20 dark:bg-rose-900/10' : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/40'}`}>
-                                        <td className="px-6 py-5">
-                                            <div>
-                                                <p className="font-bold text-sm text-indigo-600 dark:text-indigo-400 uppercase tracking-tight font-sans">{adm.patient_name}</p>
-                                                <p className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-black font-sans">Posto {adm.posto} • Leito {adm.leito}</p>
-                                            </div>
-                                        </td>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left">
+                            <thead>
+                                <tr className="bg-slate-50 dark:bg-slate-950/50 text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b dark:border-slate-800">
+                                    <th className="px-6 py-5">Paciente / Unidade</th>
+                                    <th className="px-6 py-5">Responsável</th>
+                                    <th className="px-6 py-5">Completude</th>
+                                    <th className="px-6 py-5">Alertas de Gestão</th>
+                                    <th className="px-6 py-5 text-right">Ação Corretiva</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                {filteredAuditedAdmissions.length > 0 ? filteredAuditedAdmissions.map((adm) => (
+                                    <tr key={adm.id} className={`group transition-colors ${adm.is_delayed ? 'bg-rose-50/20 dark:bg-rose-900/10' : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/40'}`}>
                                         <td className="px-6 py-5">
                                             <div className="flex items-center gap-3">
-                                                <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-[10px] uppercase ${hasMissing ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-500 dark:text-rose-300' : 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400'}`}>
-                                                    {adm.creator_name?.substring(0,2) || '??'}
+                                                {adm.is_gold && (
+                                                    <div className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 flex items-center justify-center shadow-inner animate-bounce" title="Registro Padrão Ouro">
+                                                        <i className="fas fa-trophy text-xs"></i>
+                                                    </div>
+                                                )}
+                                                <div>
+                                                    <p className="font-bold text-sm text-indigo-600 dark:text-indigo-400 uppercase tracking-tight">{adm.patient_name}</p>
+                                                    <p className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-black">Posto {adm.posto} • Leito {adm.leito} • {new Date(adm.created_at).toLocaleDateString('pt-BR')}</p>
                                                 </div>
-                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 font-sans">{adm.creator_name || 'Desconhecido'}</span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-5">
-                                            {hasMissing ? (
-                                                <div className="flex flex-wrap gap-1">
-                                                    {adm.missing_fields.map((f: string) => (
-                                                        <span key={f} className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-900/40 text-rose-600 dark:text-rose-300 text-[8px] font-black uppercase border border-rose-100 dark:border-rose-900">{f}</span>
-                                                    ))}
+                                            <span className="text-xs font-bold text-slate-700 dark:text-slate-200">{adm.creator_name || 'Desconhecido'}</span>
+                                        </td>
+                                        <td className="px-6 py-5">
+                                            <div className="w-32">
+                                                <div className="flex justify-between items-center mb-1.5">
+                                                    <span className="text-[9px] font-black text-slate-400">{adm.progress}%</span>
                                                 </div>
-                                            ) : (
-                                                <span className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase tracking-widest font-sans">
-                                                    <i className="fas fa-check-circle"></i> Registro Completo
-                                                </span>
-                                            )}
+                                                <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                                    <div 
+                                                        className={`h-full transition-all duration-1000 ${adm.progress === 100 ? 'bg-emerald-500' : adm.progress > 70 ? 'bg-indigo-500' : 'bg-rose-500'}`} 
+                                                        style={{ width: `${adm.progress}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-5">
+                                            <div className="flex flex-wrap gap-1">
+                                                {adm.is_delayed && (
+                                                    <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[8px] font-black uppercase border border-rose-200">Evolução Pendente (>24h)</span>
+                                                )}
+                                                {adm.inconsistencies.map(inc => (
+                                                    <span key={inc} className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 text-[8px] font-black uppercase border border-amber-200">{inc}</span>
+                                                ))}
+                                                {adm.missing_fields.slice(0, 2).map(f => (
+                                                    <span key={f} className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 text-[8px] font-black uppercase border border-slate-200">Falta: {f}</span>
+                                                )}
+                                                {adm.missing_fields.length > 2 && <span className="text-[8px] font-black text-slate-400">+ {adm.missing_fields.length - 2}</span>}
+                                            </div>
                                         </td>
                                         <td className="px-6 py-5 text-right">
-                                            {hasMissing && (
+                                            {adm.progress < 100 && (
                                                 <button 
                                                     onClick={() => handleNotifyUser(adm.created_by, adm.patient_name, adm.missing_fields)}
                                                     disabled={!adm.created_by}
-                                                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest shadow-md disabled:opacity-30 flex items-center gap-2 ml-auto transition-all active:scale-95 font-sans"
+                                                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest shadow-lg shadow-indigo-500/20 disabled:opacity-30 flex items-center gap-2 ml-auto transition-all active:scale-95 font-sans"
                                                 >
-                                                    <i className="fas fa-bell"></i> Avisar Usuário
+                                                    <i className="fas fa-bell"></i> Notificar Correção
                                                 </button>
                                             )}
                                         </td>
                                     </tr>
-                                );
-                            }) : (
-                                <tr>
-                                    <td colSpan={4} className="py-20 text-center text-slate-500 dark:text-slate-400 font-bold">
-                                        <i className="fas fa-database text-3xl mb-3 block opacity-20"></i>
-                                        Nenhuma admissão registrada no sistema.
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
+                                )) : (
+                                    <tr>
+                                        <td colSpan={5} className="py-20 text-center text-slate-500 dark:text-slate-400 font-bold">
+                                            <i className="fas fa-database text-3xl mb-3 block opacity-20"></i>
+                                            Nenhum registro corresponde aos filtros aplicados.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         )}
@@ -396,7 +633,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         
         {currentTab === 'mural' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-10 animate-fadeIn">
-            <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm h-fit">
+            <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm h-fit">
               <h3 className="font-bold text-lg mb-6 text-indigo-600 dark:text-indigo-400 flex items-center gap-2"><i className="fas fa-plus-circle"></i> Novo Aviso</h3>
               <form onSubmit={handleCreateAnnouncement} className="space-y-4">
                 <input value={muralTitle} onChange={e => setMuralTitle(e.target.value)} placeholder="Título" className="w-full bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl text-sm border-none outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 font-bold" />
@@ -432,7 +669,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
         {currentTab === 'roster' && (
           <div className="space-y-6 animate-fadeIn pb-20">
-            <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm">
+            <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm">
                <div className="flex items-center gap-4">
                   <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
                     <i className="fas fa-calendar-alt text-xl"></i>
@@ -648,7 +885,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
         {currentTab === 'ajustes' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 animate-fadeIn pb-20">
-             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
+             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col">
                 <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-user-md text-indigo-500"></i> Profissionais</h3>
                 <div className="space-y-4">
                    <div className="flex flex-col gap-2">
@@ -692,7 +929,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 </div>
              </div>
 
-             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
+             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col">
                 <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-clipboard-check text-emerald-500"></i> Condutas Terapêuticas</h3>
                 <div className="space-y-4">
                    <div className="flex flex-col gap-2">
@@ -736,7 +973,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 </div>
              </div>
 
-             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
+             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col">
                 <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-bullseye text-amber-500"></i> Metas Assistenciais</h3>
                 <div className="space-y-4">
                    <div className="flex flex-col gap-2">
@@ -823,6 +1060,59 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
             </div>
         )}
       </main>
+
+      {/* MODAL DE MENSAGEM DIRETA (ADMIN -> FISIO) */}
+      {isQuickMessageOpen && (
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm animate-fadeIn">
+              <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] p-8 shadow-2xl border border-white/10">
+                  <div className="flex justify-between items-start mb-6">
+                      <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600">
+                          <i className="fas fa-paper-plane text-xl"></i>
+                      </div>
+                      <button onClick={() => setIsQuickMessageOpen(false)} className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 hover:text-rose-500 transition-all"><i className="fas fa-times"></i></button>
+                  </div>
+                  
+                  <h3 className="text-2xl font-bold mb-2">Mensagem Direta</h3>
+                  <p className="text-sm text-slate-500 mb-8 font-medium">Envie um aviso ou orientação diretamente para o profissional.</p>
+
+                  <div className="space-y-6">
+                      <div className="space-y-2">
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Destinatário</label>
+                          <select 
+                            value={quickRecipientId} 
+                            onChange={e => setQuickRecipientId(e.target.value)}
+                            className="w-full p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl font-bold text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                          >
+                              <option value="">Selecione o profissional...</option>
+                              {profiles.map(u => (
+                                  <option key={u.id} value={u.id}>{u.full_name} ({u.role === 'admin' ? 'Admin' : 'Fisio'})</option>
+                              ))}
+                          </select>
+                      </div>
+
+                      <div className="space-y-2">
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Mensagem</label>
+                          <textarea 
+                            value={quickMessageText} 
+                            onChange={e => setQuickMessageText(e.target.value)}
+                            rows={4}
+                            placeholder="Digite aqui o aviso..."
+                            className="w-full p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl font-bold text-sm outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                          />
+                      </div>
+
+                      <button 
+                        onClick={handleSendQuickMessage}
+                        disabled={isSendingMsg || !quickRecipientId || !quickMessageText}
+                        className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl hover:bg-indigo-700 transition-all flex items-center justify-center gap-3 disabled:opacity-50"
+                      >
+                          {isSendingMsg ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-check"></i>} 
+                          Confirmar Envio
+                      </button>
+                  </div>
+              </div>
+          </div>
+      )}
 
       {activeSlot && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm animate-fadeIn">

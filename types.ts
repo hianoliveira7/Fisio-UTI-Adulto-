@@ -20,6 +20,7 @@ export interface UserTask {
   id: string;
   sender_id: string;
   sender_name: string;
+  sender_role?: 'admin' | 'user'; // Novo campo
   recipient_id: string;
   patient_name?: string; 
   message: string;
@@ -116,7 +117,6 @@ export interface AnalyticsData {
   }[];
 }
 
-/* Fix: Adding missing DashboardData interface used by DashboardModal.tsx */
 export interface DashboardData {
   activePatients: number;
   avgAge: number;
