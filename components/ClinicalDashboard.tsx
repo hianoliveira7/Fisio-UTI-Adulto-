@@ -307,7 +307,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
             onClick={() => setShowExtubationModal(true)}
           />
           <DataCard 
-            title="Reintubações" 
+            title="Reintubaations" 
             value={totalReintubations} 
             icon="fa-redo" 
             color="bg-orange-50 text-orange-500" 

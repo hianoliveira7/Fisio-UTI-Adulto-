@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '../lib/supabase';
-import { fetchAdmissions, saveEvolution, fetchStaffCatalog, fetchConducts, fetchLastEvolution, updateAdmission, fetchGoals } from '../services/api';
+import { fetchAdmissions, saveEvolution, fetchStaffCatalog, fetchConducts, fetchLastEvolution, updateAdmission, fetchGoals, fetchLatestPostoEvolutions } from '../services/api';
 import { CONDUTAS_MOTORAS, CONDUTAS_RESPIRATORIAS, METAS_MOTORAS, METAS_RESPIRATORIAS } from '../constants';
+import EvolutionPrintSheet from './EvolutionPrintSheet';
 
 interface Props {
   onBack: () => void;
   userRole?: 'admin' | 'user';
-  posto?: 'A' | 'B'; // Agora opcional, pois o sistema detecta pelo paciente
+  posto?: 'A' | 'B'; 
 }
 
 const IMS_LABELS: Record<number, string> = {
@@ -33,13 +35,18 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
   const [reportText, setReportText] = useState('');
   const [copied, setCopied] = useState(false);
 
+  // Estados para Impressão em Lote
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [printData, setPrintData] = useState<any[] | null>(null);
+  const [printPosto, setPrintPosto] = useState('');
+
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
-  const [turno, setTurno] = useState('');
+  const [turno, setTurno] = useState<string>('');
 
-  // Posto interno gerenciado pelo componente
   const [internalPosto, setInternalPosto] = useState<'A' | 'B'>(propPosto || 'A');
 
   const [doctorsList, setDoctorsList] = useState<any[]>([]);
@@ -73,7 +80,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
   const [nivelIndependencia, setNivelIndependencia] = useState('DEPENDENTE');
   const [imsScore, setImsScore] = useState(''); 
   const [mrcScore, setMrcScore] = useState(''); 
-  const [obs, setObs] = useState({ 'Dia': '', 'Noite': '' });
+  const [obs, setObs] = useState<{ Dia: string; Noite: string }>({ 'Dia': '', 'Noite': '' });
   const [treElegivel, setTreElegivel] = useState<boolean | null>(null);
   const [dataTre, setDataTre] = useState('');
   const [motivoNaoTre, setMotivoNaoTre] = useState('');
@@ -88,7 +95,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
   const [recomendaMotoras, setRecomendaMotoras] = useState<string[]>([]);
   const [recomendaResp, setRecomendaResp] = useState<string[]>([]);
 
-  // Novos estados para lógica de intubação e via aérea
   const [novaIntubacao, setNovaIntubacao] = useState<boolean | null>(null);
   const [isReintubacao, setIsReintubacao] = useState<boolean | null>(null);
   const [isFalhaExtubacaoReint, setIsFalhaExtubacaoReint] = useState<boolean | null>(null);
@@ -131,7 +137,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     return () => clearTimeout(handler);
   }, [searchQuery, selectedPatient]);
 
-  // Automação do desfecho Óbito quando o motivo do fim de VM é Óbito
   useEffect(() => {
     if (motivoFimVM === 'Óbito') {
       setDesfechoPlantao('Óbito');
@@ -206,6 +211,30 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     }
   }, [selectedPatient]);
 
+  const handleBatchPrint = async () => {
+    if (!printPosto) return;
+    setIsPrinting(true);
+    try {
+      const results = await fetchLatestPostoEvolutions(printPosto);
+      if (results.length === 0) {
+        alert("Nenhum paciente ativo neste posto.");
+        setIsPrinting(false);
+        return;
+      }
+      setPrintData(results);
+      setTimeout(() => {
+        window.print();
+        setPrintData(null);
+        setShowPrintModal(false);
+        setIsPrinting(false);
+      }, 500);
+    } catch (err) {
+      console.error(err);
+      alert("Erro ao gerar relatório.");
+      setIsPrinting(false);
+    }
+  };
+
   const generateSBAR = () => {
     const divider = "========================================\n";
     const formattedDataTre = dataTre ? new Date(dataTre + 'T00:00:00').toLocaleDateString('pt-BR') : '';
@@ -242,7 +271,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     if (falhaExtubacao || isFalhaExtubacaoReint) sbar += `FALHA DE EXTUBAÇÃO: Sim - ${motivoFalhaExt}\n`;
     if (houveAspiracao || motivoFimVM === 'Extubação acidental') sbar += `EXTUBAÇÃO ACIDENTAL: Sim\n`;
     
-    // Novo registro no SBAR para intubação
     if (novaIntubacao) {
       sbar += `NOVA INTUBAÇÃO: Sim\n`;
       if (isReintubacao) {
@@ -290,17 +318,12 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     };
     try {
       await saveEvolution(payload);
-      
-      // Atualiza a ficha de monitorização se houver Fim de VM
       if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 
           await updateAdmission(selectedPatient.id, { data_extubacao: now }); 
       }
-      
-      // Atualiza a ficha de monitorização se houver Reintubação
       if (novaIntubacao === true && isReintubacao === true) {
           await updateAdmission(selectedPatient.id, { data_reintubacao: now });
       }
-
       setReportText(generateSBAR());
       setShowReport(true);
     } catch (err: any) {
@@ -371,36 +394,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     setList(list.includes(item) ? list.filter(i => i !== item) : [...list, item]);
   };
 
-  if (showReport) {
-    return (
-      <div className="flex flex-col h-full animate-fadeIn pb-10">
-        <div className="max-w-3xl mx-auto w-full space-y-8">
-          <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-2xl relative overflow-hidden">
-            <div className="flex items-center justify-between mb-8">
-              <div><h2 className="text-2xl font-display font-bold text-slate-800 dark:text-white">Relatório Gerado</h2><p className="text-xs text-slate-500 dark:text-slate-400 font-bold mt-2 uppercase tracking-widest font-sans">SBAR Pronto para Cópia</p></div>
-              <div className="w-14 h-14 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-2xl flex items-center justify-center text-2xl"><i className="fas fa-clipboard-check"></i></div>
-            </div>
-            <div className="relative group">
-              <pre className="w-full p-8 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl text-[13px] font-mono leading-relaxed text-slate-800 dark:text-slate-200 overflow-x-auto whitespace-pre-wrap max-h-[600px]">{reportText}</pre>
-              <button onClick={() => { navigator.clipboard.writeText(reportText); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className={`absolute top-4 right-4 px-6 py-3 rounded-xl font-bold text-xs uppercase transition-all shadow-lg ${copied ? 'bg-emerald-50 text-white' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>{copied ? <><i className="fas fa-check mr-2"></i> Copiado!</> : <><i className="fas fa-copy mr-2"></i> Copiar SBAR</>}</button>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-4 mt-8">
-              <button onClick={handleNewEvolution} className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase hover:bg-indigo-700 transition-all shadow-lg order-1 sm:order-3 font-sans">
-                 <i className="fas fa-plus-circle mr-2"></i> Nova Evolução
-              </button>
-              <button onClick={() => setShowReport(false)} className="flex-1 py-4 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-white rounded-2xl font-bold text-xs uppercase hover:bg-slate-50 dark:hover:bg-slate-600 transition-all order-2 sm:order-2 font-sans">
-                 <i className="fas fa-pen mr-2"></i> Editar
-              </button>
-              <button onClick={onBack} className="flex-1 py-4 bg-slate-900 dark:bg-black text-white rounded-2xl font-bold text-xs uppercase hover:bg-slate-800 transition-all order-3 sm:order-1 font-sans">
-                 <i className="fas fa-home mr-2"></i> Menu Principal
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const finalMotorConducts = dynamicConducts.filter(c => c.type === 'motora').length > 0 ? dynamicConducts.filter(c => c.type === 'motora').map(c => c.name) : CONDUTAS_MOTORAS;
   const finalRespConducts = dynamicConducts.filter(c => c.type === 'respiratoria').length > 0 ? dynamicConducts.filter(c => c.type === 'respiratoria').map(c => c.name) : CONDUTAS_RESPIRATORIAS;
   const finalMotorGoals = dynamicGoals.filter(g => g.type === 'motora').length > 0 ? dynamicGoals.filter(g => g.type === 'motora').map(g => g.name) : METAS_MOTORAS;
@@ -418,522 +411,593 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
 
   return (
     <div className="flex flex-col h-full animate-fadeIn pb-24 relative font-sans">
-      <div className="flex flex-wrap gap-2 mb-8 bg-white/40 dark:bg-slate-900/40 p-2 rounded-2xl border border-white/20 dark:border-slate-700/50 sticky top-0 z-40 backdrop-blur-md">
-        {navItems.map(item => (
-          <button key={item.id} type="button" onClick={() => setActiveSection(item.id)} className={`flex-1 min-w-[100px] py-3 px-3 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 border-2 ${activeSection === item.id ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg scale-[1.02]' : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-indigo-200'}`}>
-            <i className={item.icon}></i> <span className="hidden sm:inline">{item.label}</span>
-          </button>
-        ))}
-      </div>
+      {!showReport ? (
+        <>
+          <div className="flex flex-wrap gap-2 mb-8 bg-white/40 dark:bg-slate-900/40 p-2 rounded-2xl border border-white/20 dark:border-slate-700/50 sticky top-0 z-40 backdrop-blur-md no-print">
+            {navItems.map(item => (
+              <button key={item.id} type="button" onClick={() => setActiveSection(item.id)} className={`flex-1 min-w-[100px] py-3 px-3 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 border-2 ${activeSection === item.id ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg scale-[1.02]' : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-indigo-200'}`}>
+                <i className={item.icon}></i> <span className="hidden sm:inline">{item.label}</span>
+              </button>
+            ))}
+          </div>
 
-      <form onSubmit={handleFinish} className="space-y-10 max-w-5xl mx-auto w-full">
-        {activeSection === 'identificacao' && (
-          <div className="space-y-6 animate-fadeIn">
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
-              <h3 className="text-xl font-display font-bold text-indigo-600 dark:text-indigo-400 mb-8 flex items-center gap-3">Identificação e Equipe</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-                <div className="relative">
-                  <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest mb-2 block">Buscar Paciente</label>
-                  {!selectedPatient ? (
+          <form onSubmit={handleFinish} className="space-y-10 max-w-5xl mx-auto w-full no-print">
+            {activeSection === 'identificacao' && (
+              <div className="space-y-6 animate-fadeIn">
+                <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <h3 className="text-xl font-display font-bold text-indigo-600 dark:text-indigo-400 mb-8 flex items-center gap-3">Identificação e Equipe</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
                     <div className="relative">
-                      <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 font-bold" placeholder="Nome do paciente..." />
-                      {showSuggestions && suggestions.length > 0 && (
-                        <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl shadow-2xl z-50 overflow-hidden">
-                          {suggestions.map(p => (
-                            <button key={p.id} type="button" onClick={() => setSelectedPatient(p)} className="w-full px-5 py-4 text-left hover:bg-indigo-50 dark:hover:bg-indigo-900/40 border-b dark:border-slate-700 last:border-0 font-bold text-sm text-slate-800 dark:text-white">{p.patient_name} (Leito {p.leito})</button>
-                          ))}
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest mb-2 block">Buscar Paciente</label>
+                      {!selectedPatient ? (
+                        <div className="relative">
+                          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 font-bold" placeholder="Nome do paciente..." />
+                          {showSuggestions && suggestions.length > 0 && (
+                            <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl shadow-2xl z-50 overflow-hidden">
+                              {suggestions.map(p => (
+                                <button key={p.id} type="button" onClick={() => setSelectedPatient(p)} className="w-full px-5 py-4 text-left hover:bg-indigo-50 dark:hover:bg-indigo-900/40 border-b dark:border-slate-700 last:border-0 font-bold text-sm text-slate-800 dark:text-white">{p.patient_name} (Leito {p.leito})</button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="p-5 bg-indigo-50 dark:bg-indigo-900/30 rounded-3xl border border-indigo-100 dark:border-indigo-800 flex flex-col gap-3 relative overflow-hidden group">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <span className="font-bold text-slate-800 dark:text-white text-lg leading-tight block">{selectedPatient.patient_name}</span>
+                              <p className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mt-0.5">Leito {selectedPatient.leito} • Posto {selectedPatient.posto}</p>
+                            </div>
+                            <button type="button" onClick={() => setSelectedPatient(null)} className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 shadow-sm flex items-center justify-center text-rose-500 hover:bg-rose-50 transition-all">
+                              <i className="fas fa-times"></i>
+                            </button>
+                          </div>
+                          <div className="pt-3 mt-1 border-t border-indigo-100/50 dark:border-indigo-800/50">
+                            <div className="flex gap-2">
+                               <i className="fas fa-file-medical-alt text-indigo-400 mt-1 shrink-0"></i>
+                               <div>
+                                  <p className="text-[9px] font-black text-indigo-400 dark:text-indigo-300 uppercase tracking-tighter mb-0.5">Diagnóstico de Admissão</p>
+                                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200 leading-relaxed italic line-clamp-3">{selectedPatient.diagnostico || 'Não informado.'}</p>
+                               </div>
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>
-                  ) : (
-                    <div className="p-5 bg-indigo-50 dark:bg-indigo-900/30 rounded-3xl border border-indigo-100 dark:border-indigo-800 flex flex-col gap-3 relative overflow-hidden group">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="font-bold text-slate-800 dark:text-white text-lg leading-tight block">{selectedPatient.patient_name}</span>
-                          <p className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mt-0.5">Leito {selectedPatient.leito} • Posto {selectedPatient.posto}</p>
-                        </div>
-                        <button type="button" onClick={() => setSelectedPatient(null)} className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 shadow-sm flex items-center justify-center text-rose-500 hover:bg-rose-50 transition-all">
-                          <i className="fas fa-times"></i>
-                        </button>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest mb-2 block">Turno da Evolução</label>
+                      <div className="flex gap-2 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl shadow-inner">
+                         {['Dia', 'Noite'].map(t => (
+                            <button key={t} type="button" onClick={() => setTurno(t)} className={`flex-1 py-3 rounded-xl font-bold text-xs uppercase transition-all ${turno === t ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'}`}>{t}</button>
+                         ))}
                       </div>
-                      <div className="pt-3 mt-1 border-t border-indigo-100/50 dark:border-indigo-800/50">
-                        <div className="flex gap-2">
-                           <i className="fas fa-file-medical-alt text-indigo-400 mt-1 shrink-0"></i>
-                           <div>
-                              <p className="text-[9px] font-black text-indigo-400 dark:text-indigo-300 uppercase tracking-tighter mb-0.5">Diagnóstico de Admissão</p>
-                              <p className="text-xs font-bold text-slate-700 dark:text-slate-200 leading-relaxed italic line-clamp-3">{selectedPatient.diagnostico || 'Não informado.'}</p>
-                           </div>
+                    </div>
+                  </div>
+                  {selectedPatient && (
+                    <div className="space-y-8 animate-fadeIn">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-8 border-t border-slate-100 dark:border-slate-700">
+                        <div className="space-y-1.5">
+                          <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest ml-1">Médico Responsável</label>
+                          <select value={medico} onChange={e => setMedico(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl text-sm font-bold outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                            <option value="">{isStaffLoading ? "Carregando..." : doctorsList.length === 0 ? "Nenhum médico cadastrado" : "Selecione um médico..."}</option>
+                            {doctorsList.map(doc => <option key={doc.id} value={doc.name}>{doc.name}</option>)}
+                          </select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest ml-1">Enfermeiro Responsável</label>
+                          <select value={enfermeiro} onChange={e => setEnfermeiro(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl text-sm font-bold outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                            <option value="">{isStaffLoading ? "Carregando..." : nursesList.length === 0 ? "Nenhum enfermeiro cadastrado" : "Selecione um enfermeiro..."}</option>
+                            {nursesList.map(nur => <option key={nur.id} value={nur.name}>{nur.name}</option>)}
+                          </select>
                         </div>
                       </div>
                     </div>
                   )}
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest mb-2 block">Turno da Evolução</label>
-                  <div className="flex gap-2 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl shadow-inner">
-                     {['Dia', 'Noite'].map(t => (
-                        <button key={t} type="button" onClick={() => setTurno(t)} className={`flex-1 py-3 rounded-xl font-bold text-xs uppercase transition-all ${turno === t ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'}`}>{t}</button>
-                     ))}
-                  </div>
+                  <button type="button" onClick={() => setActiveSection('avaliacao')} className="mt-12 w-full py-4 bg-slate-900 dark:bg-black text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-slate-800 transition-all disabled:opacity-30 tracking-widest" disabled={!selectedPatient || !turno}>Próxima Etapa</button>
                 </div>
               </div>
-              {selectedPatient && (
-                <div className="space-y-8 animate-fadeIn">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-8 border-t border-slate-100 dark:border-slate-700">
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest ml-1">Médico Responsável</label>
-                      <select value={medico} onChange={e => setMedico(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl text-sm font-bold outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                        <option value="">{isStaffLoading ? "Carregando..." : doctorsList.length === 0 ? "Nenhum médico cadastrado" : "Selecione um médico..."}</option>
-                        {doctorsList.map(doc => <option key={doc.id} value={doc.name}>{doc.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest ml-1">Enfermeiro Responsável</label>
-                      <select value={enfermeiro} onChange={e => setEnfermeiro(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl text-sm font-bold outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                        <option value="">{isStaffLoading ? "Carregando..." : nursesList.length === 0 ? "Nenhum enfermeiro cadastrado" : "Selecione um enfermeiro..."}</option>
-                        {nursesList.map(nur => <option key={nur.id} value={nur.name}>{nur.name}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              )}
-              <button type="button" onClick={() => setActiveSection('avaliacao')} className="mt-12 w-full py-4 bg-slate-900 dark:bg-black text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-slate-800 transition-all disabled:opacity-30 tracking-widest" disabled={!selectedPatient || !turno}>Próxima Etapa</button>
-            </div>
-          </div>
-        )}
+            )}
 
-        {activeSection === 'avaliacao' && (
-          <div className="space-y-8 animate-fadeIn">
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
-              <h4 className="text-[11px] font-black text-indigo-500 dark:text-indigo-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-brain"></i> Avaliação Neurológica</h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div>
-                   <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-4">Paciente Sedado?</label>
-                   <div className="flex gap-4">
-                       <button type="button" onClick={() => setIsSedated(true)} className={`flex-1 py-4 rounded-xl font-bold border-2 transition-all ${isSedated ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>SIM</button>
-                       <button type="button" onClick={() => setIsSedated(false)} className={`flex-1 py-4 rounded-xl font-bold border-2 transition-all ${!isSedated ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>NÃO</button>
-                   </div>
-                </div>
-                <div>
-                   {isSedated ? (
-                      <div className="space-y-2 animate-fadeIn">
-                         <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Escala de Sedação (RASS)</label>
-                         <select value={rass} onChange={e => setRass(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl font-bold outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                            <option value="">Selecione...</option>
-                            <option value="+4 Combativo">+4 Combativo</option>
-                            <option value="+3 Muito Agitado">+3 Muito Agitado</option>
-                            <option value="+2 Agitado">+2 Agitado</option>
-                            <option value="+1 Inquieto">+1 Inquieto</option>
-                            <option value="0 Alerta e Calmo">0 Alerta e Calmo</option>
-                            <option value="-1 Sonolento">-1 Sonolento</option>
-                            <option value="-2 Sedação Leve">-2 Sedação Leve</option>
-                            <option value="-3 Sedação Moderada">-3 Sedação Moderada</option>
-                            <option value="-4 Sedação Profunda">-4 Sedação Profunda</option>
-                            <option value="-5 Não Desperta">-5 Não Desperta</option>
-                        </select>
-                      </div>
-                   ) : (
-                      <div className="space-y-2 animate-fadeIn">
-                         <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Escala de Glasgow</label>
-                         <select value={glasgow} onChange={e => setGlasgow(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl font-bold outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                            <option value="">Selecione...</option>
-                            {Array.from({length: 13}, (_, i) => 15 - i).map(v => <option key={v} value={`${v}`}>{v} pontos</option>)}
-                         </select>
-                      </div>
-                   )}
-                </div>
-              </div>
-            </div>
-            
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 border border-slate-200 dark:border-slate-700 shadow-sm">
-                <h4 className="text-[11px] font-black text-slate-600 dark:text-slate-400 uppercase mb-4">Independência Funcional</h4>
-                <select value={nivelIndependencia} onChange={e => setNivelIndependencia(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
-                    <option value="DEPENDENTE">DEPENDENTE</option>
-                    <option value="SEMI-DEPENDENTE">SEMI-DEPENDENTE</option>
-                    <option value="INDEPENDENTE">INDEPENDENTE</option>
-                </select>
-            </div>
-
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm relative z-10">
-              <h4 className="text-[11px] font-black text-rose-500 dark:text-rose-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-heartbeat"></i> Avaliação Cardiovascular</h4>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div>
-                  <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Ritmo Cardíaco</label>
-                  <select value={ritmoCardiaco} onChange={e => setRitmoCardiaco(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                    <option value="SINUSAL">SINUSAL</option>
-                    <option value="TAQUICARDIA SINUSAL">TAQUICARDIA SINUSAL</option>
-                    <option value="BRADICARDIA SINUSAL">BRADICARDIA SINUSAL</option>
-                    <option value="FIBRILAÇÃO ATRIAL (FA)">FIBRILAÇÃO ATRIAL (FA)</option>
-                    <option value="RITMO DE MARCAPASSO">RITMO DE MARCAPASSO</option>
-                    <option value="OUTRO">OUTRO</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Hemodinâmica</label>
-                  <select value={hemodinamica} onChange={e => setHemodinamica(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                    <option value="ESTÁVEL">ESTÁVEL</option>
-                    <option value="INSTÁVEL">INSTÁVEL</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Uso de DVA</label>
-                  <select value={dvas} onChange={e => setDvas(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                    <option value="SEM USO DE DVA">SEM USO DE DVA</option>
-                    <option value="NORADRENALINA">NORADRENALINA</option>
-                    <option value="DOBUTAMINA">DOBUTAMINA</option>
-                    <option value="ADRENALINA">ADRENALINA</option>
-                    <option value="VASOPRESSINA">VASOPRESSINA</option>
-                    <option value="ASSOCIAÇÃO DE DVAs">ASSOCIAÇÃO DE DVAs</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm relative z-20">
-              <h4 className="text-[11px] font-black text-cyan-600 dark:text-cyan-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-lungs"></i> Avaliação Respiratória</h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-                <div className="relative z-30">
-                  <p className="text-sm font-bold text-slate-800 dark:text-white mb-4">Suporte Ventilatório</p>
-                  <div className="flex flex-wrap gap-2 pointer-events-auto">
-                    <button type="button" onClick={() => {setIsVM(true); setHasOutroDisp(null);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Em VM</button>
-                    <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(true);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && hasOutroDisp ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Oxigenioterapia</button>
-                    <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(false);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && !hasOutroDisp ? 'bg-emerald-600 border-emerald-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Ar Ambiente</button>
-                  </div>
-                </div>
-                <div className="space-y-4">
-                  {isVM && (
-                    <div className="space-y-3 animate-fadeIn">
-                       <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Via Aérea Invasiva</label>
-                       <div className="flex gap-4 mb-3">
-                          <button type="button" onClick={() => setTipoViaAerea('TOT')} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border-2 transition-all ${tipoViaAerea === 'TOT' ? 'bg-cyan-600 border-cyan-600 text-white' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}>TOT</button>
-                          <button type="button" onClick={() => setTipoViaAerea('TQT')} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border-2 transition-all ${tipoViaAerea === 'TQT' ? 'bg-cyan-600 border-cyan-600 text-white' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}>TQT</button>
+            {activeSection === 'avaliacao' && (
+              <div className="space-y-8 animate-fadeIn">
+                <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <h4 className="text-[11px] font-black text-indigo-500 dark:text-indigo-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-brain"></i> Avaliação Neurológica</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div>
+                       <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-4">Paciente Sedado?</label>
+                       <div className="flex gap-4">
+                           <button type="button" onClick={() => setIsSedated(true)} className={`flex-1 py-4 rounded-xl font-bold border-2 transition-all ${isSedated ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>SIM</button>
+                           <button type="button" onClick={() => setIsSedated(false)} className={`flex-1 py-4 rounded-xl font-bold border-2 transition-all ${!isSedated ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>NÃO</button>
                        </div>
-                       <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Modo & Parâmetros</label>
-                       <div className="grid grid-cols-2 gap-4">
-                        <select value={modoVM} onChange={e => setModoVM(e.target.value)} className="p-4 border border-slate-100 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 font-bold text-xs outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                            <option value="PCV">PCV</option>
-                            <option value="VCV">VCV</option>
-                            <option value="PSV">PSV</option>
-                            <option value="SIMV">SIMV</option>
-                            <option value="PRVC">PRVC</option>
-                            <option value="HFOV">HFOV</option>
-                        </select>
-                        <input value={parametrosVM} onChange={e => setParametrosVM(e.target.value)} placeholder="Parâmetros..." className="p-4 border border-slate-100 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs outline-none text-slate-800 dark:text-slate-100 font-bold focus:ring-2 focus:ring-indigo-500" />
-                      </div>
                     </div>
-                  )}
-                  {hasOutroDisp && !isVM && (
-                    <div className="space-y-3 animate-fadeIn">
-                        <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Dispositivo</label>
-                        <select value={qualDisp} onChange={e => setQualDisp(e.target.value)} className="w-full p-4 border border-slate-100 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 font-bold text-xs outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
-                            <option value="Cateter Nasal">Cateter Nasal</option>
-                            <option value="Máscara de Reservatório">Máscara de Reservatório</option>
-                            <option value="Máscara de Venturi">Máscara de Venturi</option>
-                            <option value="Tenda (Oxyhood)">Tenda (Oxyhood)</option>
-                            <option value="VNI">VNI (BiPAP/CPAP)</option>
-                            <option value="CNAF">Cânula de Alto Fluxo</option>
-                            <option value="TQT (O2)">Traqueostomia (Com O2)</option>
-                            <option value="TQT (Ar)">Traqueostomia (Ar Ambiente)</option>
-                        </select>
+                    <div>
+                       {isSedated ? (
+                          <div className="space-y-2 animate-fadeIn">
+                             <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Escala de Sedação (RASS)</label>
+                             <select value={rass} onChange={e => setRass(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl font-bold outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                                <option value="">Selecione...</option>
+                                <option value="+4 Combativo">+4 Combativo</option>
+                                <option value="+3 Muito Agitado">+3 Muito Agitado</option>
+                                <option value="+2 Agitado">+2 Agitado</option>
+                                <option value="+1 Inquieto">+1 Inquieto</option>
+                                <option value="0 Alerta e Calmo">0 Alerta e Calmo</option>
+                                <option value="-1 Sonolento">-1 Sonolento</option>
+                                <option value="-2 Sedação Leve">-2 Sedação Leve</option>
+                                <option value="-3 Sedação Moderada">-3 Sedação Moderada</option>
+                                <option value="-4 Sedação Profunda">-4 Sedação Profunda</option>
+                                <option value="-5 Não Desperta">-5 Não Desperta</option>
+                            </select>
+                          </div>
+                       ) : (
+                          <div className="space-y-2 animate-fadeIn">
+                             <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Escala de Glasgow</label>
+                             <select value={glasgow} onChange={e => setGlasgow(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl font-bold outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                                <option value="">Selecione...</option>
+                                {Array.from({length: 13}, (_, i) => 15 - i).map(v => <option key={v} value={`${v}`}>{v} pontos</option>)}
+                             </select>
+                          </div>
+                       )}
                     </div>
-                  )}
-                  {isVM === false && !hasOutroDisp && (
-                    <div className="space-y-3 animate-fadeIn pt-4">
-                       <label className="flex items-center gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-emerald-400 transition-all">
-                          <input type="checkbox" checked={tqtArAmbiente} onChange={e => setTqtArAmbiente(e.target.checked)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500" />
-                          <span className="text-[10px] font-bold text-slate-700 dark:text-slate-200 uppercase tracking-widest">Paciente traqueostomizado? (TQT)</span>
-                       </label>
-                    </div>
-                  )}
+                  </div>
                 </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div>
-                    <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">SpO2 (%)</label>
-                    <select value={spo2} onChange={e => setSpo2(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="> 95%">Acima de 95%</option>
-                        <option value="92-95%">92% a 95%</option>
-                        <option value="90-92%">90% a 92%</option>
-                        <option value="< 90%">Abaixo de 90%</option>
+                
+                <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <h4 className="text-[11px] font-black text-slate-600 dark:text-slate-400 uppercase mb-4">Independência Funcional</h4>
+                    <select value={nivelIndependencia} onChange={e => setNivelIndependencia(e.target.value)} className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="DEPENDENTE">DEPENDENTE</option>
+                        <option value="SEMI-DEPENDENTE">SEMI-DEPENDENTE</option>
+                        <option value="INDEPENDENTE">INDEPENDENTE</option>
                     </select>
                 </div>
-                <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">Esforço</label><select value={esforcoResp} onChange={e => setEsforcoResp(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500"><option value="AUSENTE">AUSENTE</option><option value="LEVE">LEVE</option><option value="MODERADO">MODERADO</option><option value="GRAVE">GRAVE</option></select></div>
-                <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">Padrão</label><select value={padraoResp} onChange={e => setPadraoResp(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500"><option value="EUPNEIA">EUPNEIA</option><option value="TAQUICARDIA">TAQUICARDIA</option><option value="BRADIPNEIA">BRADIPNEIA</option><option value="DISPNEIA">DISPNEIA</option></select></div>
-              </div>
-              <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">Ausculta</label><textarea value={auscultaPulmonar} onChange={e => setAuscultaPulmonar(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-100 font-bold focus:ring-2 focus:ring-indigo-500" rows={2} placeholder="MV+ s/ RA..." /></div>
-                <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">Marcadores</label><select value={marcadoresResp} onChange={e => setMarcadoresResp(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500"><option value="ESTÁVEIS">ESTÁVEIS</option><option value="INSTÁVEL">INSTÁVEL</option><option value="PIORA CLÍNICA">PIORA CLÍNICA</option><option value="MELHORA">MELHORA</option></select></div>
-              </div>
-            </div>
-            
-            <button type="button" onClick={() => setActiveSection('imagens')} className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
-          </div>
-        )}
-        
-        {activeSection === 'imagens' && (
-           <div className="space-y-8 animate-fadeIn">
-             <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
-                <h4 className="text-[11px] font-black text-slate-600 dark:text-slate-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-x-ray"></i> Exames de Imagem</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Raio X de Tórax</label><textarea value={raioX} onChange={e => setRaioX(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-100 font-bold outline-none focus:ring-2 focus:ring-indigo-500" rows={5} placeholder="Descreva os achados..." /></div>
-                    <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Outros Exames (TC/USG)</label><textarea value={examesImagem} onChange={e => setExamesImagem(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-100 font-bold outline-none focus:ring-2 focus:ring-indigo-500" rows={5} placeholder="Descreva outros exames relevantes..." /></div>
-                </div>
-                <button type="button" onClick={() => setActiveSection('funcionalidade')} className="mt-8 w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
-             </div>
-           </div>
-        )}
 
-        {activeSection === 'funcionalidade' && (
-           <div className="space-y-8 animate-fadeIn">
-             <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
-                <h4 className="text-[11px] font-black text-amber-600 dark:text-amber-500 uppercase mb-8 flex items-center gap-2"><i className="fas fa-running"></i> Funcionalidade (IMS)</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm relative z-10">
+                  <h4 className="text-[11px] font-black text-rose-500 dark:text-rose-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-heartbeat"></i> Avaliação Cardiovascular</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     <div>
-                        <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">ICU Mobility Scale (0-10)</label>
-                        <select value={imsScore} onChange={e => setImsScore(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500">
-                           <option value="">Selecione o nível de mobilidade...</option>
-                           {Object.entries(IMS_LABELS).map(([val, label]) => (
-                             <option key={val} value={val}>{val} - {label}</option>
-                           ))}
-                        </select>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 italic mt-2">IMS - Escala validada para ambiente de terapia intensiva.</p>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Ritmo Cardíaco</label>
+                      <select value={ritmoCardiaco} onChange={e => setRitmoCardiaco(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                        <option value="SINUSAL">SINUSAL</option>
+                        <option value="TAQUICARDIA SINUSAL">TAQUICARDIA SINUSAL</option>
+                        <option value="BRADICARDIA SINUSAL">BRADICARDIA SINUSAL</option>
+                        <option value="FIBRILAÇÃO ATRIAL (FA)">FIBRILAÇÃO ATRIAL (FA)</option>
+                        <option value="RITMO DE MARCAPASSO">RITMO DE MARCAPASSO</option>
+                        <option value="OUTRO">OUTRO</option>
+                      </select>
                     </div>
                     <div>
-                        <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Força Muscular (MRC 0-60)</label>
-                        <select value={mrcScore} onChange={e => setMrcScore(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500">
-                            <option value="">Selecione a pontuação total...</option>
-                            {Array.from({ length: 13 }, (_, i) => i * 5).map(val => (
-                               <option key={val} value={val.toString()}>{val} pontos</option>
-                            ))}
-                            <option value="60">60 pontos (Força Normal)</option>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Hemodinâmica</label>
+                      <select value={hemodinamica} onChange={e => setHemodinamica(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                        <option value="ESTÁVEL">ESTÁVEL</option>
+                        <option value="INSTÁVEL">INSTÁVEL</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Uso de DVA</label>
+                      <select value={dvas} onChange={e => setDvas(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                        <option value="SEM USO DE DVA">SEM USO DE DVA</option>
+                        <option value="NORADRENALINA">NORADRENALINA</option>
+                        <option value="DOBUTAMINA">DOBUTAMINA</option>
+                        <option value="ADRENALINA">ADRENALINA</option>
+                        <option value="VASOPRESSINA">VASOPRESSINA</option>
+                        <option value="ASSOCIAÇÃO DE DVAs">ASSOCIAÇÃO DE DVAs</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm relative z-20">
+                  <h4 className="text-[11px] font-black text-cyan-600 dark:text-cyan-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-lungs"></i> Avaliação Respiratória</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
+                    <div className="relative z-30">
+                      <p className="text-sm font-bold text-slate-800 dark:text-white mb-4">Suporte Ventilatório</p>
+                      <div className="flex flex-wrap gap-2 pointer-events-auto">
+                        <button type="button" onClick={() => {setIsVM(true); setHasOutroDisp(null);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Em VM</button>
+                        <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(true);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && hasOutroDisp ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Oxigenioterapia</button>
+                        <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(false);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && !hasOutroDisp ? 'bg-emerald-600 border-emerald-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Ar Ambiente</button>
+                      </div>
+                    </div>
+                    <div className="space-y-4">
+                      {isVM && (
+                        <div className="space-y-3 animate-fadeIn">
+                           <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Via Aérea Invasiva</label>
+                           <div className="flex gap-4 mb-3">
+                              <button type="button" onClick={() => setTipoViaAerea('TOT')} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border-2 transition-all ${tipoViaAerea === 'TOT' ? 'bg-cyan-600 border-cyan-600 text-white' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}>TOT</button>
+                              <button type="button" onClick={() => setTipoViaAerea('TQT')} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border-2 transition-all ${tipoViaAerea === 'TQT' ? 'bg-cyan-600 border-cyan-600 text-white' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}>TQT</button>
+                           </div>
+                           <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Modo & Parâmetros</label>
+                           <div className="grid grid-cols-2 gap-4">
+                            <select value={modoVM} onChange={e => setModoVM(e.target.value)} className="p-4 border border-slate-100 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 font-bold text-xs outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                                <option value="PCV">PCV</option>
+                                <option value="VCV">VCV</option>
+                                <option value="PSV">PSV</option>
+                                <option value="SIMV">SIMV</option>
+                                <option value="PRVC">PRVC</option>
+                                <option value="HFOV">HFOV</option>
+                            </select>
+                            <input value={parametrosVM} onChange={e => setParametrosVM(e.target.value)} placeholder="Parâmetros..." className="p-4 border border-slate-100 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs outline-none text-slate-800 dark:text-slate-100 font-bold focus:ring-2 focus:ring-indigo-500" />
+                          </div>
+                        </div>
+                      )}
+                      {hasOutroDisp && !isVM && (
+                        <div className="space-y-3 animate-fadeIn">
+                            <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">Dispositivo</label>
+                            <select value={qualDisp} onChange={e => setQualDisp(e.target.value)} className="w-full p-4 border border-slate-100 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 font-bold text-xs outline-none text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                                <option value="Cateter Nasal">Cateter Nasal</option>
+                                <option value="Máscara de Reservatório">Máscara de Reservatório</option>
+                                <option value="Máscara de Venturi">Máscara de Venturi</option>
+                                <option value="Tenda (Oxyhood)">Tenda (Oxyhood)</option>
+                                <option value="VNI">VNI (BiPAP/CPAP)</option>
+                                <option value="CNAF">Cânula de Alto Fluxo</option>
+                                <option value="TQT (O2)">Traqueostomia (Com O2)</option>
+                                <option value="TQT (Ar)">Traqueostomia (Ar Ambiente)</option>
+                            </select>
+                        </div>
+                      )}
+                      {isVM === false && !hasOutroDisp && (
+                        <div className="space-y-3 animate-fadeIn pt-4">
+                           <label className="flex items-center gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-emerald-400 transition-all">
+                              <input type="checkbox" checked={tqtArAmbiente} onChange={e => setTqtArAmbiente(e.target.checked)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500" />
+                              <span className="text-[10px] font-bold text-slate-700 dark:text-slate-200 uppercase tracking-widest">Paciente traqueostomizado? (TQT)</span>
+                           </label>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div>
+                        <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">SpO2 (%)</label>
+                        <select value={spo2} onChange={e => setSpo2(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="> 95%">Acima de 95%</option>
+                            <option value="92-95%">92% a 95%</option>
+                            <option value="90-92%">90% a 92%</option>
+                            <option value="< 90%">Abaixo de 90%</option>
                         </select>
                     </div>
+                    <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">Esforço</label><select value={esforcoResp} onChange={e => setEsforcoResp(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500"><option value="AUSENTE">AUSENTE</option><option value="LEVE">LEVE</option><option value="MODERADO">MODERADO</option><option value="GRAVE">GRAVE</option></select></div>
+                    <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">Padrão</label><select value={padraoResp} onChange={e => setPadraoResp(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500"><option value="EUPNEIA">EUPNEIA</option><option value="TAQUICARDIA">TAQUICARDIA</option><option value="BRADIPNEIA">BRADIPNEIA</option><option value="DISPNEIA">DISPNEIA</option></select></div>
+                  </div>
+                  <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">Ausculta</label><textarea value={auscultaPulmonar} onChange={e => setAuscultaPulmonar(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-100 font-bold focus:ring-2 focus:ring-indigo-500" rows={2} placeholder="MV+ s/ RA..." /></div>
+                    <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase mb-2 block">Marcadores</label><select value={marcadoresResp} onChange={e => setMarcadoresResp(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500"><option value="ESTÁVEIS">ESTÁVEIS</option><option value="INSTÁVEL">INSTÁVEL</option><option value="PIORA CLÍNICA">PIORA CLÍNICA</option><option value="MELHORA">MELHORA</option></select></div>
+                  </div>
                 </div>
-                <button type="button" onClick={() => setActiveSection('ocorrencias')} className="mt-8 w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
-             </div>
-           </div>
-        )}
-
-        {activeSection === 'ocorrencias' && (
-           <div className="space-y-8 animate-fadeIn">
-             <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
-                <h3 className="text-xl font-display font-bold text-rose-600 dark:text-rose-500 mb-10">Ocorrências e Desfechos</h3>
                 
-                <div className="space-y-6">
-                    {isVM && (
-                      <>
-                        <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                            <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">TRE Realizado?</p>
-                            <div className="flex gap-4 mb-4">
-                                <button type="button" onClick={() => { setTreElegivel(true); setDataTre(new Date().toISOString().split('T')[0]); setMotivoNaoTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                <button type="button" onClick={() => { setTreElegivel(false); setDataTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === false ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
-                            </div>
-                            {treElegivel === false && (
-                                <select value={motivoNaoTre} onChange={e => setMotivoNaoTre(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
-                                    <option value="">Selecione o motivo da não realização...</option>
-                                    <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
-                                    <option value="Sedação Profunda (RASS < -3)">Sedação Profunda (RASS &lt; -3)</option>
-                                    <option value="Ausência de Drive Respiratório">Ausência de Drive Respiratório</option>
-                                    <option value="Parâmetros Ventilatórios Elevados">Parâmetros Ventilatórios Elevados</option>
-                                    <option value="Uso de Bloqueador Neuromuscular">Uso de Bloqueador Neuromuscular</option>
-                                    <option value="Piora Clínica nas últimas 24h">Piora Clínica nas últimas 24h</option>
-                                    <option value="Piora Radiológica Recente">Piora Radiológica Recente</option>
-                                </select>
-                            )}
-                            {treElegivel === true && (
-                                <input type="date" value={dataTre} onChange={e => setDataTre(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-bold focus:ring-2 focus:ring-emerald-500" />
-                            )}
+                <button type="button" onClick={() => setActiveSection('imagens')} className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
+              </div>
+            )}
+            
+            {activeSection === 'imagens' && (
+               <div className="space-y-8 animate-fadeIn">
+                 <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <h4 className="text-[11px] font-black text-slate-600 dark:text-slate-400 uppercase mb-8 flex items-center gap-2"><i className="fas fa-x-ray"></i> Exames de Imagem</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                        <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Raio X de Tórax</label><textarea value={raioX} onChange={e => setRaioX(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-100 font-bold outline-none focus:ring-2 focus:ring-indigo-500" rows={5} placeholder="Descreva os achados..." /></div>
+                        <div><label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Outros Exames (TC/USG)</label><textarea value={examesImagem} onChange={e => setExamesImagem(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-100 font-bold outline-none focus:ring-2 focus:ring-indigo-500" rows={5} placeholder="Descreva outros exames relevantes..." /></div>
+                    </div>
+                    <button type="button" onClick={() => setActiveSection('funcionalidade')} className="mt-8 w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
+                 </div>
+               </div>
+            )}
+
+            {activeSection === 'funcionalidade' && (
+               <div className="space-y-8 animate-fadeIn">
+                 <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <h4 className="text-[11px] font-black text-amber-600 dark:text-amber-500 uppercase mb-8 flex items-center gap-2"><i className="fas fa-running"></i> Funcionalidade (IMS)</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                        <div>
+                            <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">ICU Mobility Scale (0-10)</label>
+                            <select value={imsScore} onChange={e => setImsScore(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500">
+                               <option value="">Selecione o nível de mobilidade...</option>
+                               {Object.entries(IMS_LABELS).map(([val, label]) => (
+                                 <option key={val} value={val}>{val} - {label}</option>
+                               ))}
+                            </select>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 italic mt-2">IMS - Escala validada para ambiente de terapia intensiva.</p>
                         </div>
-
-                        <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                            <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Extubação/Fim de VM?</p>
-                            <div className="flex gap-4 mb-4">
-                                <button type="button" onClick={() => setFimVM(true)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                <button type="button" onClick={() => { setFimVM(false); setMotivoFimVM(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === false ? 'bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
-                            </div>
-                            {fimVM === true && (
-                                <select value={motivoFimVM} onChange={e => setMotivoFimVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
-                                    <option value="">Selecione o motivo...</option>
-                                    <option value="Extubação">Extubação</option>
-                                    <option value="Extubação a critério médico">Extubação a critério médico</option>
-                                    <option value="Fim de desmame ventilatório (só coloque esse motivo após paciente 48hs fora da vm)">Fim de desmame ventilatório (só coloque esse motivo após paciente 48hs fora da vm)</option>
-                                    <option value="Extubação acidental">Extubação acidental</option>
-                                    <option value="Óbito">Óbito</option>
-                                </select>
-                            )}
+                        <div>
+                            <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">Força Muscular (MRC 0-60)</label>
+                            <select value={mrcScore} onChange={e => setMrcScore(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl font-bold text-xs text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500">
+                                <option value="">Selecione a pontuação total...</option>
+                                {Array.from({ length: 13 }, (_, i) => i * 5).map(val => (
+                                   <option key={val} value={val.toString()}>{val} pontos</option>
+                                ))}
+                                <option value="60">60 pontos (Força Normal)</option>
+                            </select>
                         </div>
-                      </>
-                    )}
+                    </div>
+                    <button type="button" onClick={() => setActiveSection('ocorrencias')} className="mt-8 w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
+                 </div>
+               </div>
+            )}
 
-                    {!isVM && (
-                      <>
-                        {!hasOutroDisp ? (
-                          <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                            <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Nova Intubação?</p>
-                            <div className="flex gap-4 mb-4">
-                              <button type="button" onClick={() => { setNovaIntubacao(true); setIsReintubacao(null); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${novaIntubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                              <button type="button" onClick={() => { setNovaIntubacao(false); setIsReintubacao(null); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${novaIntubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
-                            </div>
-
-                            {novaIntubacao === true && (
-                              <div className="mt-6 space-y-6 pl-4 border-l-2 border-slate-200 dark:border-slate-700 animate-fadeIn">
-                                <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">É uma reintubação?</p>
-                                <div className="flex gap-4">
-                                  <button type="button" onClick={() => { setIsReintubacao(true); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === true ? 'bg-rose-500 text-white border-rose-600' : 'bg-white dark:bg-slate-800 text-slate-500'}`}>SIM</button>
-                                  <button type="button" onClick={() => { setIsReintubacao(false); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === false ? 'bg-slate-600 text-white border-slate-700' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>NÃO</button>
+            {activeSection === 'ocorrencias' && (
+               <div className="space-y-8 animate-fadeIn">
+                 <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+                    <h3 className="text-xl font-display font-bold text-rose-600 dark:text-rose-500 mb-10">Ocorrências e Desfechos</h3>
+                    <div className="space-y-6">
+                        {isVM && (
+                          <>
+                            <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                                <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">TRE Realizado?</p>
+                                <div className="flex gap-4 mb-4">
+                                    <button type="button" onClick={() => { setTreElegivel(true); setDataTre(new Date().toISOString().split('T')[0]); setMotivoNaoTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                    <button type="button" onClick={() => { setTreElegivel(false); setDataTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === false ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                                 </div>
-
-                                {isReintubacao === true && (
-                                  <div className="mt-6 space-y-6 animate-fadeIn">
-                                    <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">Foi falha de extubação?</p>
-                                    <div className="flex gap-4 mb-4">
-                                      <button type="button" onClick={() => { setIsFalhaExtubacaoReint(true); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isFalhaExtubacaoReint === true ? 'bg-rose-700 text-white border-rose-800' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>SIM</button>
-                                      <button type="button" onClick={() => { setIsFalhaExtubacaoReint(false); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isFalhaExtubacaoReint === false ? 'bg-slate-700 text-white border-slate-800' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>NÃO</button>
+                                {treElegivel === false && (
+                                    <select value={motivoNaoTre} onChange={e => setMotivoNaoTre(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                        <option value="">Selecione o motivo da não realização...</option>
+                                        <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
+                                        <option value="Sedação Profunda (RASS < -3)">Sedação Profunda (RASS &lt; -3)</option>
+                                        <option value="Ausência de Drive Respiratório">Ausência de Drive Respiratório</option>
+                                        <option value="Parâmetros Ventilatórios Elevados">Parâmetros Ventilatórios Elevados</option>
+                                        <option value="Uso de Bloqueador Neuromuscular">Uso de Bloqueador Neuromuscular</option>
+                                        <option value="Piora Clínica nas últimas 24h">Piora Clínica nas últimas 24h</option>
+                                        <option value="Piora Radiológica Recente">Piora Radiológica Recente</option>
+                                    </select>
+                                )}
+                                {treElegivel === true && (
+                                    <input type="date" value={dataTre} onChange={e => setDataTre(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-bold focus:ring-2 focus:ring-emerald-500" />
+                                )}
+                            </div>
+                            <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                                <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Extubação/Fim de VM?</p>
+                                <div className="flex gap-4 mb-4">
+                                    <button type="button" onClick={() => setFimVM(true)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                    <button type="button" onClick={() => { setFimVM(false); setMotivoFimVM(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === false ? 'bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                </div>
+                                {fimVM === true && (
+                                    <select value={motivoFimVM} onChange={e => setMotivoFimVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
+                                        <option value="">Selecione o motivo...</option>
+                                        <option value="Extubação">Extubação</option>
+                                        <option value="Extubação a critério médico">Extubação a critério médico</option>
+                                        <option value="Fim de desmame ventilatório (só coloque esse motivo após paciente 48hs fora da vm)">Fim de desmame ventilatório (só coloque esse motivo após paciente 48hs fora da vm)</option>
+                                        <option value="Extubação acidental">Extubação acidental</option>
+                                        <option value="Óbito">Óbito</option>
+                                    </select>
+                                )}
+                            </div>
+                          </>
+                        )}
+                        {!isVM && (
+                          <>
+                            {!hasOutroDisp ? (
+                              <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                                <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Nova Intubação?</p>
+                                <div className="flex gap-4 mb-4">
+                                  <button type="button" onClick={() => { setNovaIntubacao(true); setIsReintubacao(null); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${novaIntubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                  <button type="button" onClick={() => { setNovaIntubacao(false); setIsReintubacao(null); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${novaIntubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                </div>
+                                {novaIntubacao === true && (
+                                  <div className="mt-6 space-y-6 pl-4 border-l-2 border-slate-200 dark:border-slate-700 animate-fadeIn">
+                                    <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">É uma reintubação?</p>
+                                    <div className="flex gap-4">
+                                      <button type="button" onClick={() => { setIsReintubacao(true); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === true ? 'bg-rose-500 text-white border-rose-600' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>SIM</button>
+                                      <button type="button" onClick={() => { setIsReintubacao(false); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === false ? 'bg-slate-600 text-white border-slate-700' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>NÃO</button>
                                     </div>
-                                    
-                                    {isFalhaExtubacaoReint === true && (
-                                      <div className="mt-4 animate-fadeIn">
-                                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-2 block">Motivo da Falha</label>
-                                        <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
-                                            <option value="">Selecione o motivo da falha...</option>
-                                            <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
-                                            <option value="Excesso de Secreção">Excesso de Secreção</option>
-                                            <option value="Fadiga Muscular">Fadiga Muscular</option>
-                                            <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
-                                            <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
-                                            <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
-                                            <option value="Outros">Outros</option>
-                                        </select>
+                                    {isReintubacao === true && (
+                                      <div className="mt-6 space-y-6 animate-fadeIn">
+                                        <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">Foi falha de extubação?</p>
+                                        <div className="flex gap-4 mb-4">
+                                          <button type="button" onClick={() => { setIsFalhaExtubacaoReint(true); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isFalhaExtubacaoReint === true ? 'bg-rose-700 text-white border-rose-800' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>SIM</button>
+                                          <button type="button" onClick={() => { setIsFalhaExtubacaoReint(false); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isFalhaExtubacaoReint === false ? 'bg-slate-700 text-white border-slate-800' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>NÃO</button>
+                                        </div>
+                                        {isFalhaExtubacaoReint === true && (
+                                          <div className="mt-4 animate-fadeIn">
+                                            <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-2 block">Motivo da Falha</label>
+                                            <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                                <option value="">Selecione o motivo da falha...</option>
+                                                <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
+                                                <option value="Excesso de Secreção">Excesso de Secreção</option>
+                                                <option value="Fadiga Muscular">Fadiga Muscular</option>
+                                                <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
+                                                <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
+                                                <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
+                                                <option value="Outros">Outros</option>
+                                            </select>
+                                          </div>
+                                        )}
                                       </div>
                                     )}
                                   </div>
                                 )}
                               </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                              <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Falha de Extubação?</p>
-                              <div className="flex gap-4 mb-4">
-                                  <button type="button" onClick={() => { setFalhaExtubacao(true); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                  <button type="button" onClick={() => { setFalhaExtubacao(false); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                            ) : (
+                              <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                                  <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Falha de Extubação?</p>
+                                  <div className="flex gap-4 mb-4">
+                                      <button type="button" onClick={() => { setFalhaExtubacao(true); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                      <button type="button" onClick={() => { setFalhaExtubacao(false); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                  </div>
+                                  {falhaExtubacao === true && (
+                                      <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                          <option value="">Selecione o motivo da falha...</option>
+                                          <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
+                                          <option value="Excesso de Secreção">Excesso de Secreção</option>
+                                          <option value="Fadiga Muscular">Fadiga Muscular</option>
+                                          <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
+                                          <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
+                                          <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
+                                          <option value="Outros">Outros</option>
+                                      </select>
+                                  )}
                               </div>
-                              {falhaExtubacao === true && (
-                                  <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
-                                      <option value="">Selecione o motivo da falha...</option>
-                                      <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
-                                      <option value="Excesso de Secreção">Excesso de Secreção</option>
-                                      <option value="Fadiga Muscular">Fadiga Muscular</option>
-                                      <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
-                                      <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
-                                      <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
-                                      <option value="Outros">Outros</option>
-                                  </select>
-                              )}
+                            )}
+                          </>
+                        )}
+                        {motivoFimVM !== 'Óbito' && (
+                          <div className="p-6 bg-slate-100 dark:bg-slate-950 rounded-3xl mt-6 animate-fadeIn shadow-inner">
+                              <p className="font-bold text-sm uppercase tracking-widest text-slate-700 dark:text-slate-200 mb-4">Desfecho Geral do Plantão</p>
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                  {(['Nenhum', 'Alta', 'Evasão', 'Óbito'] as const).map(d => (
+                                  <button key={d} type="button" onClick={() => {setDesfechoPlantao(d); setDataDesfecho(new Date().toLocaleString('pt-BR'));}} className={`py-4 rounded-2xl font-black text-[10px] uppercase border-2 transition-all ${desfechoPlantao === d ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>{d === 'Nenhum' ? 'CONTINUANTE' : d}</button>
+                                  ))}
+                              </div>
                           </div>
                         )}
-                      </>
-                    )}
+                    </div>
+                    <button type="button" onClick={() => setActiveSection('periodo')} className="mt-12 w-full py-4 bg-rose-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-rose-700 transition-all tracking-widest">Próxima Etapa</button>
+                 </div>
+               </div>
+            )}
 
-                    {/* Campo Desfecho Geral do Plantão - Oculto se motivo for Óbito */}
-                    {motivoFimVM !== 'Óbito' && (
-                      <div className="p-6 bg-slate-100 dark:bg-slate-950 rounded-3xl mt-6 animate-fadeIn shadow-inner">
-                          <p className="font-bold text-sm uppercase tracking-widest text-slate-700 dark:text-slate-200 mb-4">Desfecho Geral do Plantão</p>
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                              {(['Nenhum', 'Alta', 'Evasão', 'Óbito'] as const).map(d => (
-                              <button key={d} type="button" onClick={() => {setDesfechoPlantao(d); setDataDesfecho(new Date().toLocaleString('pt-BR'));}} className={`py-4 rounded-2xl font-black text-[10px] uppercase border-2 transition-all ${desfechoPlantao === d ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>{d === 'Nenhum' ? 'CONTINUANTE' : d}</button>
-                              ))}
-                          </div>
+            {activeSection === 'periodo' && (
+              <div className="space-y-8 animate-fadeIn">
+                <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <div className="flex items-center justify-between mb-8">
+                    <h4 className="text-[10px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest">Relatório por Turno</h4>
+                    <div className="flex gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl shadow-inner">
+                      {(['Dia', 'Noite'] as const).map(t => (
+                        <button key={t} type="button" onClick={() => setObsTab(t)} className={`px-8 py-2 rounded-lg text-[10px] font-black uppercase transition-all ${obsTab === t ? 'bg-white dark:bg-slate-800 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>{t}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <textarea value={obs[obsTab]} onChange={e => setObs({...obs, [obsTab]: e.target.value})} rows={12} className="w-full p-8 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[2rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400" placeholder={`Ocorrências detalhadas do plantão ${obsTab.toLowerCase()}...`} />
+                  <button type="button" onClick={() => setActiveSection('recomendacoes')} className="mt-8 w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
+                </div>
+              </div>
+            )}
+
+            {activeSection === 'recomendacoes' && (
+              <div className="space-y-10 animate-fadeIn">
+                <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <h3 className="text-xl font-display font-bold text-emerald-600 dark:text-emerald-500 mb-10">Condutas Aplicadas</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-12 mb-12">
+                    <div className="space-y-4">
+                      <h4 className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase px-4 py-2 bg-amber-50 dark:bg-amber-900/30 rounded-lg w-fit">Metas Motoras</h4>
+                      <div className="space-y-2">
+                        {finalMotorGoals.map(m => (
+                          <label key={m} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${metasMotoras.includes(m) ? 'bg-amber-50/50 dark:bg-amber-900/40 border-amber-400 dark:border-amber-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
+                            <input type="checkbox" checked={metasMotoras.includes(m)} onChange={() => toggleItem(metasMotoras, setMetasMotoras, m)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-amber-600" />
+                            <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{m}</span>
+                          </label>
+                        ))}
                       </div>
-                    )}
+                    </div>
+                    <div className="space-y-4">
+                      <h4 className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 rounded-lg w-fit">Metas Respiratórias</h4>
+                      <div className="space-y-2">
+                        {finalRespGoals.map(m => (
+                          <label key={m} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${metasResp.includes(m) ? 'bg-emerald-50/50 dark:bg-amber-900/40 border-emerald-400 dark:border-emerald-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
+                            <input type="checkbox" checked={metasResp.includes(m)} onChange={() => toggleItem(metasResp, setMetasResp, m)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-emerald-600" />
+                            <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{m}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-12 mb-12 pt-8 border-t border-slate-100 dark:border-slate-800">
+                    <div className="space-y-4">
+                      <h4 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase px-4 py-2 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg w-fit">Fisioterapia Motora Aplicada</h4>
+                      <div className="space-y-2">
+                        {finalMotorConducts.map(c => (
+                          <label key={c} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${recomendaMotoras.includes(c) ? 'bg-indigo-50/50 dark:bg-indigo-900/40 border-indigo-400 dark:border-indigo-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
+                            <input type="checkbox" checked={recomendaMotoras.includes(c)} onChange={() => toggleItem(recomendaMotoras, setRecomendaMotoras, c)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-indigo-600" />
+                            <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{c}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-4">
+                      <h4 className="text-[10px] font-black text-cyan-600 dark:text-cyan-400 uppercase px-4 py-2 bg-cyan-50 dark:bg-cyan-900/30 rounded-lg w-fit">Fisioterapia Respiratória Aplicada</h4>
+                      <div className="space-y-2">
+                        {finalRespConducts.map(c => (
+                          <label key={c} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${recomendaResp.includes(c) ? 'bg-cyan-50/50 dark:bg-cyan-900/40 border-cyan-400 dark:border-cyan-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
+                            <input type="checkbox" checked={recomendaResp.includes(c)} onChange={() => toggleItem(recomendaResp, setRecomendaResp, c)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-cyan-600" />
+                            <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{c}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  {errorMsg && <div className="p-4 bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-center mb-4 border border-rose-100 dark:border-rose-900">{errorMsg}</div>}
+                  <div className="flex items-center justify-end gap-6 mt-12 pt-8 border-t border-slate-100 dark:border-slate-700">
+                    <button type="button" onClick={onBack} className="px-10 py-4 text-slate-500 dark:text-slate-400 font-bold text-xs uppercase hover:bg-slate-100 dark:hover:bg-slate-700 rounded-2xl transition-all">Descartar</button>
+                    <button type="submit" disabled={isSubmitting || !selectedPatient || !turno} className="px-16 py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] shadow-xl flex items-center gap-4 active:scale-95 disabled:opacity-30 transition-all">
+                      {isSubmitting ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-cloud-upload-alt"></i>} Finalizar e Gerar SBAR
+                    </button>
+                  </div>
                 </div>
-                <button type="button" onClick={() => setActiveSection('periodo')} className="mt-12 w-full py-4 bg-rose-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-rose-700 transition-all tracking-widest">Próxima Etapa</button>
-             </div>
-           </div>
-        )}
-
-        {activeSection === 'periodo' && (
-          <div className="space-y-8 animate-fadeIn">
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
+              </div>
+            )}
+          </form>
+        </>
+      ) : (
+        <div className="flex flex-col h-full animate-fadeIn pb-10">
+          <div className="max-w-4xl mx-auto w-full space-y-8">
+            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-2xl relative overflow-hidden">
               <div className="flex items-center justify-between mb-8">
-                <h4 className="text-[10px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest">Relatório por Turno</h4>
-                <div className="flex gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl shadow-inner">
-                  {(['Dia', 'Noite'] as const).map(t => (
-                    <button key={t} type="button" onClick={() => setObsTab(t)} className={`px-8 py-2 rounded-lg text-[10px] font-black uppercase transition-all ${obsTab === t ? 'bg-white dark:bg-slate-800 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>{t}</button>
-                  ))}
-                </div>
+                <div><h2 className="text-2xl font-display font-bold text-slate-800 dark:text-white">Relatório Gerado</h2><p className="text-xs text-slate-500 dark:text-slate-400 font-bold mt-2 uppercase tracking-widest font-sans">SBAR Pronto para Cópia</p></div>
+                <div className="w-14 h-14 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-2xl flex items-center justify-center text-2xl"><i className="fas fa-clipboard-check"></i></div>
               </div>
-              <textarea value={obs[obsTab]} onChange={e => setObs({...obs, [obsTab]: e.target.value})} rows={12} className="w-full p-8 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[2rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400" placeholder={`Ocorrências detalhadas do plantão ${obsTab.toLowerCase()}...`} />
-              <button type="button" onClick={() => setActiveSection('recomendacoes')} className="mt-8 w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
-            </div>
-          </div>
-        )}
-
-        {activeSection === 'recomendacoes' && (
-          <div className="space-y-10 animate-fadeIn">
-            <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
-              <h3 className="text-xl font-display font-bold text-emerald-600 dark:text-emerald-500 mb-10">Condutas Aplicadas</h3>
+              <div className="relative group">
+                <pre className="w-full p-8 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl text-[13px] font-mono leading-relaxed text-slate-800 dark:text-slate-200 overflow-x-auto whitespace-pre-wrap max-h-[600px]">{reportText}</pre>
+                <button onClick={() => { navigator.clipboard.writeText(reportText); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className={`absolute top-4 right-4 px-6 py-3 rounded-xl font-bold text-xs uppercase transition-all shadow-lg ${copied ? 'bg-emerald-50 text-white' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>{copied ? <><i className="fas fa-check mr-2"></i> Copiado!</> : <><i className="fas fa-copy mr-2"></i> Copiar SBAR</>}</button>
+              </div>
               
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-12 mb-12">
-                <div className="space-y-4">
-                  <h4 className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase px-4 py-2 bg-amber-50 dark:bg-amber-900/30 rounded-lg w-fit">Metas Motoras</h4>
-                  <div className="space-y-2">
-                    {finalMotorGoals.map(m => (
-                      <label key={m} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${metasMotoras.includes(m) ? 'bg-amber-50/50 dark:bg-amber-900/40 border-amber-400 dark:border-amber-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
-                        <input type="checkbox" checked={metasMotoras.includes(m)} onChange={() => toggleItem(metasMotoras, setMetasMotoras, m)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-amber-600" />
-                        <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{m}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <div className="space-y-4">
-                  <h4 className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 rounded-lg w-fit">Metas Respiratórias</h4>
-                  <div className="space-y-2">
-                    {finalRespGoals.map(m => (
-                      <label key={m} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${metasResp.includes(m) ? 'bg-emerald-50/50 dark:bg-emerald-900/40 border-emerald-400 dark:border-emerald-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
-                        <input type="checkbox" checked={metasResp.includes(m)} onChange={() => toggleItem(metasResp, setMetasResp, m)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-emerald-600" />
-                        <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{m}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-12 mb-12 pt-8 border-t border-slate-100 dark:border-slate-800">
-                <div className="space-y-4">
-                  <h4 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase px-4 py-2 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg w-fit">Fisioterapia Motora Aplicada</h4>
-                  <div className="space-y-2">
-                    {finalMotorConducts.map(c => (
-                      <label key={c} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${recomendaMotoras.includes(c) ? 'bg-indigo-50/50 dark:bg-indigo-900/40 border-indigo-400 dark:border-indigo-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
-                        <input type="checkbox" checked={recomendaMotoras.includes(c)} onChange={() => toggleItem(recomendaMotoras, setRecomendaMotoras, c)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-indigo-600" />
-                        <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{c}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <div className="space-y-4">
-                  <h4 className="text-[10px] font-black text-cyan-600 dark:text-cyan-400 uppercase px-4 py-2 bg-cyan-50 dark:bg-cyan-900/30 rounded-lg w-fit">Fisioterapia Respiratória Aplicada</h4>
-                  <div className="space-y-2">
-                    {finalRespConducts.map(c => (
-                      <label key={c} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${recomendaResp.includes(c) ? 'bg-cyan-50/50 dark:bg-cyan-900/40 border-cyan-400 dark:border-cyan-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
-                        <input type="checkbox" checked={recomendaResp.includes(c)} onChange={() => toggleItem(recomendaResp, setRecomendaResp, c)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-cyan-600" />
-                        <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{c}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              {errorMsg && <div className="p-4 bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-center mb-4 border border-rose-100 dark:border-rose-900">{errorMsg}</div>}
-              <div className="flex items-center justify-end gap-6 mt-12 pt-8 border-t border-slate-100 dark:border-slate-700">
-                <button type="button" onClick={onBack} className="px-10 py-4 text-slate-500 dark:text-slate-400 font-bold text-xs uppercase hover:bg-slate-100 dark:hover:bg-slate-700 rounded-2xl transition-all">Descartar</button>
-                <button type="submit" disabled={isSubmitting || !selectedPatient || !turno} className="px-16 py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] shadow-xl flex items-center gap-4 active:scale-95 disabled:opacity-30 transition-all">
-                  {isSubmitting ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-cloud-upload-alt"></i>} Finalizar e Gerar SBAR
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mt-8 pt-8 border-t border-slate-100 dark:border-slate-700">
+                <button onClick={handleNewEvolution} className="py-4 bg-indigo-600 text-white rounded-2xl font-bold text-[11px] uppercase hover:bg-indigo-700 transition-all shadow-lg font-sans flex items-center justify-center gap-2">
+                   <i className="fas fa-plus-circle"></i> Nova Evolução
+                </button>
+                <button onClick={() => setShowReport(false)} className="py-4 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-white rounded-2xl font-bold text-[11px] uppercase hover:bg-slate-50 transition-all flex items-center justify-center gap-2 font-sans">
+                   <i className="fas fa-pen"></i> Editar
+                </button>
+                <button onClick={() => setShowPrintModal(true)} className="py-4 bg-amber-500 text-white rounded-2xl font-bold text-[11px] uppercase hover:bg-amber-600 transition-all shadow-lg font-sans flex items-center justify-center gap-2">
+                   <i className="fas fa-print"></i> imprimir passagem de plantão
+                </button>
+                <button onClick={onBack} className="py-4 bg-slate-900 dark:bg-black text-white rounded-2xl font-bold text-[11px] uppercase hover:bg-slate-800 transition-all font-sans flex items-center justify-center gap-2">
+                   <i className="fas fa-home"></i> Menu Principal
                 </button>
               </div>
             </div>
           </div>
-        )}
-      </form>
+        </div>
+      )}
+
+      {/* Modal de Impressão por Posto - Renderizado via Portal para garantir Z-Index no topo */}
+      {showPrintModal && createPortal(
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-6 bg-slate-900/80 backdrop-blur-sm no-print">
+          <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-10 max-w-md w-full shadow-2xl animate-fadeIn border border-white/20">
+            <h3 className="text-2xl font-display font-bold mb-6 text-slate-800 dark:text-white">Relatório por Posto</h3>
+            <p className="text-sm text-slate-500 mb-8">Selecione o posto para gerar o resumo das últimas evoluções de todos os pacientes.</p>
+            
+            <div className="grid grid-cols-5 gap-3 mb-10">
+              {['1', '2', '3', '4', '5'].map(p => (
+                <button 
+                  key={p} 
+                  onClick={() => setPrintPosto(p)}
+                  className={`py-4 rounded-2xl font-black transition-all border-2 ${printPosto === p ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-slate-50 dark:bg-slate-800 border-transparent text-slate-500 hover:border-indigo-200'}`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-4">
+              <button 
+                onClick={() => setShowPrintModal(false)}
+                className="flex-1 py-4 text-slate-500 font-bold text-xs uppercase hover:bg-slate-100 rounded-2xl transition-all"
+              >
+                Cancelar
+              </button>
+              <button 
+                onClick={handleBatchPrint}
+                disabled={!printPosto || isPrinting}
+                className="flex-2 px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase tracking-widest shadow-xl hover:bg-indigo-700 disabled:opacity-30 flex items-center justify-center gap-2"
+              >
+                {isPrinting ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-file-pdf"></i>}
+                Gerar PDF
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Área Oculta de Impressão */}
+      {printData && (
+        <div className="fixed inset-0 z-[-1] invisible pointer-events-none">
+          <EvolutionPrintSheet posto={printPosto} data={printData} />
+        </div>
+      )}
     </div>
   );
 };

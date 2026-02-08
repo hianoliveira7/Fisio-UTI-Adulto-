@@ -271,84 +271,92 @@ const App: React.FC = () => {
         </header>
 
         <div className="flex-1 overflow-y-auto px-6 py-8 lg:px-10 lg:py-10">
-            <div className="max-w-7xl mx-auto">
-                  {activeView === 'admissions' ? <AdmissionsView currentUser={currentUser} onBack={() => setActiveView('home')} userRole={userRole} /> :
-                   activeView === 'monitoring' ? <MonitoringView onBack={() => setActiveView('home')} userRole={userRole} /> :
-                   activeView === 'roster' ? <UserRosterView userName={currentUser?.full_name || ''} onBack={() => setActiveView('home')} userRole={userRole} /> :
-                   activeView === 'calculators' ? <CalculatorsView onBack={() => setActiveView('home')} /> :
-                   activeView === 'hacor' ? <HacorCalculatorView onBack={() => setActiveView('home')} /> :
-                   activeView === 'protocols' ? <DocumentLibraryView category="protocolo" onBack={() => setActiveView('home')} /> :
-                   activeView === 'studies' ? <DocumentLibraryView category="estudo" onBack={() => setActiveView('home')} /> :
-                   activeView === 'evolution' ? <EvolutionView onBack={() => setActiveView('home')} userRole={userRole} /> :
-                    <div className="space-y-12 animate-fadeIn pb-24">
-                      <div className="relative">
-                          <div className="relative rounded-[3rem] p-10 lg:p-16 overflow-hidden border border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 transition-all duration-500">
-                              <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-l from-brand-50/40 dark:from-brand-900/10 to-transparent pointer-events-none"></div>
-                              <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-brand-500/5 rounded-full blur-[100px] pointer-events-none"></div>
-                              
-                              <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-10">
-                                  <div className="flex-1">
-                                       <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-brand-600/10 dark:bg-brand-400/10 text-brand-700 dark:text-brand-300 rounded-full text-[10px] font-black uppercase tracking-[0.15em] mb-8 backdrop-blur-md border border-brand-200/50 dark:border-brand-700/30">
-                                          <i className="fas fa-shield-alt animate-pulse"></i> Acesso Restrito • Equipe Assistencial
-                                       </div>
-                                       <h2 className="text-4xl lg:text-6xl font-display font-extrabold text-slate-900 dark:text-white mb-6 leading-[1.1] tracking-tight">
-                                          {greeting}, <br/>
-                                          <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 to-emerald-500">{currentUser?.full_name?.split(' ')[0]}</span>
-                                       </h2>
-                                       <p className="text-slate-500 dark:text-slate-400 text-lg mb-12 max-w-xl font-medium leading-relaxed">
-                                          Bem-vindo à sua central de decisão clínica. Monitore indicadores, acesse protocolos e gerencie a assistência respiratória com precisão e agilidade.
-                                       </p>
-                                       
-                                       <div className="flex flex-wrap gap-6">
-                                          <button 
-                                            onClick={() => setActiveView('admissions')}
-                                            className="px-10 py-4 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] transition-all shadow-xl shadow-brand-500/30 hover:-translate-y-1 active:scale-95"
-                                          >
-                                            <i className="fas fa-plus mr-2"></i> Nova Admissão
-                                          </button>
-                                          <button 
-                                            onClick={() => setIsPendencyModalOpen(true)}
-                                            className="px-10 py-4 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] transition-all border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-lg hover:-translate-y-1 active:scale-95"
-                                          >
-                                            Criar Pendência
-                                          </button>
-                                       </div>
-                                  </div>
-                                  
-                                  <div className="hidden lg:flex shrink-0 w-80 h-80 items-center justify-center relative">
-                                      <div className="absolute inset-0 bg-brand-600/5 dark:bg-brand-400/5 rounded-full animate-pulse"></div>
-                                      <div className="w-56 h-56 rounded-[3rem] bg-gradient-to-br from-brand-50 to-white dark:from-slate-800 dark:to-slate-900 flex items-center justify-center shadow-inner border border-brand-100 dark:border-brand-800 relative z-10 rotate-3">
-                                          <i className="fas fa-heartbeat text-8xl text-brand-600/20 dark:text-brand-400/20 absolute"></i>
-                                          <i className="fas fa-notes-medical text-6xl text-brand-600 dark:text-brand-400 relative animate-float"></i>
-                                      </div>
-                                      <div className="absolute -top-4 -right-4 w-20 h-20 rounded-2xl bg-white dark:bg-slate-800 shadow-xl flex items-center justify-center text-brand-600 border border-brand-50 dark:border-slate-700 -rotate-12">
-                                          <i className="fas fa-check-circle text-3xl"></i>
-                                      </div>
-                                  </div>
-                              </div>
-                          </div>
-                      </div>
-                      
-                      <div className="space-y-8">
-                          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-slate-100 dark:border-slate-800 pb-8">
-                             <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 md:pb-0">
-                                {['tudo', 'rotina', 'diretrizes', 'sistemas', 'gestao'].map((cat) => (
-                                  <button key={cat} onClick={() => setActiveCategory(cat as any)} className={`px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeCategory === cat ? 'bg-brand-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200'}`}>{cat}</button>
-                                ))}
-                             </div>
-                             <div className="w-full md:w-80">
-                                <SearchBar value={searchTerm} onChange={setSearchTerm} />
-                             </div>
-                          </div>
+            <div className="max-w-7xl mx-auto flex flex-col min-h-full">
+                  <div className="flex-1">
+                    {activeView === 'admissions' ? <AdmissionsView currentUser={currentUser} onBack={() => setActiveView('home')} userRole={userRole} /> :
+                     activeView === 'monitoring' ? <MonitoringView onBack={() => setActiveView('home')} userRole={userRole} /> :
+                     activeView === 'roster' ? <UserRosterView userName={currentUser?.full_name || ''} onBack={() => setActiveView('home')} userRole={userRole} /> :
+                     activeView === 'calculators' ? <CalculatorsView onBack={() => setActiveView('home')} /> :
+                     activeView === 'hacor' ? <HacorCalculatorView onBack={() => setActiveView('home')} /> :
+                     activeView === 'protocols' ? <DocumentLibraryView category="protocolo" onBack={() => setActiveView('home')} /> :
+                     activeView === 'studies' ? <DocumentLibraryView category="estudo" onBack={() => setActiveView('home')} /> :
+                     activeView === 'evolution' ? <EvolutionView onBack={() => setActiveView('home')} userRole={userRole} /> :
+                      <div className="space-y-12 animate-fadeIn pb-24">
+                        <div className="relative">
+                            <div className="relative rounded-[3rem] p-10 lg:p-16 overflow-hidden border border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 transition-all duration-500">
+                                <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-l from-brand-50/40 dark:from-brand-900/10 to-transparent pointer-events-none"></div>
+                                <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-brand-500/5 rounded-full blur-[100px] pointer-events-none"></div>
+                                
+                                <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-10">
+                                    <div className="flex-1">
+                                         <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-brand-600/10 dark:bg-brand-400/10 text-brand-700 dark:text-brand-300 rounded-full text-[10px] font-black uppercase tracking-[0.15em] mb-8 backdrop-blur-md border border-brand-200/50 dark:border-brand-700/30">
+                                            <i className="fas fa-shield-alt animate-pulse"></i> Acesso Restrito • Equipe Assistencial
+                                         </div>
+                                         <h2 className="text-4xl lg:text-6xl font-display font-extrabold text-slate-900 dark:text-white mb-6 leading-[1.1] tracking-tight">
+                                            {greeting}, <br/>
+                                            <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 to-emerald-500">{currentUser?.full_name?.split(' ')[0]}</span>
+                                         </h2>
+                                         <p className="text-slate-500 dark:text-slate-400 text-lg mb-12 max-w-xl font-medium leading-relaxed">
+                                            Bem-vindo à sua central de decisão clínica. Monitore indicadores, acesse protocolos e gerencie a assistência respiratória com precisão e agilidade.
+                                         </p>
+                                         
+                                         <div className="flex flex-wrap gap-6">
+                                            <button 
+                                              onClick={() => setActiveView('admissions')}
+                                              className="px-10 py-4 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] transition-all shadow-xl shadow-brand-500/30 hover:-translate-y-1 active:scale-95"
+                                            >
+                                              <i className="fas fa-plus mr-2"></i> Nova Admissão
+                                            </button>
+                                            <button 
+                                              onClick={() => setIsPendencyModalOpen(true)}
+                                              className="px-10 py-4 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] transition-all border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-lg hover:-translate-y-1 active:scale-95"
+                                            >
+                                              Criar Pendência
+                                            </button>
+                                         </div>
+                                    </div>
+                                    
+                                    <div className="hidden lg:flex shrink-0 w-80 h-80 items-center justify-center relative">
+                                        <div className="absolute inset-0 bg-brand-600/5 dark:bg-brand-400/5 rounded-full animate-pulse"></div>
+                                        <div className="w-56 h-56 rounded-[3rem] bg-gradient-to-br from-brand-50 to-white dark:from-slate-800 dark:to-slate-900 flex items-center justify-center shadow-inner border border-brand-100 dark:border-brand-800 relative z-10 rotate-3">
+                                            <i className="fas fa-heartbeat text-8xl text-brand-600/20 dark:text-brand-400/20 absolute"></i>
+                                            <i className="fas fa-notes-medical text-6xl text-brand-600 dark:text-brand-400 relative animate-float"></i>
+                                        </div>
+                                        <div className="absolute -top-4 -right-4 w-20 h-20 rounded-2xl bg-white dark:bg-slate-800 shadow-xl flex items-center justify-center text-brand-600 border border-brand-50 dark:border-slate-700 -rotate-12">
+                                            <i className="fas fa-check-circle text-3xl"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div className="space-y-8">
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-slate-100 dark:border-slate-800 pb-8">
+                               <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 md:pb-0">
+                                  {['tudo', 'rotina', 'diretrizes', 'sistemas', 'gestao'].map((cat) => (
+                                    <button key={cat} onClick={() => setActiveCategory(cat as any)} className={`px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeCategory === cat ? 'bg-brand-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200'}`}>{cat}</button>
+                                  ))}
+                               </div>
+                               <div className="w-full md:w-80">
+                                  <SearchBar value={searchTerm} onChange={setSearchTerm} />
+                               </div>
+                            </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                              {filteredResources.map((item, idx) => (
-                                  <QuickActionCard key={idx} item={item} onClick={(e) => handleCardClick(item.title, e)} />
-                              ))}
-                          </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                                {filteredResources.map((item, idx) => (
+                                    <QuickActionCard key={idx} item={item} onClick={(e) => handleCardClick(item.title, e)} />
+                                ))}
+                            </div>
+                        </div>
                       </div>
-                    </div>
-                  }
+                    }
+                  </div>
+                  
+                  {activeView === 'home' && (
+                    <footer className="mt-auto py-10 text-center border-t border-slate-100 dark:border-slate-800/50">
+                      <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.3em]">Desenvolvido por Hian Oliveira</p>
+                    </footer>
+                  )}
             </div>
         </div>
 

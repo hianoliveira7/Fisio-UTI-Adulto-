@@ -449,7 +449,7 @@ export const fetchAdmissions = async (s?: string) => {
   const { data } = await q; return data || [];
 };
 export const fetchAuditedAdmissions = async () => {
-  const { data } = await supabase.from('admissions').select('*').order('created_at', { ascending: false });
+  const { data } = await supabase.from('admissions').select('*, created_at, created_by, creator_name, updated_at, updated_by, updator_name').order('created_at', { ascending: false });
   return (data || []).map((adm: any) => ({ ...adm, missing_fields: ['birth_date', 'height_cm', 'diagnostico'].filter(f => !adm[f]) }));
 };
 export const fetchActivePatientByBed = async (p: string, l: string) => {
@@ -467,4 +467,26 @@ export const addGoal = async (name: string, type: string) => supabase.from('goal
 export const deleteGoal = async (id: number) => supabase.from('goals').delete().eq('id', id);
 export const saveEvolution = async (d: any) => supabase.from('evolutions').insert([d]).select();
 export const fetchLastEvolution = async (id: string) => (await supabase.from('evolutions').select('*').eq('admission_id', id).order('created_at', { ascending: false }).limit(1).single()).data;
+
+export const fetchLatestPostoEvolutions = async (posto: string) => {
+  // Busca todos os pacientes do posto
+  const { data: admissions } = await supabase.from('admissions').select('*').eq('posto', posto).order('leito', { ascending: true });
+  if (!admissions) return [];
+
+  // Para cada paciente, busca a última evolução
+  const results = await Promise.all(admissions.map(async (adm) => {
+    const { data: evo } = await supabase
+      .from('evolutions')
+      .select('*')
+      .eq('admission_id', adm.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single();
+    
+    return { admission: adm, evolution: evo || null };
+  }));
+
+  return results;
+};
+
 export const fetchSheetConfig = async () => (await supabase.from('sheet_config').select('*').order('id')).data || [];
