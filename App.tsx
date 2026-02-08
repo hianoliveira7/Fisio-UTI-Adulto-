@@ -7,6 +7,7 @@ import QuickActionCard from './components/QuickActionCard';
 import AnnouncementsModal from './components/AnnouncementsModal';
 import UserProfileModal from './components/UserProfileModal';
 import SendPendencyModal from './components/SendPendencyModal';
+import ReceivedPendencyModal from './components/ReceivedPendencyModal';
 import SearchBar from './components/SearchBar';
 import AdmissionsView from './components/AdmissionsView';
 import MonitoringView from './components/MonitoringView';
@@ -51,6 +52,35 @@ const App: React.FC = () => {
            !currentUser.specialty;
   }, [currentUser]);
 
+  const loadMyTasks = useCallback(async (userId: string) => {
+    const tasks = await fetchMyPendingTasks(userId);
+    const now = Date.now();
+    
+    // Filtra pendências que estão "sonecadas" (adiadas)
+    const availableTasks = tasks.filter(t => {
+      const snoozeUntil = localStorage.getItem(`snooze_${t.id}`);
+      if (snoozeUntil && parseInt(snoozeUntil) > now) {
+        return false;
+      }
+      // Se já passou o tempo, removemos do localStorage para limpar
+      if (snoozeUntil) localStorage.removeItem(`snooze_${t.id}`);
+      return true;
+    });
+
+    if (availableTasks.length > 0) {
+      setReceivedTask(availableTasks[0]);
+    } else {
+      setReceivedTask(null);
+    }
+  }, []);
+
+  const handleSnoozeTask = (taskId: string) => {
+    const oneHour = 60 * 60 * 1000;
+    const snoozeUntil = Date.now() + oneHour;
+    localStorage.setItem(`snooze_${taskId}`, snoozeUntil.toString());
+    setReceivedTask(null);
+  };
+
   const validateAndFetchProfile = async (userId: string) => {
     try {
       const profile = await fetchUserProfile(userId);
@@ -71,10 +101,7 @@ const App: React.FC = () => {
       setUserRole(role === 'admin' ? 'admin' : 'user');
       setIsLoggedIn(true);
 
-      const tasks = await fetchMyPendingTasks(userId);
-      if (tasks.length > 0) {
-        setReceivedTask(tasks[0]);
-      }
+      loadMyTasks(userId);
     } catch (err) { 
       setIsLoggedIn(false); 
     }
@@ -125,12 +152,24 @@ const App: React.FC = () => {
     }
   }, []);
 
+  // Loop de verificação para re-exibir pendências adiadas
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || !currentUser) return;
+
+    const checkSnoozedInterval = setInterval(() => {
+      loadMyTasks(currentUser.id);
+    }, 60000); // Verifica a cada 1 minuto
+
+    return () => clearInterval(checkSnoozedInterval);
+  }, [isLoggedIn, currentUser, loadMyTasks]);
+
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser) return;
     
     loadAnnouncements();
 
-    const channel = supabase
+    // 1. Canal Realtime para Avisos (Mural)
+    const announcementsChannel = supabase
       .channel('realtime_announcements')
       .on(
         'postgres_changes',
@@ -142,10 +181,30 @@ const App: React.FC = () => {
       )
       .subscribe();
 
+    // 2. Canal Realtime para Pendências Recebidas (Tasks)
+    const tasksChannel = supabase
+      .channel('realtime_tasks')
+      .on(
+        'postgres_changes',
+        { 
+          event: 'INSERT', 
+          schema: 'public', 
+          table: 'user_tasks',
+          filter: `recipient_id=eq.${currentUser.id}` 
+        },
+        (payload) => {
+          // Quando uma NOVA pendência chega, mostramos imediatamente 
+          // (a menos que já tenha havido uma ação de snooze nela - improvável para INSERT)
+          setReceivedTask(payload.new as UserTask);
+        }
+      )
+      .subscribe();
+
     return () => {
-      supabase.removeChannel(channel);
+      supabase.removeChannel(announcementsChannel);
+      supabase.removeChannel(tasksChannel);
     };
-  }, [isLoggedIn, loadAnnouncements]);
+  }, [isLoggedIn, currentUser, loadAnnouncements]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -393,6 +452,11 @@ const App: React.FC = () => {
 
       <AnnouncementsModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} announcements={announcements} loading={loading} />
       <SendPendencyModal isOpen={isPendencyModalOpen} onClose={() => setIsPendencyModalOpen(false)} currentUserId={currentUser?.id || ''} currentUserName={currentUser?.full_name || ''} />
+      <ReceivedPendencyModal 
+        task={receivedTask} 
+        onClose={() => { setReceivedTask(null); if(currentUser) loadMyTasks(currentUser.id); }} 
+        onSnooze={handleSnoozeTask}
+      />
       <UserProfileModal isOpen={isProfileModalOpen || isProfileIncomplete} onClose={() => setIsProfileModalOpen(false)} currentUser={currentUser} onProfileUpdate={() => validateAndFetchProfile(currentUser?.id || '')} mandatory={isProfileIncomplete} />
     </div>
   );
