@@ -290,9 +290,17 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     };
     try {
       await saveEvolution(payload);
+      
+      // Atualiza a ficha de monitorização se houver Fim de VM
       if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 
           await updateAdmission(selectedPatient.id, { data_extubacao: now }); 
       }
+      
+      // Atualiza a ficha de monitorização se houver Reintubação
+      if (novaIntubacao === true && isReintubacao === true) {
+          await updateAdmission(selectedPatient.id, { data_reintubacao: now });
+      }
+
       setReportText(generateSBAR());
       setShowReport(true);
     } catch (err: any) {
@@ -718,7 +726,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                             <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">TRE Realizado?</p>
                             <div className="flex gap-4 mb-4">
                                 <button type="button" onClick={() => { setTreElegivel(true); setDataTre(new Date().toISOString().split('T')[0]); setMotivoNaoTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                <button type="button" onClick={() => { setTreElegivel(false); setDataTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === false ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                <button type="button" onClick={() => { setTreElegivel(false); setDataTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === false ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                             </div>
                             {treElegivel === false && (
                                 <select value={motivoNaoTre} onChange={e => setMotivoNaoTre(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
@@ -772,7 +780,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                                 <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">É uma reintubação?</p>
                                 <div className="flex gap-4">
                                   <button type="button" onClick={() => { setIsReintubacao(true); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === true ? 'bg-rose-500 text-white border-rose-600' : 'bg-white dark:bg-slate-800 text-slate-500'}`}>SIM</button>
-                                  <button type="button" onClick={() => { setIsReintubacao(false); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === false ? 'bg-slate-600 text-white border-slate-700' : 'bg-white dark:bg-slate-800 text-slate-500'}`}>NÃO</button>
+                                  <button type="button" onClick={() => { setIsReintubacao(false); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === false ? 'bg-slate-600 text-white border-slate-700' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>NÃO</button>
                                 </div>
 
                                 {isReintubacao === true && (

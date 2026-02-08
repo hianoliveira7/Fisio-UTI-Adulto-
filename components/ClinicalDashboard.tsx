@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 
 interface Props {
@@ -69,6 +68,78 @@ const ExtubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
     );
 };
 
+const FailureModal = ({ isOpen, onClose, breakdown, total }: any) => {
+    if (!isOpen) return null;
+    return (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
+                <div className="flex justify-between items-center mb-6">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shadow-sm">
+                            <i className="fas fa-times-circle"></i>
+                        </div>
+                        <h3 className="text-xl font-bold">Falhas de Extubação</h3>
+                    </div>
+                    <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition-all"><i className="fas fa-times"></i></button>
+                </div>
+                <div className="space-y-4">
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total de Falhas no Período</p>
+                        <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{total}</p>
+                    </div>
+                    <div className="space-y-3 pt-2">
+                        {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown).map(([key, val]: any) => (
+                            <div key={key} className="flex justify-between items-center p-4 bg-white dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-800">
+                                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
+                                <span className="px-3 py-1 bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400 rounded-lg font-black text-sm">{val}</span>
+                            </div>
+                        )) : (
+                          <p className="text-center py-6 text-slate-400 italic text-sm">Nenhum motivo de falha detalhado registrado.</p>
+                        )}
+                    </div>
+                </div>
+                <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
+            </div>
+        </div>
+    );
+};
+
+const ReintubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
+    if (!isOpen) return null;
+    return (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
+                <div className="flex justify-between items-center mb-6">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shadow-sm">
+                            <i className="fas fa-redo"></i>
+                        </div>
+                        <h3 className="text-xl font-bold">Resumo de Reintubações</h3>
+                    </div>
+                    <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition-all"><i className="fas fa-times"></i></button>
+                </div>
+                <div className="space-y-4">
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total de Reintubações</p>
+                        <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{total}</p>
+                    </div>
+                    <div className="space-y-3 pt-2">
+                        {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown).map(([key, val]: any) => (
+                            <div key={key} className="flex justify-between items-center p-4 bg-white dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-800">
+                                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
+                                <span className="px-3 py-1 bg-rose-50 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400 rounded-lg font-black text-sm">{val}</span>
+                            </div>
+                        )) : (
+                          <p className="text-center py-6 text-slate-400 italic text-sm">Nenhum motivo detalhado registrado.</p>
+                        )}
+                    </div>
+                </div>
+                <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
+            </div>
+        </div>
+    );
+};
+
 const CensusModal = ({ isOpen, onClose, data }: any) => {
   const [modalTab, setModalTab] = useState<'geral' | 'calendario'>('calendario');
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
@@ -102,7 +173,7 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
              <div className="space-y-8">
                 <div className="grid grid-cols-7 gap-3">
                    {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(d => (
-                     <div key={d} className="text-center text-[10px] font-black text-slate-400 uppercase">{d}</div>
+                     <div key={d} className="text-center text-[10px] font-black text-slate-400 uppercase py-2">{d}</div>
                    ))}
                    {Array.from({ length: firstDay }).map((_, i) => <div key={i} />)}
                    {Object.entries(data.dailyStats).map(([day, stats]: any) => (
@@ -185,6 +256,8 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
 const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
   const [showCensusModal, setShowCensusModal] = useState(false);
   const [showExtubationModal, setShowExtubationModal] = useState(false);
+  const [showReintubationModal, setShowReintubationModal] = useState(false);
+  const [showFailureModal, setShowFailureModal] = useState(false);
 
   if (!data) return (
     <div className="p-20 text-center bg-white dark:bg-slate-900 rounded-[3rem] border-2 border-dashed border-slate-200">
@@ -192,6 +265,9 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
        <p className="font-bold text-slate-400">Processando indicadores...</p>
     </div>
   );
+
+  const totalReintubations = Object.values(data.respSpec.reintMotives || {}).reduce((acc: any, curr: any) => acc + curr, 0);
+  const patientDetails = data.performance.patientDetails || [];
 
   return (
     <div className="space-y-12 animate-fadeIn pb-24">
@@ -202,13 +278,25 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         breakdown={data.respSpec.extubationsBreakdown}
         total={data.respSpec.extubations}
       />
+      <FailureModal 
+        isOpen={showFailureModal} 
+        onClose={() => setShowFailureModal(false)} 
+        breakdown={data.respSpec.failuresBreakdown}
+        total={data.respSpec.failures}
+      />
+      <ReintubationModal 
+        isOpen={showReintubationModal} 
+        onClose={() => setShowReintubationModal(false)} 
+        breakdown={data.respSpec.reintMotives}
+        total={totalReintubations}
+      />
       
       {/* 1. Respiratórios Específicos */}
       <section className="space-y-6">
         <h3 className="text-xs font-black text-indigo-500 uppercase tracking-[0.3em] flex items-center gap-3">
           <i className="fas fa-lungs-virus"></i> Análise Respiratória Crítica
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6">
           <DataCard title="Intubações" value={data.respSpec.intubations} icon="fa-plus-circle" color="bg-rose-50 text-rose-500" />
           <DataCard 
             title="Extubações" 
@@ -218,25 +306,26 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
             subValue="Clique p/ detalhar"
             onClick={() => setShowExtubationModal(true)}
           />
-          <DataCard title="Falhas Extubação" value={data.respSpec.failures} icon="fa-times-circle" color="bg-amber-50 text-amber-500" />
+          <DataCard 
+            title="Reintubações" 
+            value={totalReintubations} 
+            icon="fa-redo" 
+            color="bg-orange-50 text-orange-500" 
+            subValue="Clique p/ detalhar"
+            onClick={() => setShowReintubationModal(true)}
+          />
+          <DataCard 
+            title="Falhas Extubação" 
+            value={data.respSpec.failures} 
+            icon="fa-times-circle" 
+            color="bg-amber-50 text-amber-500" 
+            subValue="Clique p/ detalhar"
+            onClick={() => setShowFailureModal(true)}
+          />
           <DataCard title="Tempo Médio VM" value={`${data.respSpec.avgVmDays} d`} icon="fa-clock" color="bg-indigo-50 text-indigo-600" subValue="Por Paciente" />
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-           <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 shadow-sm">
-              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6 flex justify-between">
-                 <span>Reintubações por Motivo</span>
-                 <i className="fas fa-redo text-indigo-400"></i>
-              </h4>
-              <div className="space-y-3">
-                {Object.entries(data.respSpec.reintMotives).length > 0 ? Object.entries(data.respSpec.reintMotives).map(([m, v]: any) => (
-                  <div key={m} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl">
-                    <span className="text-xs font-bold">{m}</span>
-                    <span className="px-3 py-1 bg-white dark:bg-slate-700 rounded-lg font-black text-indigo-600 shadow-sm">{v}</span>
-                  </div>
-                )) : <p className="text-center py-6 text-slate-400 italic text-sm">Nenhuma reintubação registrada.</p>}
-              </div>
-           </div>
+        <div className="grid grid-cols-1 lg:grid-cols-1 gap-6">
            <div className="bg-slate-900 p-8 rounded-[2.5rem] text-white shadow-xl">
               <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-6 flex justify-between">
                  <span>TRE - Análise de Falhas</span>
@@ -256,6 +345,107 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
                 ))}
               </div>
            </div>
+        </div>
+      </section>
+
+      {/* Evolução Funcional */}
+      <section className="space-y-6">
+        <h3 className="text-xs font-black text-purple-600 uppercase tracking-[0.3em] flex items-center gap-3">
+          <i className="fas fa-chart-line"></i> Evolução Funcional e Força
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+           <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-center items-center text-center">
+              <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 flex items-center justify-center text-3xl mb-4 shadow-sm">
+                <i className="fas fa-running"></i>
+              </div>
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Média de Evolução Funcional (IMS)</h4>
+              <div className={`text-5xl font-display font-black mb-2 ${parseFloat(data.performance.avgImsChange) >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {parseFloat(data.performance.avgImsChange) > 0 ? '+' : ''}{data.performance.avgImsChange}
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-tighter">Pontos na escala IMS por paciente</p>
+           </div>
+           <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-center items-center text-center">
+              <div className="w-16 h-16 rounded-2xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 flex items-center justify-center text-3xl mb-4 shadow-sm">
+                <i className="fas fa-dumbbell"></i>
+              </div>
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Média de Evolução de Força (MRC)</h4>
+              <div className={`text-5xl font-display font-black mb-2 ${parseFloat(data.performance.avgMrcChange) >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {parseFloat(data.performance.avgMrcChange) > 0 ? '+' : ''}{data.performance.avgMrcChange}
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-tighter">Pontos na escala MRC por paciente</p>
+           </div>
+        </div>
+      </section>
+
+      {/* Indicadores Individuais por Paciente */}
+      <section className="space-y-6">
+        <h3 className="text-xs font-black text-indigo-500 uppercase tracking-[0.3em] flex items-center gap-3">
+          <i className="fas fa-id-card-alt"></i> Indicadores Individuais por Paciente
+        </h3>
+        <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-950/50 text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b dark:border-slate-800">
+                  <th className="px-6 py-5">Paciente</th>
+                  <th className="px-6 py-5 text-center">Posto/Leito</th>
+                  <th className="px-6 py-5 text-center">VM (Dias)</th>
+                  <th className="px-6 py-5 text-center">Permanência</th>
+                  <th className="px-6 py-5 text-center">Tempo p/ TRE</th>
+                  <th className="px-6 py-5 text-center">Var. IMS</th>
+                  <th className="px-6 py-5 text-center">Var. MRC</th>
+                  <th className="px-6 py-5 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {patientDetails.length > 0 ? patientDetails.map((p: any) => {
+                  const hasLongVm = p.vmDays > 7;
+                  const hasLongStay = p.stayDays > 15;
+                  const hasLateTre = p.timeToTre > 3; 
+                  // Piora funcional: MRC 60 é melhor, < é pior. IMS 10 é melhor, < é pior.
+                  // Uma variação negativa indica redução de score = piora.
+                  const hasWorsening = p.imsVar < 0 || p.mrcVar < 0;
+
+                  return (
+                    <tr key={p.id} className={`hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors ${hasWorsening ? 'bg-rose-50/20 dark:bg-rose-900/10' : ''}`}>
+                      <td className="px-6 py-5">
+                        <p className="font-bold text-sm text-slate-800 dark:text-slate-200">{p.name}</p>
+                      </td>
+                      <td className="px-6 py-5 text-center">
+                        <span className="text-[10px] font-black uppercase text-slate-400">P-{p.posto} L-{p.leito}</span>
+                      </td>
+                      <td className={`px-6 py-5 text-center font-bold text-sm ${hasLongVm ? 'text-rose-500 animate-pulse' : 'text-slate-700 dark:text-slate-300'}`}>
+                        {p.vmDays} d {hasLongVm && <i className="fas fa-exclamation-triangle text-[10px] ml-1"></i>}
+                      </td>
+                      <td className={`px-6 py-5 text-center font-bold text-sm ${hasLongStay ? 'text-orange-500' : 'text-slate-700 dark:text-slate-300'}`}>
+                        {p.stayDays} d {hasLongStay && <i className="fas fa-hourglass-half text-[10px] ml-1"></i>}
+                      </td>
+                      <td className={`px-6 py-5 text-center font-bold text-sm ${hasLateTre ? 'text-amber-500' : 'text-slate-700 dark:text-slate-300'}`}>
+                        {p.timeToTre > 0 ? `${p.timeToTre} d` : '--'} {hasLateTre && <i className="fas fa-clock text-[10px] ml-1"></i>}
+                      </td>
+                      <td className={`px-6 py-5 text-center font-black text-sm ${p.imsVar < 0 ? 'text-rose-600' : p.imsVar > 0 ? 'text-emerald-500' : 'text-slate-400'}`}>
+                        {p.imsVar > 0 ? '+' : ''}{p.imsVar}
+                        {p.imsVar < 0 && <i className="fas fa-arrow-down text-[10px] ml-1 opacity-50"></i>}
+                      </td>
+                      <td className={`px-6 py-5 text-center font-black text-sm ${p.mrcVar < 0 ? 'text-rose-600' : p.mrcVar > 0 ? 'text-emerald-500' : 'text-slate-400'}`}>
+                        {p.mrcVar > 0 ? '+' : ''}{p.mrcVar}
+                        {p.mrcVar < 0 && <i className="fas fa-arrow-down text-[10px] ml-1 opacity-50"></i>}
+                      </td>
+                      <td className="px-6 py-5 text-center">
+                        <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-tighter ${p.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                          {p.isActive ? 'Em Unidade' : 'Desfecho'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                }) : (
+                  <tr>
+                    <td colSpan={8} className="px-6 py-20 text-center text-slate-400 italic font-bold">Nenhum dado individual disponível para o período selecionado.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 

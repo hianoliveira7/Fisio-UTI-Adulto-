@@ -1,4 +1,3 @@
-
 import { Announcement, DutyShift, DocumentItem, UserTask, UserProfile, AnalyticsData, DashboardData } from '../types';
 import { supabase } from '../lib/supabase';
 
@@ -39,8 +38,6 @@ export const updateUserProfile = async (userId: string, updates: Partial<UserPro
 };
 
 export const sendUserTask = async (senderId: string, senderName: string, recipientId: string, message: string, patientName?: string) => {
-  // Removido sender_name do payload pois o Supabase vincula via sender_id no profile
-  // Adicionado patient_name apenas se existir
   const payload: any = { 
     sender_id: senderId, 
     recipient_id: recipientId, 
@@ -158,9 +155,6 @@ export const deleteDocument = async (id: string, filePath: string) => {
   await supabase.from('documents').delete().eq('id', id);
 };
 
-/** 
- * INDICADORES ANALÍTICOS AVANÇADOS
- */
 export const fetchRealAnalytics = async (month: number, year: number, posto?: string): Promise<any | null> => {
   const startDate = new Date(year, month, 1);
   const endDate = new Date(year, month + 1, 0, 23, 59, 59);
@@ -183,10 +177,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     return d >= startDate && d <= endDate;
   });
 
-  // 1. Dados Respiratórios Específicos
   const intubations = periodEvos.filter(e => e.nova_intubacao).length;
-  
-  // Alteração: Contar todas as extubações e categorizar
   const extubationsEvos = periodEvos.filter(e => e.fim_vm);
   const extubations = extubationsEvos.length;
   const extubationsBreakdown: Record<string, number> = {
@@ -204,8 +195,14 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     else extubationsBreakdown['Extubação']++;
   });
 
-  const failures = periodEvos.filter(e => e.falha_extubacao).length;
-  
+  const failuresEvos = periodEvos.filter(e => e.falha_extubacao);
+  const failures = failuresEvos.length;
+  const failuresBreakdown: Record<string, number> = {};
+  failuresEvos.forEach(e => {
+    const motive = e.motivo_falha_ext || 'Outros / Não Especificado';
+    failuresBreakdown[motive] = (failuresBreakdown[motive] || 0) + 1;
+  });
+
   const reintMotives: Record<string, number> = {};
   periodEvos.filter(e => e.is_reintubacao).forEach(e => {
     const motive = e.motivo_falha_ext || 'Outros / Não Especificado';
@@ -265,7 +262,6 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     treFailMotives[motive] = (treFailMotives[motive] || 0) + 1;
   });
 
-  // 2. Censo Diário e Desfechos Detalhados
   const dailyStats: Record<number, { patients: number, outcomes: Record<string, number>, outcomeDetails: any[] }> = {};
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
@@ -277,10 +273,8 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       const pEvos = evolutions.filter(e => e.admission_id === adm.id);
       const firstEvo = pEvos[0];
       const admitDate = adm.created_at ? new Date(adm.created_at) : (firstEvo ? new Date(firstEvo.created_at) : new Date());
-      
       const lastEvoWithOutcome = [...pEvos].reverse().find(e => e.desfecho_plantao && e.desfecho_plantao !== 'CONTINUANTE');
       const outcomeDate = lastEvoWithOutcome ? new Date(lastEvoWithOutcome.created_at) : null;
-
       return admitDate <= currentDayEnd && (!outcomeDate || outcomeDate >= currentDay);
     }).length;
 
@@ -305,7 +299,6 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     };
   }
 
-  // 3. Dados Gerais
   const totalAdmitted = admissions.filter(a => {
     const d = new Date(a.created_at);
     return d >= startDate && d <= endDate;
@@ -330,7 +323,6 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   const vmAdms = admissions.filter(a => a.is_vm);
   const avgAgeVm = vmAdms.length > 0 ? (vmAdms.reduce((acc, a) => acc + (parseInt(a.age) || 0), 0) / vmAdms.length).toFixed(1) : 0;
 
-  // 4. Metas e Condutas Dinâmicas
   const metasCounts: Record<string, number> = {};
   const condutasCounts: Record<string, number> = {};
 
@@ -340,6 +332,72 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     (e.condutas_motoras || []).forEach((c: string) => condutasCounts[c] = (condutasCounts[c] || 0) + 1);
     (e.condutas_resp || []).forEach((c: string) => condutasCounts[c] = (condutasCounts[c] || 0) + 1);
   });
+
+  let totalImsChange = 0;
+  let totalMrcChange = 0;
+  let patientsWithImsData = 0;
+  let patientsWithMrcData = 0;
+  const patientDetails: any[] = [];
+
+  const uniquePatientIdsInPeriod = Array.from(new Set(periodEvos.map(e => e.admission_id)));
+
+  uniquePatientIdsInPeriod.forEach(pid => {
+    const adm = admissions.find(a => a.id === pid);
+    const pEvos = periodEvos.filter(e => e.admission_id === pid);
+    const lastEvo = pEvos[pEvos.length - 1];
+
+    if (adm && lastEvo) {
+      const admIms = parseInt(adm.ims_score);
+      const evoIms = lastEvo.ims_score !== null ? parseInt(lastEvo.ims_score) : null;
+      const imsVar = (evoIms !== null && !isNaN(admIms)) ? (evoIms - admIms) : 0;
+      if (!isNaN(admIms) && evoIms !== null && !isNaN(evoIms)) {
+        totalImsChange += imsVar;
+        patientsWithImsData++;
+      }
+
+      const admMrc = parseInt(adm.mrc_score);
+      const evoMrc = lastEvo.forca_muscular !== null ? parseInt(lastEvo.forca_muscular) : null;
+      const mrcVar = (evoMrc !== null && !isNaN(admMrc)) ? (evoMrc - admMrc) : 0;
+      if (!isNaN(admMrc) && evoMrc !== null && !isNaN(evoMrc)) {
+        totalMrcChange += mrcVar;
+        patientsWithMrcData++;
+      }
+
+      const admissionDate = new Date(adm.created_at);
+      const outcomeEvo = pEvos.find(e => e.desfecho_plantao && !['CONTINUANTE', 'Nenhum'].includes(e.desfecho_plantao));
+      const endDateCalc = outcomeEvo ? new Date(outcomeEvo.created_at) : new Date();
+      const stayDays = Math.ceil((endDateCalc.getTime() - admissionDate.getTime()) / (1000 * 60 * 60 * 24));
+
+      let vmDays = 0;
+      let timeToTre = 0;
+      const vmStart = adm.data_intubacao ? new Date(adm.data_intubacao) : pEvos.find(e => e.is_vm)?.created_at ? new Date(pEvos.find(e => e.is_vm)!.created_at) : null;
+      if (vmStart) {
+        const vmEnd = adm.data_extubacao ? new Date(adm.data_extubacao) : pEvos.find(e => e.fim_vm)?.created_at ? new Date(pEvos.find(e => e.fim_vm)!.created_at) : endDateCalc;
+        vmDays = Math.ceil((vmEnd.getTime() - vmStart.getTime()) / (1000 * 60 * 60 * 24));
+        const firstTre = pEvos.find(e => e.tre_elegivel !== null);
+        if (firstTre) {
+          timeToTre = Math.ceil((new Date(firstTre.created_at).getTime() - vmStart.getTime()) / (1000 * 60 * 60 * 24));
+        }
+      }
+
+      patientDetails.push({
+        id: adm.id,
+        name: adm.patient_name,
+        posto: adm.posto,
+        leito: adm.leito,
+        stayDays,
+        vmDays,
+        timeToTre,
+        imsVar,
+        mrcVar,
+        isActive: !outcomeEvo,
+        lastEvoAt: lastEvo.created_at
+      });
+    }
+  });
+
+  const avgImsChange = patientsWithImsData > 0 ? (totalImsChange / patientsWithImsData).toFixed(1) : "0";
+  const avgMrcChange = patientsWithMrcData > 0 ? (totalMrcChange / patientsWithMrcData).toFixed(1) : "0";
 
   return {
     periodLabel: `${new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(startDate)} ${year}`,
@@ -358,8 +416,9 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     respSpec: { 
         intubations, 
         extubations, 
-        extubationsBreakdown, // Novo breakdown
+        extubationsBreakdown,
         failures, 
+        failuresBreakdown,
         reintMotives, 
         avgVmDays, 
         moradores, 
@@ -377,7 +436,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
         return acc;
       }, {})
     },
-    performance: { metasCounts, condutasCounts }
+    performance: { metasCounts, condutasCounts, avgImsChange, avgMrcChange, patientDetails }
   };
 };
 
