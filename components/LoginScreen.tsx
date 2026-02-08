@@ -19,7 +19,12 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
     setError('');
     setMessage('');
     
-    if (!email || !password || (isRegistering && !fullName)) {
+    // Limpa espaços em branco acidentais
+    const identifier = email.trim();
+    const cleanPassword = password.trim();
+    const cleanFullName = fullName.trim();
+
+    if (!identifier || !cleanPassword || (isRegistering && !cleanFullName)) {
       setError('Campos obrigatórios ausentes.');
       return;
     }
@@ -29,11 +34,11 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
     try {
       if (isRegistering) {
         const { error: signUpError } = await supabase.auth.signUp({
-          email,
-          password,
+          email: identifier,
+          password: cleanPassword,
           options: {
             data: {
-              full_name: fullName,
+              full_name: cleanFullName,
               role: 'user',
               is_approved: false
             }
@@ -49,9 +54,31 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
         setPassword('');
         setTimeout(() => setIsRegistering(false), 6000);
       } else {
+        let loginEmail = identifier;
+
+        // Se não houver @, tratamos como nome completo
+        if (!identifier.includes('@')) {
+          const { data: profileSearch, error: searchError } = await supabase
+            .from('profiles')
+            .select('email')
+            .ilike('full_name', identifier)
+            .maybeSingle();
+
+          if (searchError) {
+            console.error("Erro na busca por nome:", searchError);
+            throw new Error('Erro de permissão no banco. Verifique as políticas de RLS.');
+          }
+          
+          if (!profileSearch) {
+            throw new Error('Usuário não encontrado. Verifique se digitou seu nome completo exatamente como no cadastro.');
+          }
+          
+          loginEmail = profileSearch.email;
+        }
+
         const { data, error: signInError } = await supabase.auth.signInWithPassword({
-          email,
-          password
+          email: loginEmail,
+          password: cleanPassword
         });
 
         if (signInError) throw signInError;
@@ -65,7 +92,7 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
 
         if (profileError) {
           await supabase.auth.signOut();
-          throw new Error('Falha na comunicação com o servidor de perfis.');
+          throw new Error('Perfil não encontrado no banco de dados.');
         }
 
         const role = (profile.role || 'user').toLowerCase();
@@ -73,7 +100,7 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
 
         if (!isApproved) {
             await supabase.auth.signOut();
-            throw new Error('Acesso pendente. Sua conta aguarda aprovação da diretoria.');
+            throw new Error('Acesso pendente de aprovação.');
         }
 
         onLogin(role as any, profile.full_name, user.email);
@@ -133,10 +160,12 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
             )}
             
             <div className="space-y-1.5">
-              <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">E-mail Profissional</label>
+              <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">
+                {isRegistering ? 'E-mail Profissional' : 'E-mail ou Nome'}
+              </label>
               <div className="relative">
-                <i className="fas fa-envelope absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
-                <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder="nome@hospital.com" />
+                <i className={`${isRegistering ? 'fas fa-envelope' : 'fas fa-user-circle'} absolute left-4 top-1/2 -translate-y-1/2 text-slate-300`}></i>
+                <input required type="text" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder={isRegistering ? "nome@hospital.com" : "E-mail ou seu nome completo"} />
               </div>
             </div>
 
