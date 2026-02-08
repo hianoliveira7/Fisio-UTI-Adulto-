@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom';
 import { supabase } from '../lib/supabase';
 import { fetchAdmissions, saveEvolution, fetchStaffCatalog, fetchConducts, fetchLastEvolution, updateAdmission, fetchGoals, fetchLatestPostoEvolutions } from '../services/api';
 import { CONDUTAS_MOTORAS, CONDUTAS_RESPIRATORIAS, METAS_MOTORAS, METAS_RESPIRATORIAS } from '../constants';
-import EvolutionPrintSheet from './EvolutionPrintSheet';
+import { UserProfile } from '../types';
 
 interface Props {
   onBack: () => void;
   userRole?: 'admin' | 'user';
   posto?: 'A' | 'B'; 
+  currentUser?: UserProfile | null;
 }
 
 const IMS_LABELS: Record<number, string> = {
@@ -20,16 +21,15 @@ const IMS_LABELS: Record<number, string> = {
   5: 'Transferência leito p/ poltrona (ativo)',
   6: 'Marcha estacionária',
   7: 'Deambulação c/ auxílio (2+ pessoas)',
-  8: 'Deambulação c/ auxílio (1 pessoa)',
-  9: 'Deambulação c/ auxílio de dispositivo',
+  8: 'Deambulação c/ auxílio de dispositivo',
+  9: 'Deambulação c/ auxílio (1 pessoa)',
   10: 'Deambulação independente'
 };
 
-const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) => {
+const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, currentUser }) => {
   const [activeSection, setActiveSection] = useState<string>('identificacao');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [obsTab, setObsTab] = useState<'Dia' | 'Noite'>('Dia');
   
   const [showReport, setShowReport] = useState(false);
   const [reportText, setReportText] = useState('');
@@ -38,7 +38,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
   // Estados para Impressão em Lote
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
-  const [printData, setPrintData] = useState<any[] | null>(null);
   const [printPosto, setPrintPosto] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -80,7 +79,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
   const [nivelIndependencia, setNivelIndependencia] = useState('DEPENDENTE');
   const [imsScore, setImsScore] = useState(''); 
   const [mrcScore, setMrcScore] = useState(''); 
-  const [obs, setObs] = useState<{ Dia: string; Noite: string }>({ 'Dia': '', 'Noite': '' });
+  const [obs, setObs] = useState<{ Matutino: string; Vespertino: string; Noturno: string }>({ 'Matutino': '', 'Vespertino': '', 'Noturno': '' });
   const [treElegivel, setTreElegivel] = useState<boolean | null>(null);
   const [dataTre, setDataTre] = useState('');
   const [motivoNaoTre, setMotivoNaoTre] = useState('');
@@ -137,41 +136,53 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     return () => clearTimeout(handler);
   }, [searchQuery, selectedPatient]);
 
-  useEffect(() => {
-    if (motivoFimVM === 'Óbito') {
-      setDesfechoPlantao('Óbito');
-      setDataDesfecho(new Date().toLocaleString('pt-BR'));
-    }
-  }, [motivoFimVM]);
-
+  // AUTO-FILL LOGIC: Carrega dados ao selecionar o paciente
   useEffect(() => {
     if (selectedPatient) {
-      if (selectedPatient.posto) {
-          setInternalPosto(selectedPatient.posto);
-      }
-      
       const fillForm = async () => {
         try {
+          // 1. Primeiro, preenche com os dados base da Admissão (Caso não haja evolução)
+          setImsScore(String(selectedPatient.ims_score || '0'));
+          setMrcScore(String(selectedPatient.mrc_score || '0'));
+          setIsVM(selectedPatient.is_vm);
+          if (selectedPatient.is_vm) {
+            setModoVM(selectedPatient.modo_ventilatorio || 'PCV');
+            // Tenta definir o tipo de via aérea baseado nos dados da admissão
+            setTipoViaAerea(selectedPatient.rima_labial ? 'TOT' : 'TQT');
+          } else {
+            const disp = selectedPatient.other_device;
+            if (disp && disp !== 'Ar Ambiente') {
+              setHasOutroDisp(true);
+              setQualDisp(disp);
+            } else {
+              setHasOutroDisp(false);
+            }
+          }
+
+          // 2. Busca a última evolução para atualizar com dados mais recentes
           const lastEvo = await fetchLastEvolution(selectedPatient.id);
+          
           if (lastEvo) {
             setMedico(lastEvo.medico || '');
             setEnfermeiro(lastEvo.enfermeiro || '');
             setIsSedated(lastEvo.is_sedated);
+            
             if (lastEvo.is_sedated) setRass(lastEvo.rass || '');
             else setGlasgow(lastEvo.glasgow ? String(lastEvo.glasgow) : '');
+            
             setNivelIndependencia(lastEvo.nivel_independencia || 'DEPENDENTE');
             setRitmoCardiaco(lastEvo.ritmo_cardiaco || 'SINUSAL');
             setHemodinamica(lastEvo.hemodinamica || 'ESTÁVEL');
             setDvas(lastEvo.dvas || 'SEM USO DE DVA');
+            
             setIsVM(lastEvo.is_vm);
             if (lastEvo.is_vm) {
                setModoVM(lastEvo.modo_vm || 'PCV');
                setParametrosVM(lastEvo.parametros_vm || '');
                setTipoViaAerea(lastEvo.tipo_via_aerea || '');
-               setHasOutroDisp(null);
             } else {
                const dispositivo = lastEvo.outro_disp;
-               if (!dispositivo || dispositivo === 'Ar Ambiente' || dispositivo === 'null') {
+               if (!dispositivo || dispositivo === 'Ar Ambiente') {
                   setHasOutroDisp(false);
                   setQualDisp('Cateter Nasal');
                   setTqtArAmbiente(lastEvo.tqt_ar_ambiente || false);
@@ -180,59 +191,264 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                   setQualDisp(dispositivo);
                }
             }
+            
             setSpo2(lastEvo.spo2 || '> 95%');
             setPadraoResp(lastEvo.padrao_resp || 'EUPNEIA');
             setEsforcoResp(lastEvo.esforco_resp || 'AUSENTE');
             setAuscultaPulmonar(lastEvo.ausculta_pulmonar || '');
-            setMarcadoresResp(lastEvo.marcadores_resp || 'ESTÁVEIS');
+            setMarcadoresResp(lastEvo.marcadores_resp || '');
             setExamesImagem(lastEvo.exames_imagem || '');
             setRaioX(lastEvo.raio_x || '');
-            setImsScore(lastEvo.ims_score !== null ? String(lastEvo.ims_score) : (lastEvo.fss_score !== null ? String(lastEvo.fss_score) : ''));
-            setMrcScore(lastEvo.forca_muscular !== null ? String(lastEvo.forca_muscular) : '');
+            
+            // Prioriza o score da última evolução se existir
+            setImsScore(lastEvo.ims_score !== null ? String(lastEvo.ims_score) : String(selectedPatient.ims_score || '0'));
+            setMrcScore(lastEvo.forca_muscular !== null ? String(lastEvo.forca_muscular) : String(selectedPatient.mrc_score || '0'));
+            
             setMetasMotoras(lastEvo.metas_motoras || []);
             setMetasResp(lastEvo.metas_resp || []);
             setRecomendaMotoras(lastEvo.condutas_motoras || []);
             setRecomendaResp(lastEvo.condutas_resp || []);
-            setObs({ 'Dia': '', 'Noite': '' });
-            setTreElegivel(null);
-            setFimVM(null);
-            setFalhaExtubacao(null);
-            setHouveAspiracao(null);
-            setDesfechoPlantao('Nenhum');
-            setNovaIntubacao(null);
-            setIsReintubacao(null);
-            setIsFalhaExtubacaoReint(null);
+            
+            // Mantém os textos de observação do dia se houver
+            setObs({
+              Matutino: lastEvo.obs_matutino || '',
+              Vespertino: lastEvo.obs_vespertino || '',
+              Noturno: lastEvo.obs_noite || ''
+            });
           }
         } catch (err) {
-          console.error("Erro ao carregar evolução anterior:", err);
+          console.error("Erro ao carregar dados para preenchimento:", err);
         }
       };
       fillForm();
     }
   }, [selectedPatient]);
 
+  const appendOccurrenceToObs = (text: string) => {
+    if (!turno) return;
+    setObs(prev => {
+      const currentText = prev[turno as keyof typeof prev] || '';
+      if (currentText.includes(text)) return prev; 
+      const separator = currentText ? '\n' : '';
+      return { ...prev, [turno]: currentText + separator + text };
+    });
+  };
+
   const handleBatchPrint = async () => {
     if (!printPosto) return;
     setIsPrinting(true);
     try {
       const results = await fetchLatestPostoEvolutions(printPosto);
-      if (results.length === 0) {
-        alert("Nenhum paciente ativo neste posto.");
-        setIsPrinting(false);
-        return;
+      
+      const pNum = parseInt(printPosto);
+      const startBed = (pNum - 1) * 10 + 1;
+      
+      const fullPostoData = Array.from({ length: 10 }, (_, i) => {
+        const bedNum = String(startBed + i);
+        const existing = results.find(r => String(r.admission.leito) === bedNum);
+        return existing || { 
+          admission: { leito: bedNum, patient_name: 'LEITO VAGO', diagnostico: '--', comorbidades: '--' }, 
+          evolution: null 
+        };
+      });
+
+      const doctors = Array.from(new Set(results.map(d => d.evolution?.medico).filter(Boolean)));
+      const nurses = Array.from(new Set(results.map(d => d.evolution?.enfermeiro).filter(Boolean)));
+      
+      const activeCount = results.filter(r => 
+        r.admission.id && 
+        (!r.evolution?.desfecho_plantao || ['CONTINUANTE', 'Nenhum'].includes(r.evolution.desfecho_plantao))
+      ).length;
+
+      const css = `
+        @media print { 
+            @page { size: A4 landscape; margin: 8mm; } 
+            .page-break { page-break-after: always; height: 100%; display: flex; flex-direction: column; justify-content: flex-start; }
+            .page-break:last-child { page-break-after: auto; }
+        }
+        body { font-family: 'Inter', Arial, sans-serif; font-size: 8px; color: #1a1a1a; background: white; padding: 0; margin: 0; }
+        .evolution-print-container { width: 280mm; margin: 0 auto; }
+        .excel-table { width: 100%; border-collapse: collapse; border: 1.2px solid #2d5a27; table-layout: fixed; margin-bottom: 8px; }
+        .excel-table td { border: 0.8px solid #cbd5e1; padding: 3px 5px; vertical-align: middle; word-wrap: break-word; min-height: 16px; white-space: normal; }
+        .bg-header-green { background-color: #f1f8f0 !important; -webkit-print-color-adjust: exact !important; }
+        .bg-dark-green { background-color: #2d5a27 !important; color: white !important; -webkit-print-color-adjust: exact !important; }
+        .bg-yellow-note { background-color: #fffdf5 !important; -webkit-print-color-adjust: exact !important; }
+        .bg-orange-note { background-color: #fff8f1 !important; -webkit-print-color-adjust: exact !important; }
+        .font-bold { font-weight: 700; }
+        .text-center { text-align: center; }
+        .uppercase { text-transform: uppercase; }
+        .label-cell { font-weight: 700; color: #475569; font-size: 7.5px; text-transform: uppercase; }
+        .top-header-box { width: 100%; margin-bottom: 12px; display: grid; grid-template-columns: 1.2fr 1.5fr 1fr; gap: 10px; }
+        .header-item { border: 1.2px solid #2d5a27; padding: 6px; border-radius: 6px; }
+        .patient-block { height: 48%; margin-bottom: 1%; border: 1.2px solid #2d5a27; border-radius: 4px; overflow: hidden; page-break-inside: avoid; }
+        .patient-block-first-page { height: 39% !important; }
+        .section-header-title { background-color: #e8f3e6; font-weight: 800; text-align: center; text-transform: uppercase; font-size: 8.5px; color: #166534; border-top: 1.2px solid #2d5a27 !important; border-bottom: 1.2px solid #2d5a27 !important; height: 18px !important; }
+        .value-text { font-weight: 600; color: #0f172a; font-size: 7.5px; }
+      `;
+
+      const renderHeader = () => `
+        <div class="top-header-box">
+          <div class="header-item">
+            <div class="label-cell">UNIDADE / SETOR</div>
+            <div class="font-bold text-xl">POSTO ${printPosto}</div>
+            <div class="text-[10px] font-black text-indigo-700 uppercase tracking-tighter">PASSAGEM DE PLANTÃO</div>
+          </div>
+          <div class="header-item">
+            <div class="label-cell">EQUIPE RESPONSÁVEL PELO TURNO ${turno.toUpperCase()}</div>
+            <div class="text-[9.5px] mt-1"><span class="font-bold">MÉDICO:</span> ${doctors[0] || '--'}</div>
+            <div class="text-[9.5px]"><span class="font-bold">FISIOTERAPEUTA:</span> ${currentUser?.full_name?.toUpperCase() || '--'}</div>
+            <div class="text-[9.5px]"><span class="font-bold">ENFERMEIRO:</span> ${nurses.join(' / ') || '--'}</div>
+          </div>
+          <div class="header-item text-right">
+            <div class="label-cell">DADOS DE EMISSÃO</div>
+            <div class="font-bold text-[10px] uppercase">RELATÓRIO DIÁRIO</div>
+            <div class="text-[9.5px] mt-1">Data: ${new Date().toLocaleDateString('pt-BR')}</div>
+            <div class="text-[9.5px] font-bold text-indigo-600 uppercase">PACIENTES ATIVOS NO TURNO: ${activeCount} / 10</div>
+          </div>
+        </div>
+      `;
+
+      const renderPatient = (item: any, isFirstPage: boolean) => {
+        const evo = item.evolution;
+        const adm = item.admission;
+        const hasData = !!evo;
+
+        return `
+          <div class="patient-block ${isFirstPage ? 'patient-block-first-page' : ''}">
+            <table class="excel-table" style="margin-bottom: 0;">
+              <colgroup>${Array(18).fill('<col style="width: 5.55%"/>').join('')}</colgroup>
+              <tbody>
+                <tr class="bg-dark-green">
+                  <td colspan="2" class="font-bold text-center uppercase">LEITO ${adm.leito}</td>
+                  <td colspan="7" class="font-bold text-center uppercase" style="font-size: 10px">${adm.patient_name}</td>
+                  <td colspan="3" class="font-bold text-center">COND. PRÉVIA:</td>
+                  <td colspan="4" class="font-bold text-center uppercase">PRESERVADA? ${hasData ? 'SIM' : '--'}</td>
+                  <td colspan="2" class="font-bold text-center uppercase">IMS hj: ${evo?.ims_score ?? '--'}</td>
+                </tr>
+                <tr>
+                  <td colspan="2" class="bg-header-green label-cell">DIAGNÓSTICOS:</td>
+                  <td colspan="16" class="value-text uppercase">${adm.diagnostico}</td>
+                </tr>
+                <tr>
+                  <td colspan="2" class="bg-header-green label-cell">COMORBIDADES:</td>
+                  <td colspan="16" class="value-text uppercase">${adm.comorbidades || '--'}</td>
+                </tr>
+                <tr>
+                  <td colspan="2" class="bg-header-green label-cell">META FISIO:</td>
+                  <td colspan="16" class="value-text uppercase" style="color: #15803d">
+                    ${(evo?.metas_motoras || []).join(', ') || '--'} / ${(evo?.metas_resp || []).join(', ') || '--'}
+                  </td>
+                </tr>
+                <tr><td colspan="18" class="section-header-title">AVALIAÇÃO CINETICOFUNCIONAL</td></tr>
+                <tr>
+                  <td colspan="3" class="bg-header-green label-cell">HIST. MOTOR:</td>
+                  <td colspan="6" class="value-text uppercase">${evo?.nivel_independencia || '--'}</td>
+                  <td colspan="3" class="bg-header-green label-cell">HIST. RESP:</td>
+                  <td colspan="6" class="value-text uppercase">
+                    ${evo?.is_vm ? `${evo.tipo_via_aerea || 'TOT'}/${evo.modo_vm}` : `ESPONTÂNEA: ${evo?.outro_disp || '--'}`}
+                  </td>
+                </tr>
+                <tr>
+                  <td colspan="3" class="bg-header-green label-cell">NEUROLOGIA:</td>
+                  <td colspan="6" class="value-text">GLASGOW: ${evo?.glasgow || '--'} | RASS: ${evo?.rass || (evo?.is_sedated ? 'SEDADO' : '--')}</td>
+                  <td colspan="3" class="bg-header-green label-cell">CARDIOVASC:</td>
+                  <td colspan="6" class="value-text uppercase">${evo?.ritmo_cardiaco || '--'} | ${evo?.hemodinamica || '--'} | ${evo?.dvas || '--'}</td>
+                </tr>
+                <tr class="bg-header-green">
+                  <td colspan="3" class="label-cell text-center">MODO/DISP</td>
+                  <td colspan="3" class="label-cell text-center">MARCADORES</td>
+                  <td colspan="2" class="label-cell text-center">PADRÃO</td>
+                  <td colspan="2" class="label-cell text-center">SpO2</td>
+                  <td colspan="3" class="label-cell text-center">ESFORÇO</td>
+                  <td colspan="5" class="label-cell text-center">AUSCULTA</td>
+                </tr>
+                <tr>
+                  <td colspan="3" class="text-center value-text font-bold">${evo?.modo_vm || (evo?.outro_disp || '--')}</td>
+                  <td colspan="3" class="text-center value-text uppercase">${evo?.marcadores_resp || '--'}</td>
+                  <td colspan="2" class="text-center value-text uppercase">${evo?.padrao_resp || '--'}</td>
+                  <td colspan="2" class="text-center value-text font-bold">${evo?.spo2 || '--'}</td>
+                  <td colspan="3" class="text-center value-text uppercase">${evo?.esforco_resp || '--'}</td>
+                  <td colspan="5" class="text-center value-text uppercase">${evo?.ausculta_pulmonar || '--'}</td>
+                </tr>
+                <tr>
+                  <td colspan="3" class="bg-header-green label-cell">CAP. FUNCIONAL:</td>
+                  <td colspan="6" class="value-text">IMS: ${evo?.ims_score ?? '--'}/10 | MRC: ${evo?.forca_muscular ?? '--'}/60</td>
+                  <td colspan="3" class="bg-header-green label-cell">IMAGEM:</td>
+                  <td colspan="6" class="value-text uppercase">${evo?.raio_x || '--'}</td>
+                </tr>
+                <tr><td colspan="18" class="section-header-title">CONDUTA FISIOTERAPEUTICA E EVOLUÇÃO</td></tr>
+                <tr>
+                  <td colspan="3" class="bg-header-green label-cell">COND. MOTORA:</td>
+                  <td colspan="15" class="value-text uppercase">${(evo?.condutas_motoras || []).join(', ') || '--'}</td>
+                </tr>
+                <tr>
+                  <td colspan="3" class="bg-header-green label-cell">COND. RESP:</td>
+                  <td colspan="15" class="value-text uppercase">${(evo?.condutas_resp || []).join(', ') || '--'}</td>
+                </tr>
+                <tr>
+                  <td colspan="3" class="bg-yellow-note font-bold label-cell">RELATORIO MATUTINO:</td>
+                  <td colspan="15" class="bg-yellow-note value-text uppercase">${evo?.obs_matutino || '--'}</td>
+                </tr>
+                <tr>
+                  <td colspan="3" class="bg-orange-note font-bold label-cell">RELATORIO VESPERTINO:</td>
+                  <td colspan="15" class="bg-orange-note value-text uppercase">${evo?.obs_vespertino || '--'}</td>
+                </tr>
+                <tr>
+                  <td colspan="3" class="bg-yellow-note font-bold label-cell">RELATORIO NOTURNO:</td>
+                  <td colspan="15" class="bg-yellow-note value-text uppercase">${evo?.obs_noite || '--'}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        `;
+      };
+
+      let pagesHtml = '';
+      for (let i = 0; i < fullPostoData.length; i += 2) {
+        const isFirstPage = i === 0;
+        const isLastPage = (i + 2) >= fullPostoData.length;
+        pagesHtml += `
+          <div class="page-break">
+            ${isFirstPage ? renderHeader() : ''}
+            ${renderPatient(fullPostoData[i], isFirstPage)}
+            ${i + 1 < fullPostoData.length ? renderPatient(fullPostoData[i + 1], isFirstPage) : ''}
+            ${isLastPage ? `
+              <div class="text-center opacity-30 mt-auto pb-2" style="font-size: 7px; font-weight: bold">
+                PÁGINA ${(i/2) + 1} • PORTAL UTI ADULTO • EMISSÃO: ${new Date().toLocaleString('pt-BR')} • FISIOTERAPEUTA: ${currentUser?.full_name?.toUpperCase()}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      const fullHtml = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Passagem de Plantão - Posto ${printPosto}</title>
+          <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+          <style>${css}</style>
+        </head>
+        <body>
+          <div class="evolution-print-container">
+            ${pagesHtml}
+          </div>
+          <script>window.onload = () => { setTimeout(() => { window.print(); }, 500); };</script>
+        </body>
+        </html>
+      `;
+
+      const printWindow = window.open('', '_blank');
+      if (printWindow) {
+        printWindow.document.open();
+        printWindow.document.write(fullHtml);
+        printWindow.document.close();
+      } else {
+        alert("O bloqueador de pop-ups impediu a abertura da página de impressão.");
       }
       
-      // Armazena os dados para o componente de impressão
-      setPrintData(results);
-      
-      // Delay pequeno para garantir que o componente React seja montado antes do print
-      setTimeout(() => {
-        window.print();
-        // Reset após a impressão
-        setPrintData(null);
-        setShowPrintModal(false);
-        setIsPrinting(false);
-      }, 1000);
+      setShowPrintModal(false);
+      setIsPrinting(false);
     } catch (err) {
       console.error(err);
       alert("Erro ao gerar relatório.");
@@ -240,12 +456,88 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     }
   };
 
+  const handleFinish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPatient) return;
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    const now = new Date().toISOString();
+    
+    // IMPORTANTE: Garantimos que o payload contenha todos os campos exatos da tabela
+    const payload = {
+      admission_id: selectedPatient.id,
+      posto: selectedPatient.posto, // Usa o posto original do paciente
+      turno: turno, 
+      medico: medico || null, 
+      enfermeiro: enfermeiro || null, 
+      is_sedated: isSedated === true,
+      rass: isSedated ? rass : null, 
+      glasgow: !isSedated ? (parseInt(glasgow) || null) : null,
+      nivel_independencia: nivelIndependencia, 
+      ritmo_cardiaco: ritmoCardiaco, 
+      hemodinamica: hemodinamica, 
+      dvas: dvas || 'SEM USO DE DVA',
+      is_vm: isVM === true, 
+      modo_vm: modoVM || null, 
+      parametros_vm: parametrosVM || null,
+      tipo_via_aerea: isVM ? (tipoViaAerea || 'TOT') : null,
+      outro_disp: hasOutroDisp ? qualDisp : (isVM ? null : 'Ar Ambiente'), 
+      tqt_ar_ambiente: (!isVM && !hasOutroDisp) ? tqtArAmbiente : false,
+      marcadores_resp: marcadoresResp || null,
+      padrao_resp: padraoResp, 
+      spo2: spo2 || null, 
+      esforco_resp: esforcoResp, 
+      ausculta_pulmonar: auscultaPulmonar || null,
+      exames_imagem: examesImagem || null, 
+      raio_x: raioX || null, 
+      fss_score: 0,
+      ims_score: parseInt(imsScore) || 0,
+      forca_muscular: parseInt(mrcScore) || 0, 
+      metas_motoras: metasMotoras, 
+      metas_resp: metasResp,
+      obs_matutino: obs['Matutino'] || null, 
+      obs_vespertino: obs['Vespertino'] || null,
+      obs_noite: obs['Noturno'] || null,
+      /* Fix: Change tre_elegivel variable to treElegivel state variable */
+      tre_elegivel: treElegivel, 
+      data_tre: dataTre || null, 
+      motivo_nao_tre: motivoNaoTre || null,
+      fim_vm: fimVM === true, 
+      motivo_fim_vm: motivoFimVM || null, 
+      falha_extubacao: (falhaExtubacao === true || isFalhaExtubacaoReint === true),
+      data_falha_ext: null, 
+      motivo_falha_ext: motivoFalhaExt || null,
+      houve_aspiracao: houveAspiracao === true || motivoFimVM === 'Extubação acidental',
+      data_aspiracao: dataAspiracao || null, 
+      desfecho_plantao: desfechoPlantao === 'Nenhum' ? 'CONTINUANTE' : desfechoPlantao,
+      data_desfecho: dataDesfecho || null, 
+      condutas_motoras: recomendaMotoras, 
+      condutas_resp: recomendaResp, 
+      created_at: now,
+      nova_intubacao: novaIntubacao === true,
+      is_reintubacao: isReintubacao === true,
+      is_falha_extubacao_reint: isFalhaExtubacaoReint === true
+    };
+
+    try {
+      await saveEvolution(payload);
+      if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 
+          await updateAdmission(selectedPatient.id, { data_extubacao: now }); 
+      }
+      setReportText(generateSBAR());
+      setShowReport(true);
+    } catch (err: any) {
+      console.error("Erro capturado no handleFinish:", err);
+      setErrorMsg(`Erro ao salvar no banco: ${err.message || 'Verifique as colunas da tabela ou sua conexão.'}`);
+    } finally { setIsSubmitting(false); }
+  };
+
   const generateSBAR = () => {
     const divider = "========================================\n";
     const formattedDataTre = dataTre ? new Date(dataTre + 'T00:00:00').toLocaleDateString('pt-BR') : '';
     let sbar = `EVOLUÇÃO DE FISIOTERAPIA - SBAR\n\n`;
     sbar += `${divider}SITUAÇÃO\n${divider}`;
-    sbar += `LEITO: ${selectedPatient?.leito || 'N/I'} | POSTO: ${internalPosto} | TURNO: ${turno.toUpperCase()}\n`;
+    sbar += `LEITO: ${selectedPatient?.leito || 'N/I'} | POSTO: ${selectedPatient?.posto} | TURNO: ${turno.toUpperCase()}\n`;
     sbar += `PACIENTE: ${selectedPatient?.patient_name?.toUpperCase() || 'N/I'}\n`;
     sbar += `EQUIPE: Med: ${medico || 'N/I'} | Enf: ${enfermeiro || 'N/I'}\n`;
     sbar += `DIAGNÓSTICO PRINCIPAL:\n${selectedPatient?.diagnostico || 'Não informado'}\n\n`;
@@ -284,63 +576,17 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     }
 
     sbar += `\n${divider}EVOLUÇÃO E CONDUTA\n${divider}`;
-    sbar += `OBSERVAÇÕES: ${obs[turno as 'Dia' | 'Noite'] || 'Sem intercorrências.'}\n`;
+    sbar += `OBSERVAÇÕES: ${obs[turno as keyof typeof obs] || 'Sem intercorrências.'}\n`;
     sbar += `CONDUTA MOTORA: ${recomendaMotoras.join(', ') || 'Posicionamento'}\n`;
     sbar += `CONDUTA RESP: ${recomendaResp.join(', ') || 'Monitorização'}\n`;
     if (desfechoPlantao !== 'Nenhum') sbar += `\nDESFECHO FINAL: ${desfechoPlantao.toUpperCase()} em ${dataDesfecho}\n`;
     return sbar;
   };
 
-  const handleFinish = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedPatient) return;
-    setIsSubmitting(true);
-    setErrorMsg(null);
-    const now = new Date().toISOString();
-    const payload = {
-      admission_id: selectedPatient.id,
-      posto: internalPosto, turno, medico: medico || null, enfermeiro: enfermeiro || null, is_sedated: isSedated === true,
-      rass: isSedated ? rass : null, glasgow: !isSedated ? (parseInt(glasgow) || null) : null,
-      nivel_independencia: nivelIndependencia, ritmo_cardiaco: ritmoCardiaco, hemodinamica, dvas: dvas || 'SEM USO DE DVA',
-      is_vm: isVM === true, modo_vm: modoVM || null, parametros_vm: parametrosVM || null,
-      outro_disp: hasOutroDisp ? qualDisp : (isVM ? null : 'Ar Ambiente'), marcadores_resp: marcadoresResp || null,
-      padrao_resp: padraoResp, spo2: spo2 || null, esforco_resp: esforcoResp, ausculta_pulmonar: auscultaPulmonar || null,
-      exames_imagem: examesImagem || null, raio_x: raioX || null, fss_score: 0,
-      ims_score: parseInt(imsScore) || 0,
-      forca_muscular: parseInt(mrcScore) || 0, metas_motoras: metasMotoras, metas_resp: metasResp,
-      obs_manha: turno === 'Dia' ? obs['Dia'] : null, obs_noite: turno === 'Noite' ? obs['Noite'] : null,
-      tre_elegivel: treElegivel === true, data_tre: dataTre || null, motivo_nao_tre: motivoNaoTre || null,
-      fim_vm: fimVM === true, motivo_fim_vm: motivoFimVM || null, falha_extubacao: (falhaExtubacao === true || isFalhaExtubacaoReint === true),
-      data_falha_ext: null, motivo_falha_ext: motivoFalhaExt || null,
-      houve_aspiracao: houveAspiracao === true || motivoFimVM === 'Extubação acidental',
-      data_aspiracao: dataAspiracao || null, desfecho_plantao: desfechoPlantao === 'Nenhum' ? 'CONTINUANTE' : desfechoPlantao,
-      data_desfecho: dataDesfecho || null, condutas_motoras: recomendaMotoras, condutas_resp: recomendaResp, created_at: now,
-      nova_intubacao: novaIntubacao === true,
-      is_reintubacao: isReintubacao === true,
-      is_falha_extubacao_reint: isFalhaExtubacaoReint === true,
-      tipo_via_aerea: isVM ? tipoViaAerea : null,
-      tqt_ar_ambiente: (!isVM && !hasOutroDisp) ? tqtArAmbiente : false
-    };
-    try {
-      await saveEvolution(payload);
-      if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 
-          await updateAdmission(selectedPatient.id, { data_extubacao: now }); 
-      }
-      if (novaIntubacao === true && isReintubacao === true) {
-          await updateAdmission(selectedPatient.id, { data_reintubacao: now });
-      }
-      setReportText(generateSBAR());
-      setShowReport(true);
-    } catch (err: any) {
-      setErrorMsg(`Erro no Banco de Dados: ${err.message || 'Verifique sua conexão.'}`);
-    } finally { setIsSubmitting(false); }
-  };
-
   const handleNewEvolution = () => {
     setActiveSection('identificacao');
     setIsSubmitting(false);
     setErrorMsg(null);
-    setObsTab('Dia');
     setShowReport(false);
     setReportText('');
     setCopied(false);
@@ -374,7 +620,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
     setNivelIndependencia('DEPENDENTE');
     setImsScore('');
     setMrcScore('');
-    setObs({ 'Dia': '', 'Noite': '' });
+    setObs({ 'Matutino': '', 'Vespertino': '', 'Noturno': '' });
     setTreElegivel(null);
     setDataTre('');
     setMotivoNaoTre('');
@@ -471,8 +717,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                     <div>
                       <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest mb-2 block">Turno da Evolução</label>
                       <div className="flex gap-2 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl shadow-inner">
-                         {['Dia', 'Noite'].map(t => (
-                            <button key={t} type="button" onClick={() => setTurno(t)} className={`flex-1 py-3 rounded-xl font-bold text-xs uppercase transition-all ${turno === t ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'}`}>{t}</button>
+                         {['Matutino', 'Vespertino', 'Noturno'].map(t => (
+                            <button key={t} type="button" onClick={() => setTurno(t)} className={`flex-1 py-3 rounded-xl font-bold text-[10px] uppercase transition-all ${turno === t ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'}`}>{t}</button>
                          ))}
                       </div>
                     </div>
@@ -595,9 +841,9 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                     <div className="relative z-30">
                       <p className="text-sm font-bold text-slate-800 dark:text-white mb-4">Suporte Ventilatório</p>
                       <div className="flex flex-wrap gap-2 pointer-events-auto">
-                        <button type="button" onClick={() => {setIsVM(true); setHasOutroDisp(null);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Em VM</button>
-                        <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(true);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && hasOutroDisp ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Oxigenioterapia</button>
-                        <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(false);}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && !hasOutroDisp ? 'bg-emerald-600 border-emerald-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Ar Ambiente</button>
+                        <button type="button" onClick={() => {setIsVM(true); setHasOutroDisp(null); setTipoViaAerea('');}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Em VM</button>
+                        <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(true); setTipoViaAerea('');}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && hasOutroDisp ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Oxigenioterapia</button>
+                        <button type="button" onClick={() => {setIsVM(false); setHasOutroDisp(false); setTipoViaAerea('');}} className={`px-6 py-3 rounded-xl border-2 transition-all font-bold text-xs relative z-30 ${isVM === false && !hasOutroDisp ? 'bg-emerald-600 border-emerald-600 text-white shadow-md' : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>Ar Ambiente</button>
                       </div>
                     </div>
                     <div className="space-y-4">
@@ -686,7 +932,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
             {activeSection === 'funcionalidade' && (
                <div className="space-y-8 animate-fadeIn">
                  <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
-                    <h4 className="text-[11px] font-black text-amber-600 dark:text-amber-500 uppercase mb-8 flex items-center gap-2"><i className="fas fa-running"></i> Funcionalidade (IMS)</h4>
+                    <h4 className="text-[11px] font-black text-amber-600 dark:text-amber-500 uppercase mb-8 flex items-center gap-2"><i className="fas fa-running"></i> Funcionalidade</h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                         <div>
                             <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-2">ICU Mobility Scale (0-10)</label>
@@ -724,11 +970,11 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                             <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
                                 <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">TRE Realizado?</p>
                                 <div className="flex gap-4 mb-4">
-                                    <button type="button" onClick={() => { setTreElegivel(true); setDataTre(new Date().toISOString().split('T')[0]); setMotivoNaoTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                    <button type="button" onClick={() => { setTreElegivel(false); setDataTre(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === false ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                    <button type="button" onClick={() => { setTreElegivel(true); setDataTre(new Date().toISOString().split('T')[0]); setMotivoNaoTre(''); appendOccurrenceToObs(`- TRE realizado em ${new Date().toLocaleDateString('pt-BR')}`); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                    <button type="button" onClick={() => { setTreElegivel(false); setDataTre(''); appendOccurrenceToObs(`- TRE NÃO realizado.`); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === false ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                                 </div>
                                 {treElegivel === false && (
-                                    <select value={motivoNaoTre} onChange={e => setMotivoNaoTre(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                    <select value={motivoNaoTre} onChange={e => { setMotivoNaoTre(e.target.value); appendOccurrenceToObs(`- TRE NÃO realizado. Motivo: ${e.target.value}`); }} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
                                         <option value="">Selecione o motivo da não realização...</option>
                                         <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
                                         <option value="Sedação Profunda (RASS < -3)">Sedação Profunda (RASS &lt; -3)</option>
@@ -739,9 +985,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                                         <option value="Piora Radiológica Recente">Piora Radiológica Recente</option>
                                     </select>
                                 )}
-                                {treElegivel === true && (
-                                    <input type="date" value={dataTre} onChange={e => setDataTre(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-bold focus:ring-2 focus:ring-emerald-500" />
-                                )}
                             </div>
                             <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
                                 <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Extubação/Fim de VM?</p>
@@ -750,11 +993,19 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                                     <button type="button" onClick={() => { setFimVM(false); setMotivoFimVM(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === false ? 'bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                                 </div>
                                 {fimVM === true && (
-                                    <select value={motivoFimVM} onChange={e => setModoVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <select value={motivoFimVM} onChange={e => { 
+                                        const val = e.target.value;
+                                        setMotivoFimVM(val); 
+                                        appendOccurrenceToObs(`- Extubação/Fim de VM realizada. Motivo: ${val}`); 
+                                        if (val === 'Óbito') {
+                                            setDesfechoPlantao('Óbito');
+                                            setDataDesfecho(new Date().toLocaleString('pt-BR'));
+                                        }
+                                    }} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
                                         <option value="">Selecione o motivo...</option>
                                         <option value="Extubação">Extubação</option>
                                         <option value="Extubação a critério médico">Extubação a critério médico</option>
-                                        <option value="Fim de desmame ventilatório (só coloque esse motivo após paciente 48hs fora da vm)">Fim de desmame ventilatório (só coloque esse motivo após paciente 48hs fora da vm)</option>
+                                        <option value="Fim de desmame ventilatório">Fim de desmame ventilatório</option>
                                         <option value="Extubação acidental">Extubação acidental</option>
                                         <option value="Óbito">Óbito</option>
                                     </select>
@@ -764,68 +1015,24 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                         )}
                         {!isVM && (
                           <>
-                            {!hasOutroDisp ? (
-                              <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                                <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Nova Intubação?</p>
+                            <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                                <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Falha de Extubação?</p>
                                 <div className="flex gap-4 mb-4">
-                                  <button type="button" onClick={() => { setNovaIntubacao(true); setIsReintubacao(null); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${novaIntubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                  <button type="button" onClick={() => { setNovaIntubacao(false); setIsReintubacao(null); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${novaIntubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                    <button type="button" onClick={() => { setFalhaExtubacao(true); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                    <button type="button" onClick={() => { setFalhaExtubacao(false); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                                 </div>
-                                {novaIntubacao === true && (
-                                  <div className="mt-6 space-y-6 pl-4 border-l-2 border-slate-200 dark:border-slate-700 animate-fadeIn">
-                                    <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">É uma reintubação?</p>
-                                    <div className="flex gap-4">
-                                      <button type="button" onClick={() => { setIsReintubacao(true); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === true ? 'bg-rose-500 text-white border-rose-600' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>SIM</button>
-                                      <button type="button" onClick={() => { setIsReintubacao(false); setIsFalhaExtubacaoReint(null); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isReintubacao === false ? 'bg-slate-600 text-white border-slate-700' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>NÃO</button>
-                                    </div>
-                                    {isReintubacao === true && (
-                                      <div className="mt-6 space-y-6 animate-fadeIn">
-                                        <p className="font-bold text-[10px] uppercase text-slate-500 dark:text-slate-400 tracking-widest">Foi falha de extubação?</p>
-                                        <div className="flex gap-4 mb-4">
-                                          <button type="button" onClick={() => { setIsFalhaExtubacaoReint(true); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isFalhaExtubacaoReint === true ? 'bg-rose-700 text-white border-rose-800' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>SIM</button>
-                                          <button type="button" onClick={() => { setIsFalhaExtubacaoReint(false); setMotivoFalhaExt(''); }} className={`flex-1 py-2 rounded-xl font-bold text-[10px] border transition-all ${isFalhaExtubacaoReint === false ? 'bg-slate-700 text-white border-slate-800' : 'bg-white dark:bg-slate-800 text-slate-50'}`}>NÃO</button>
-                                        </div>
-                                        {isFalhaExtubacaoReint === true && (
-                                          <div className="mt-4 animate-fadeIn">
-                                            <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-2 block">Motivo da Falha</label>
-                                            <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
-                                                <option value="">Selecione o motivo da falha...</option>
-                                                <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
-                                                <option value="Excesso de Secreção">Excesso de Secreção</option>
-                                                <option value="Fadiga Muscular">Fadiga Muscular</option>
-                                                <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
-                                                <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
-                                                <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
-                                                <option value="Outros">Outros</option>
-                                            </select>
-                                          </div>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
+                                {falhaExtubacao === true && (
+                                    <select value={motivoFalhaExt} onChange={e => { setMotivoFalhaExt(e.target.value); appendOccurrenceToObs(`- FALHA DE EXTUBAÇÃO. Motivo: ${e.target.value}`); }} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                        <option value="">Selecione o motivo da falha...</option>
+                                        <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
+                                        <option value="Excesso de Secreção">Excesso de Secreção</option>
+                                        <option value="Fadiga Muscular">Fadiga Muscular</option>
+                                        <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
+                                        <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
+                                        <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
+                                    </select>
                                 )}
-                              </div>
-                            ) : (
-                              <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                                  <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Falha de Extubação?</p>
-                                  <div className="flex gap-4 mb-4">
-                                      <button type="button" onClick={() => { setFalhaExtubacao(true); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                      <button type="button" onClick={() => { setFalhaExtubacao(false); setMotivoFalhaExt(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${falhaExtubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
-                                  </div>
-                                  {falhaExtubacao === true && (
-                                      <select value={motivoFalhaExt} onChange={e => setMotivoFalhaExt(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
-                                          <option value="">Selecione o motivo da falha...</option>
-                                          <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
-                                          <option value="Excesso de Secreção">Excesso de Secreção</option>
-                                          <option value="Fadiga Muscular">Fadiga Muscular</option>
-                                          <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
-                                          <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
-                                          <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
-                                          <option value="Outros">Outros</option>
-                                      </select>
-                                  )}
-                              </div>
-                            )}
+                            </div>
                           </>
                         )}
                         {motivoFimVM !== 'Óbito' && (
@@ -848,14 +1055,18 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
               <div className="space-y-8 animate-fadeIn">
                 <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
                   <div className="flex items-center justify-between mb-8">
-                    <h4 className="text-[10px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest">Relatório por Turno</h4>
-                    <div className="flex gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl shadow-inner">
-                      {(['Dia', 'Noite'] as const).map(t => (
-                        <button key={t} type="button" onClick={() => setObsTab(t)} className={`px-8 py-2 rounded-lg text-[10px] font-black uppercase transition-all ${obsTab === t ? 'bg-white dark:bg-slate-800 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>{t}</button>
-                      ))}
-                    </div>
+                    <h4 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">
+                       Relatório do Turno: <span className="text-slate-800 dark:text-white ml-2 font-bold">{turno || 'Selecione o turno na Identificação'}</span>
+                    </h4>
                   </div>
-                  <textarea value={obs[obsTab]} onChange={e => setObs({...obs, [obsTab]: e.target.value})} rows={12} className="w-full p-8 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[2rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400" placeholder={`Ocorrências detalhadas do plantão ${obsTab.toLowerCase()}...`} />
+                  <textarea 
+                    value={obs[turno as keyof typeof obs] || ''} 
+                    onChange={e => setObs({...obs, [turno]: e.target.value})} 
+                    rows={12} 
+                    className="w-full p-8 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[2rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400" 
+                    placeholder={`Ocorrências detalhadas do plantão ${turno?.toLowerCase() || '...'}...`} 
+                    disabled={!turno}
+                  />
                   <button type="button" onClick={() => setActiveSection('recomendacoes')} className="mt-8 w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
                 </div>
               </div>
@@ -881,7 +1092,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                       <h4 className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 rounded-lg w-fit">Metas Respiratórias</h4>
                       <div className="space-y-2">
                         {finalRespGoals.map(m => (
-                          <label key={m} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${metasResp.includes(m) ? 'bg-emerald-50/50 dark:bg-amber-900/40 border-emerald-400 dark:border-amber-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
+                          <label key={m} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${metasResp.includes(m) ? 'bg-emerald-50/50 dark:bg-amber-900/40 border-amber-400 dark:border-amber-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
                             <input type="checkbox" checked={metasResp.includes(m)} onChange={() => toggleItem(metasResp, setMetasResp, m)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-emerald-600" />
                             <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{m}</span>
                           </label>
@@ -934,7 +1145,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                 <div className="w-14 h-14 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-2xl flex items-center justify-center text-2xl"><i className="fas fa-clipboard-check"></i></div>
               </div>
               <div className="relative group">
-                <pre className="w-full p-8 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl text-[13px] font-mono leading-relaxed text-slate-800 dark:text-slate-200 overflow-x-auto whitespace-pre-wrap max-h-[600px]">{reportText}</pre>
+                <pre className="w-full p-8 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl text-[13px] font-mono font-bold leading-relaxed text-slate-800 dark:text-slate-200 overflow-x-auto whitespace-pre-wrap max-h-[600px]">{reportText}</pre>
                 <button onClick={() => { navigator.clipboard.writeText(reportText); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className={`absolute top-4 right-4 px-6 py-3 rounded-xl font-bold text-xs uppercase transition-all shadow-lg ${copied ? 'bg-emerald-50 text-white' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>{copied ? <><i className="fas fa-check mr-2"></i> Copiado!</> : <><i className="fas fa-copy mr-2"></i> Copiar SBAR</>}</button>
               </div>
               
@@ -961,8 +1172,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
       {showPrintModal && createPortal(
         <div className="fixed inset-0 z-[10000] flex items-center justify-center p-6 bg-slate-900/80 backdrop-blur-sm no-print">
           <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-10 max-w-md w-full shadow-2xl animate-fadeIn border border-white/20">
-            <h3 className="text-2xl font-display font-bold mb-6 text-slate-800 dark:text-white">Relatório por Posto</h3>
-            <p className="text-sm text-slate-500 mb-8">Selecione o posto para gerar o resumo das últimas evoluções de todos os pacientes.</p>
+            <h3 className="text-2xl font-display font-bold mb-6 text-slate-800 dark:text-white">Passagem de Plantão</h3>
+            <p className="text-sm text-slate-500 mb-8">Selecione o posto para gerar o relatório completo com as observações de todos os turnos do dia.</p>
             
             <div className="grid grid-cols-5 gap-3 mb-10">
               {['1', '2', '3', '4', '5'].map(p => (
@@ -995,13 +1206,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
           </div>
         </div>,
         document.body
-      )}
-
-      {/* Área Oculta de Impressão (Só aparece no print via CSS) */}
-      {printData && (
-        <div className="hidden print:block fixed inset-0 z-[-1] opacity-100">
-          <EvolutionPrintSheet posto={printPosto} data={printData} />
-        </div>
       )}
     </div>
   );

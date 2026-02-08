@@ -280,7 +280,7 @@ const App: React.FC = () => {
                      activeView === 'hacor' ? <HacorCalculatorView onBack={() => setActiveView('home')} /> :
                      activeView === 'protocols' ? <DocumentLibraryView category="protocolo" onBack={() => setActiveView('home')} /> :
                      activeView === 'studies' ? <DocumentLibraryView category="estudo" onBack={() => setActiveView('home')} /> :
-                     activeView === 'evolution' ? <EvolutionView onBack={() => setActiveView('home')} userRole={userRole} /> :
+                     activeView === 'evolution' ? <EvolutionView onBack={() => setActiveView('home')} userRole={userRole} currentUser={currentUser} /> :
                       <div className="space-y-12 animate-fadeIn pb-24">
                         <div className="relative">
                             <div className="relative rounded-[3rem] p-10 lg:p-16 overflow-hidden border border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 transition-all duration-500">

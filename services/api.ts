@@ -465,25 +465,76 @@ export const deleteConduct = async (id: number) => supabase.from('conducts').del
 export const fetchGoals = async () => (await supabase.from('goals').select('*').order('name')).data || [];
 export const addGoal = async (name: string, type: string) => supabase.from('goals').insert([{ name, type }]).select();
 export const deleteGoal = async (id: number) => supabase.from('goals').delete().eq('id', id);
-export const saveEvolution = async (d: any) => supabase.from('evolutions').insert([d]).select();
-export const fetchLastEvolution = async (id: string) => (await supabase.from('evolutions').select('*').eq('admission_id', id).order('created_at', { ascending: false }).limit(1).single()).data;
+
+export const saveEvolution = async (d: any) => {
+  const { data, error } = await supabase.from('evolutions').insert([d]).select();
+  if (error) {
+    console.error("Erro Supabase Insert:", error);
+    throw error;
+  }
+  return data;
+};
+
+export const fetchLastEvolution = async (id: string) => {
+  const { data, error } = await supabase
+    .from('evolutions')
+    .select('*')
+    .eq('admission_id', id)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  
+  if (error || !data || data.length === 0) return null;
+  return data[0];
+};
 
 export const fetchLatestPostoEvolutions = async (posto: string) => {
-  // Busca todos os pacientes do posto
+  // 1. Busca todos os pacientes do posto
   const { data: admissions } = await supabase.from('admissions').select('*').eq('posto', posto).order('leito', { ascending: true });
   if (!admissions) return [];
 
-  // Para cada paciente, busca a última evolução
+  // 2. Define o início do dia de hoje (00:00:00)
+  const todayStart = new Date();
+  todayStart.setHours(0,0,0,0);
+
+  // 3. Para cada paciente, busca TODAS as evoluções do dia e unifica
   const results = await Promise.all(admissions.map(async (adm) => {
-    const { data: evo } = await supabase
+    // Busca todas as evoluções do paciente nas últimas 24h/hoje
+    const { data: evosToday } = await supabase
       .from('evolutions')
       .select('*')
       .eq('admission_id', adm.id)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .single();
+      .gte('created_at', todayStart.toISOString())
+      .order('created_at', { ascending: true }); // Da mais antiga para a mais recente
+
+    if (!evosToday || evosToday.length === 0) {
+      // Se não tem de hoje, tenta pegar apenas a última absoluta para preencher os dados clínicos básicos
+      const { data: lastEvo } = await supabase
+        .from('evolutions')
+        .select('*')
+        .eq('admission_id', adm.id)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      
+      return { admission: adm, evolution: (lastEvo && lastEvo.length > 0) ? lastEvo[0] : null };
+    }
+
+    // Se houver múltiplas evoluções hoje, vamos mesclar os campos de observação
+    // pegando SEMPRE a versão mais recente de cada texto (visto que o app pré-preenche com o anterior)
+    const latestEvo = evosToday[evosToday.length - 1];
     
-    return { admission: adm, evolution: evo || null };
+    const mergedObs = {
+      obs_matutino: [...evosToday].reverse().find(e => e.obs_matutino && e.obs_matutino.trim() !== '')?.obs_matutino || latestEvo.obs_matutino,
+      obs_vespertino: [...evosToday].reverse().find(e => e.obs_vespertino && e.obs_vespertino.trim() !== '')?.obs_vespertino || latestEvo.obs_vespertino,
+      obs_noite: [...evosToday].reverse().find(e => e.obs_noite && e.obs_noite.trim() !== '')?.obs_noite || latestEvo.obs_noite,
+    };
+
+    return { 
+      admission: adm, 
+      evolution: {
+        ...latestEvo,
+        ...mergedObs
+      } 
+    };
   }));
 
   return results;
