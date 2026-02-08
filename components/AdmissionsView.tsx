@@ -50,8 +50,8 @@ const IMS_LABELS: Record<number, string> = {
   5: 'Transferência leito p/ poltrona (ativo)',
   6: 'Marcha estacionária',
   7: 'Deambulação c/ auxílio (2+ pessoas)',
-  8: 'Deambulação c/ auxílio (1 pessoa)',
-  9: 'Deambulação c/ auxílio de dispositivo',
+  8: 'Deambulação c/ auxílio de dispositivo',
+  9: 'Deambulação c/ auxílio (1 pessoa)',
   10: 'Deambulação independente'
 };
 
@@ -76,6 +76,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const [imsScore, setImsScore] = useState('');
   const [mrcScore, setMrcScore] = useState('');
   const [isVM, setIsVM] = useState<boolean | null>(null);
+  const [tipoViaAerea, setTipoViaAerea] = useState<'TOT' | 'TQT' | ''>('');
   const [modoVentilatorio, setModoVentilatorio] = useState('');
   const [dataIntubacao, setDataIntubacao] = useState('');
   const [rimaLabial, setRimaLabial] = useState('');
@@ -131,6 +132,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
     setImsScore('');
     setMrcScore('');
     setIsVM(null);
+    setTipoViaAerea('');
     setModoVentilatorio('');
     setDataIntubacao('');
     setRimaLabial('');
@@ -156,6 +158,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       setIsVM(patient.is_vm);
       
       if (patient.is_vm) {
+          // Tenta inferir se era TOT ou TQT baseado na rima
+          setTipoViaAerea(patient.rima_labial ? 'TOT' : 'TQT');
           setModoVentilatorio(patient.modo_ventilatorio || '');
           setDataIntubacao(patient.data_intubacao || '');
           setRimaLabial(String(patient.rima_labial || ''));
@@ -163,6 +167,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
           setHasCuff(patient.has_cuff);
           setHasOtherDevice(null);
       } else {
+          setTipoViaAerea('');
           setModoVentilatorio('');
           setDataIntubacao('');
           setRimaLabial('');
@@ -219,7 +224,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       is_vm: isVM,
       modo_ventilatorio: isVM ? modoVentilatorio : null,
       data_intubacao: isVM ? dataIntubacao : null,
-      rima_labial: isVM ? parsedRima : null,
+      rima_labial: (isVM && tipoViaAerea === 'TOT') ? parsedRima : null,
       ett_number: isVM ? parsedEtt : null,
       has_cuff: isVM ? hasCuff : null,
       other_device: (!isVM && hasOtherDevice) ? outroDispositivo : (isVM ? null : 'Ar Ambiente'),
@@ -321,7 +326,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                         {selectedPatient.is_vm ? (
                           <>
                             <p>Modo: {selectedPatient.modo_ventilatorio}</p>
-                            <p>Tubo: № {selectedPatient.ett_number} | Rima: {selectedPatient.rima_labial}cm</p>
+                            <p>V. Aérea: № {selectedPatient.ett_number} {selectedPatient.rima_labial ? `| Rima: ${selectedPatient.rima_labial}cm` : ''}</p>
                           </>
                         ) : (
                           <p>Suporte: {selectedPatient.other_device}</p>
@@ -555,31 +560,51 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase block">Está em Ventilação Mecânica?</label>
                 <div className="flex gap-4">
                   <button type="button" onClick={() => setIsVM(true)} className={`flex-1 py-4 rounded-2xl font-bold border-2 transition-all ${isVM === true ? 'bg-cyan-600 border-cyan-600 text-white shadow-lg' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>SIM</button>
-                  <button type="button" onClick={() => { setIsVM(false); setHasOtherDevice(null); }} className={`flex-1 py-4 rounded-2xl font-bold border-2 transition-all ${isVM === false ? 'bg-slate-800 border-slate-800 text-white' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>NÃO</button>
+                  <button type="button" onClick={() => { setIsVM(false); setHasOtherDevice(null); setTipoViaAerea(''); }} className={`flex-1 py-4 rounded-2xl font-bold border-2 transition-all ${isVM === false ? 'bg-slate-800 border-slate-800 text-white' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>NÃO</button>
                 </div>
               </div>
 
               {isVM === true && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 p-8 bg-cyan-50/50 dark:bg-cyan-900/10 rounded-3xl border border-cyan-100 dark:border-cyan-800 animate-fadeIn">
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400 uppercase ml-1">Modo</label>
-                    <select required value={modoVentilatorio} onChange={e => setModoVentilatorio(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 outline-none font-bold text-slate-800 dark:text-slate-100">
-                      <option value="">...</option>
-                      <option value="PCV">PCV</option><option value="VCV">VCV</option><option value="PSV">PSV</option><option value="SIMV">SIMV</option><option value="PRVC">PRVC</option>
-                    </select>
+                <div className="space-y-6 animate-fadeIn">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase block">Tipo de Via Aérea</label>
+                  <div className="flex gap-4">
+                    <button type="button" onClick={() => setTipoViaAerea('TOT')} className={`flex-1 py-4 rounded-2xl font-bold border-2 transition-all ${tipoViaAerea === 'TOT' ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>TOT</button>
+                    <button type="button" onClick={() => setTipoViaAerea('TQT')} className={`flex-1 py-4 rounded-2xl font-bold border-2 transition-all ${tipoViaAerea === 'TQT' ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}>TQT</button>
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400 uppercase ml-1">Data IOT</label>
-                    <input required value={dataIntubacao} onChange={e => setDataIntubacao(e.target.value)} type="date" className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 outline-none text-slate-800 dark:text-slate-100" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400 uppercase ml-1">№ TOT</label>
-                    <input required value={ettNumber} onChange={e => setEttNumber(e.target.value)} type="number" step="0.5" className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 outline-none font-bold text-slate-800 dark:text-slate-100" placeholder="№" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400 uppercase ml-1">Rima (cm)</label>
-                    <input required value={rimaLabial} onChange={e => setRimaLabial(e.target.value)} type="number" step="0.5" className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 outline-none font-bold text-slate-800 dark:text-slate-100" placeholder="cm" />
-                  </div>
+
+                  {tipoViaAerea !== '' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 p-8 bg-cyan-50/50 dark:bg-cyan-900/10 rounded-3xl border border-cyan-100 dark:border-cyan-800 animate-fadeIn">
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400 uppercase ml-1">Modo</label>
+                        <select required value={modoVentilatorio} onChange={e => setModoVentilatorio(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 outline-none font-bold text-slate-800 dark:text-slate-100">
+                          <option value="">...</option>
+                          <option value="PCV">PCV</option><option value="VCV">VCV</option><option value="PSV">PSV</option><option value="SIMV">SIMV</option><option value="PRVC">PRVC</option>
+                        </select>
+                      </div>
+                      
+                      <div className="space-y-1.5 relative group">
+                        <label className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400 uppercase ml-1 cursor-help">
+                          Data IOT
+                          <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-48 p-2 bg-slate-900 text-white text-[9px] font-bold rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none text-center shadow-xl z-50">
+                            Data de começo de Vm no setor.
+                          </span>
+                        </label>
+                        <input required value={dataIntubacao} onChange={e => setDataIntubacao(e.target.value)} type="date" className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 outline-none text-slate-800 dark:text-slate-100" />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400 uppercase ml-1">{tipoViaAerea === 'TOT' ? '№ TOT' : '№ TQT'}</label>
+                        <input required value={ettNumber} onChange={e => setEttNumber(e.target.value)} type="number" step="0.5" className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 outline-none font-bold text-slate-800 dark:text-slate-100" placeholder="№" />
+                      </div>
+
+                      {tipoViaAerea === 'TOT' && (
+                        <div className="space-y-1.5">
+                          <label className="text-[10px] font-bold text-cyan-700 dark:text-cyan-400 uppercase ml-1">Rima (cm)</label>
+                          <input required value={rimaLabial} onChange={e => setRimaLabial(e.target.value)} type="number" step="0.5" className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 outline-none font-bold text-slate-800 dark:text-slate-100" placeholder="cm" />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
