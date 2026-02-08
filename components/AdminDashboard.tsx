@@ -583,14 +583,14 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                         <td className="px-6 py-5">
                                             <div className="flex flex-wrap gap-1">
                                                 {adm.is_delayed && (
-                                                    <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[8px] font-black uppercase border border-rose-200">Evolução Pendente (>24h)</span>
+                                                    <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[8px] font-black uppercase border border-rose-200">Evolução Pendente (&gt;24h)</span>
                                                 )}
                                                 {adm.inconsistencies.map(inc => (
                                                     <span key={inc} className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 text-[8px] font-black uppercase border border-amber-200">{inc}</span>
                                                 ))}
                                                 {adm.missing_fields.slice(0, 2).map(f => (
                                                     <span key={f} className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 text-[8px] font-black uppercase border border-slate-200">Falta: {f}</span>
-                                                )}
+                                                ))}
                                                 {adm.missing_fields.length > 2 && <span className="text-[8px] font-black text-slate-400">+ {adm.missing_fields.length - 2}</span>}
                                             </div>
                                         </td>
