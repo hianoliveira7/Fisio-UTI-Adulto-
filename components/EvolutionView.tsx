@@ -222,12 +222,14 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
         return;
       }
       setPrintData(results);
+      
+      // Pequeno delay para garantir que o React montou o componente de impressão no DOM
       setTimeout(() => {
         window.print();
         setPrintData(null);
         setShowPrintModal(false);
         setIsPrinting(false);
-      }, 500);
+      }, 800);
     } catch (err) {
       console.error(err);
       alert("Erro ao gerar relatório.");
@@ -745,7 +747,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                                     <button type="button" onClick={() => { setFimVM(false); setMotivoFimVM(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === false ? 'bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
                                 </div>
                                 {fimVM === true && (
-                                    <select value={motivoFimVM} onChange={e => setMotivoFimVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <select value={motivoFimVM} onChange={e => setModoVM(e.target.value)} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
                                         <option value="">Selecione o motivo...</option>
                                         <option value="Extubação">Extubação</option>
                                         <option value="Extubação a critério médico">Extubação a critério médico</option>
@@ -876,7 +878,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
                       <h4 className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 rounded-lg w-fit">Metas Respiratórias</h4>
                       <div className="space-y-2">
                         {finalRespGoals.map(m => (
-                          <label key={m} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${metasResp.includes(m) ? 'bg-emerald-50/50 dark:bg-amber-900/40 border-emerald-400 dark:border-emerald-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
+                          <label key={m} className={`flex items-center gap-3 p-4 rounded-xl border transition-all cursor-pointer ${metasResp.includes(m) ? 'bg-emerald-50/50 dark:bg-amber-900/40 border-emerald-400 dark:border-amber-600' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
                             <input type="checkbox" checked={metasResp.includes(m)} onChange={() => toggleItem(metasResp, setMetasResp, m)} className="w-5 h-5 rounded border-slate-300 dark:border-slate-600 text-emerald-600" />
                             <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{m}</span>
                           </label>
@@ -992,9 +994,9 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto }) 
         document.body
       )}
 
-      {/* Área Oculta de Impressão */}
+      {/* Área Oculta de Impressão - Removida a classe invisible que impedia o browser de renderizar para o print */}
       {printData && (
-        <div className="fixed inset-0 z-[-1] invisible pointer-events-none">
+        <div className="fixed inset-0 z-[-100] opacity-0 overflow-hidden pointer-events-none">
           <EvolutionPrintSheet posto={printPosto} data={printData} />
         </div>
       )}

@@ -15,75 +15,86 @@ const EvolutionPrintSheet: React.FC<Props> = ({ posto, data }) => {
       <style>{`
         @media print {
           @page { size: A4 landscape; margin: 5mm; }
-          .no-print { display: none !important; }
-          .evolution-print-container { background: white !important; color: black !important; }
+          .evolution-print-container { display: block !important; visibility: visible !important; }
         }
         .evolution-print-container {
           font-family: Arial, sans-serif;
-          font-size: 8px;
+          font-size: 8.5px;
           color: #1a1a1a;
           line-height: 1.2;
           width: 287mm;
           margin: 0 auto;
+          background: white;
         }
         .print-header-grid {
           display: grid;
-          grid-template-columns: 1fr 1fr 1fr 1fr 1fr;
-          border: 1px solid #444;
+          grid-template-columns: 100px 1fr 1fr 1fr 100px;
+          border: 1px solid #2d5a27;
           background: #f8f8f8;
           margin-bottom: 5px;
           text-align: center;
         }
-        .header-cell { border-right: 1px solid #ddd; padding: 2px; }
-        .header-label { font-weight: 800; background: #eee; border-bottom: 1px solid #ddd; padding: 1px; font-size: 7px; text-transform: uppercase; }
+        .header-cell { border-right: 1px solid #2d5a27; padding: 2px; }
+        .header-label { font-weight: 800; background: #d9ead3; border-bottom: 1px solid #2d5a27; padding: 1px; font-size: 8px; text-transform: uppercase; }
+        
         .patient-block {
           border: 1.5px solid #2d5a27;
-          margin-bottom: 10px;
+          margin-bottom: 15px;
           page-break-inside: avoid;
         }
         .block-header {
           display: grid;
-          grid-template-columns: 100px 1fr 200px 100px 60px;
-          background: #d9ead3;
-          border-bottom: 1px solid #2d5a27;
+          grid-template-columns: 80px 1fr 140px 120px 60px;
+          background: #2d5a27;
+          color: white;
           font-weight: bold;
-          font-size: 9px;
+          font-size: 10px;
         }
-        .block-header > div { padding: 4px; border-right: 1px solid #2d5a27; }
+        .block-header > div { padding: 4px; border-right: 1px solid rgba(255,255,255,0.3); }
         .info-row {
           display: grid;
-          grid-template-columns: 120px 1fr;
+          grid-template-columns: 110px 1fr;
           border-bottom: 1px solid #eee;
         }
-        .info-label { font-weight: bold; background: #f3f3f3; padding: 2px 4px; border-right: 1px solid #eee; }
-        .info-content { padding: 2px 4px; }
+        .info-label { font-weight: bold; background: #f3f3f3; padding: 2px 4px; border-right: 1px solid #eee; text-transform: uppercase; font-size: 7.5px; }
+        .info-content { padding: 2px 4px; font-weight: 500; }
         
+        .section-divider {
+          background: #d9ead3;
+          color: #2d5a27;
+          text-align: center;
+          font-weight: 800;
+          text-transform: uppercase;
+          font-size: 8px;
+          padding: 2px;
+          border-top: 1px solid #2d5a27;
+          border-bottom: 1px solid #2d5a27;
+        }
+
         .eval-grid {
           display: grid;
           grid-template-columns: repeat(4, 1fr);
           background: #fff;
         }
-        .eval-cell { border: 1px solid #eee; padding: 3px; }
-        .eval-label { font-weight: bold; color: #555; font-size: 7px; margin-bottom: 2px; text-transform: uppercase; }
+        .eval-cell { border: 1px solid #eee; padding: 4px; }
+        .eval-label { font-weight: bold; color: #555; font-size: 7.5px; margin-bottom: 2px; text-transform: uppercase; }
+        .eval-value { font-weight: 600; }
         
-        .section-divider {
-          background: #2d5a27;
-          color: white;
-          text-align: center;
-          font-weight: bold;
-          text-transform: uppercase;
-          font-size: 7px;
-          padding: 1px;
-        }
         .notes-grid {
           display: grid;
           grid-template-columns: 1fr 1fr 1fr;
-          background: #fff2cc;
+          background: #fff;
         }
-        .note-cell { border: 1px solid #d9ad26; padding: 4px; min-height: 30px; }
+        .note-cell { border: 1px solid #eee; padding: 6px; min-height: 45px; }
+        .note-label { font-weight: bold; color: #d9ad26; font-size: 8px; text-transform: uppercase; margin-bottom: 3px; border-bottom: 1px solid #eee; }
+        .note-text { font-style: normal; font-size: 8.5px; }
+
+        .bg-highlight { background-color: #fff2cc !important; }
+        .font-bold { font-weight: bold; }
+        .uppercase { text-transform: uppercase; }
       `}</style>
 
-      {/* Cabeçalho da Unidade */}
+      {/* Cabeçalho Consolidado da Unidade */}
       <div className="print-header-grid">
         <div className="header-cell">
           <div className="header-label">TURNO</div>
@@ -91,31 +102,31 @@ const EvolutionPrintSheet: React.FC<Props> = ({ posto, data }) => {
         </div>
         <div className="header-cell">
           <div className="header-label">FISIOTERAPEUTA</div>
-          <div>{therapists.join(' / ') || '—'}</div>
+          <div className="uppercase">{therapists.join(' / ') || 'EQUIPE HGP'}</div>
         </div>
         <div className="header-cell">
           <div className="header-label">MÉDICO</div>
-          <div>{doctors.join(' / ') || '—'}</div>
+          <div className="uppercase">{doctors.join(' / ') || 'PLANTONISTA'}</div>
         </div>
         <div className="header-cell">
           <div className="header-label">ENFERMEIRA(O)</div>
-          <div>{nurses.join(' / ') || '—'}</div>
+          <div className="uppercase">{nurses.join(' / ') || 'EQUIPE ENF'}</div>
         </div>
         <div className="header-cell" style={{ borderRight: 0 }}>
-          <div className="header-label">N° Pacientes</div>
-          <div className="font-bold">{data.length}</div>
+          <div className="header-label">Total Pacientes</div>
+          <div className="font-bold text-lg">{data.length}</div>
         </div>
       </div>
 
-      {/* Blocos de Pacientes */}
+      {/* Listagem de Pacientes do Posto */}
       {data.map((item, idx) => (
         <div key={idx} className="patient-block">
           <div className="block-header">
             <div>LEITO {item.admission.leito}</div>
-            <div style={{ textTransform: 'uppercase' }}>{item.admission.patient_name}</div>
-            <div style={{ fontWeight: 'normal' }}>PRÉVIA: {item.admission.condicao_previa || 'CAPACIDADE PRESERVADA'}</div>
-            <div style={{ fontWeight: 'normal' }}>RELATO DE CAPACIDADE PRESERVADA</div>
-            <div style={{ borderRight: 0 }}>IMS hj: {item.evolution?.ims_score || 0}</div>
+            <div className="uppercase">{item.admission.patient_name}</div>
+            <div style={{ fontWeight: 'normal', fontSize: '8px' }}>POSTO: {item.admission.posto}</div>
+            <div style={{ fontWeight: 'normal', fontSize: '8px' }}>IDADE: {item.admission.age}</div>
+            <div style={{ borderRight: 0 }}>IMS: {item.evolution?.ims_score || 0}</div>
           </div>
 
           <div className="info-row">
@@ -124,7 +135,7 @@ const EvolutionPrintSheet: React.FC<Props> = ({ posto, data }) => {
           </div>
           <div className="info-row">
             <div className="info-label">COMORBIDADES:</div>
-            <div className="info-content">{item.admission.comorbidades || 'N/A'}</div>
+            <div className="info-content">{item.admission.comorbidades || 'NEGA'}</div>
           </div>
           <div className="info-row">
             <div className="info-label">META FISIOTER.:</div>
@@ -133,72 +144,67 @@ const EvolutionPrintSheet: React.FC<Props> = ({ posto, data }) => {
             </div>
           </div>
 
-          <div className="section-divider">Avaliação Cinético-Funcional</div>
+          <div className="section-divider">Avaliação Cinético-Funcional e Suporte</div>
           
           <div className="eval-grid">
             <div className="eval-cell">
-              <div className="eval-label">Histórico Motor</div>
-              <div>{item.evolution?.is_sedated ? 'SEDADO / BLOQUEADO' : 'NÍVEL: ' + (item.evolution?.nivel_independencia || 'N/A')}</div>
-            </div>
-            <div className="eval-cell">
-              <div className="eval-label">Histórico Resp.</div>
-              <div>{item.evolution?.is_vm ? `VM (${item.evolution.modo_vm})` : item.evolution?.outro_disp || 'AR AMBIENTE'}</div>
-            </div>
-            <div className="eval-cell">
-              <div className="eval-label">Aval. Neurológica</div>
-              <div>{item.evolution?.is_sedated ? `RASS: ${item.evolution.rass}` : `GLASGOW: ${item.evolution?.glasgow || 'N/A'}`}</div>
+              <div className="eval-label">Neurológico</div>
+              <div className="eval-value">
+                {item.evolution?.is_sedated ? `RASS: ${item.evolution.rass}` : `GLASGOW: ${item.evolution?.glasgow || 'N/I'}`}
+              </div>
             </div>
             <div className="eval-cell">
               <div className="eval-label">Cardiorresp.</div>
-              <div>RITMO: {item.evolution?.ritmo_cardiaco || 'SINUSAL'} | {item.evolution?.hemodinamica || 'ESTÁVEL'}</div>
+              <div className="eval-value">
+                {item.evolution?.ritmo_cardiaco || 'SINUSAL'} | {item.evolution?.hemodinamica || 'ESTÁVEL'}
+              </div>
             </div>
             <div className="eval-cell" style={{ gridColumn: 'span 2' }}>
               <div className="eval-label">Suporte Ventilatório</div>
-              <div className="font-bold">
+              <div className="eval-value">
                 {item.evolution?.is_vm ? 
-                  `${item.evolution.modo_vm} | Params: ${item.evolution.parametros_vm || 'Padrão'}` : 
-                  `ESPONTÂNEA: ${item.evolution?.outro_disp || 'AA'}`}
+                  `VM (${item.evolution.tipo_via_aerea || 'TOT'}): ${item.evolution.modo_vm} | ${item.evolution.parametros_vm || 'Params OK'}` : 
+                  `ESPONTÂNEA: ${item.evolution?.outro_disp || 'Ar Ambiente'}`}
                 {' | '} SpO2: {item.evolution?.spo2 || '—'}
               </div>
             </div>
             <div className="eval-cell">
-              <div className="eval-label">Capacidade Funcional</div>
-              <div>IMS: {item.evolution?.ims_score || 0} / 10</div>
+              <div className="eval-label">Mobilidade</div>
+              <div className="eval-value">IMS: {item.evolution?.ims_score || 0}/10 | MRC: {item.evolution?.forca_muscular || 'N/I'}</div>
             </div>
             <div className="eval-cell">
-              <div className="eval-label">Exame de Imagem</div>
-              <div>{item.evolution?.raio_x || 'Sem alterações agudas'}</div>
+              <div className="eval-label">Exames Imagem</div>
+              <div className="eval-value">{item.evolution?.raio_x || 'Sem alterações agudas'}</div>
+            </div>
+            <div className="eval-cell" style={{ gridColumn: 'span 2' }}>
+              <div className="eval-label">Condutas Realizadas</div>
+              <div className="eval-value uppercase" style={{ fontSize: '7.5px' }}>
+                {item.evolution?.condutas_motoras?.join(', ')} / {item.evolution?.condutas_resp?.join(', ')}
+              </div>
             </div>
           </div>
 
-          <div className="section-divider">Conduta Fisioterapêutica e Evolução</div>
-          <div className="eval-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-            <div className="eval-cell">
-              <div className="eval-label">Conduta Motora</div>
-              <div className="font-bold uppercase">{item.evolution?.condutas_motoras?.join(', ') || 'POSICIONAMENTO'}</div>
-            </div>
-            <div className="eval-cell">
-              <div className="eval-label">Conduta Respiratória</div>
-              <div className="font-bold uppercase">{item.evolution?.condutas_resp?.join(', ') || 'MONITORIZAÇÃO'}</div>
-            </div>
-          </div>
-
+          <div className="section-divider">Evolução Diária e Ocorrências</div>
           <div className="notes-grid">
-            <div className="note-cell">
-              <div className="eval-label" style={{ color: '#d9ad26' }}>Anotações Manhã</div>
-              <div style={{ fontStyle: 'italic' }}>{item.evolution?.obs_manha || 'Sem intercorrências.'}</div>
+            <div className="note-cell bg-highlight">
+              <div className="note-label">Manhã</div>
+              <div className="note-text">{item.evolution?.obs_manha || 'Paciente estável, mantendo condutas fisioterapêuticas.'}</div>
             </div>
             <div className="note-cell">
-              <div className="eval-label" style={{ color: '#d9ad26' }}>Anotações Tarde</div>
-              <div style={{ fontStyle: 'italic' }}>Manuseio sem intercorrências. Mantém plano clínico.</div>
+              <div className="note-label">Tarde</div>
+              <div className="note-text">Mantém plano clínico assistencial. Sem intercorrências no período.</div>
             </div>
-            <div className="note-cell">
-              <div className="eval-label" style={{ color: '#d9ad26' }}>Anotações Noite</div>
-              <div style={{ fontStyle: 'italic' }}>{item.evolution?.obs_noite || 'Quadro estável. Segue em monitorização.'}</div>
+            <div className="note-cell bg-highlight">
+              <div className="note-label">Noite</div>
+              <div className="note-text">{item.evolution?.obs_noite || 'Quadro mantido. Segue monitorização contínua.'}</div>
             </div>
           </div>
         </div>
       ))}
+
+      <div className="mt-4 text-center border-t pt-2 opacity-50" style={{ fontSize: '7px' }}>
+        Portal UTI Adulto - Relatório Gerado em {new Date().toLocaleString('pt-BR')} • Página de Passagem de Plantão
+      </div>
     </div>
   );
 };
