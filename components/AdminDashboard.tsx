@@ -142,8 +142,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     const criticalFields = ['birth_date', 'height_cm', 'diagnostico', 'ims_score', 'mrc_score', 'gender'];
     const now = new Date();
 
-    return auditedAdmissions.map(adm => {
-      const missing = criticalFields.filter(f => {
+    return auditedAdmissions.map((adm: any) => {
+      const missing = criticalFields.filter((f: string) => {
         const val = adm[f];
         // Se for IMS ou MRC, o valor 0 é válido e não deve ser considerado pendente.
         const isZeroValid = f === 'ims_score' || f === 'mrc_score';
@@ -176,7 +176,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   }, [auditedAdmissions]);
 
   const filteredAuditedAdmissions = useMemo(() => {
-    return enrichedAuditedAdmissions.filter(adm => {
+    return enrichedAuditedAdmissions.filter((adm: any) => {
       const matchesSearch = adm.patient_name.toLowerCase().includes(auditSearch.toLowerCase());
       const matchesProf = auditFilterProf === 'todos' || adm.creator_name === auditFilterProf;
       const matchesField = auditFilterField === 'todos' || adm.missing_fields.includes(auditFilterField);
@@ -190,12 +190,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     });
   }, [enrichedAuditedAdmissions, auditSearch, auditFilterStatus, auditFilterProf, auditFilterField]);
 
-  const uniqueCreators = useMemo(() => Array.from(new Set(enrichedAuditedAdmissions.map(a => a.creator_name).filter(Boolean))), [enrichedAuditedAdmissions]);
+  const uniqueCreators = useMemo(() => Array.from(new Set(enrichedAuditedAdmissions.map((a: any) => a.creator_name).filter(Boolean))), [enrichedAuditedAdmissions]);
 
   // Ações em Lote
   const handleExportCSV = () => {
     const headers = "Paciente,Posto,Leito,Responsavel,Progresso,Pendencias\n";
-    const rows = filteredAuditedAdmissions.map(a => 
+    const rows = filteredAuditedAdmissions.map((a: any) => 
       `${a.patient_name},${a.posto},${a.leito},${a.creator_name},${a.progress}%,${a.missing_fields.join(' | ')}`
     ).join("\n");
     
@@ -210,7 +210,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
   const handleNotifyBulk = async () => {
     if (!currentUser) return;
-    const pending = enrichedAuditedAdmissions.filter(a => a.progress < 100 && a.created_by);
+    const pending = enrichedAuditedAdmissions.filter((a: any) => a.progress < 100 && a.created_by);
     if (pending.length === 0) {
       alert("Não há pendências para notificar.");
       return;
@@ -520,7 +520,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                         className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
                     >
                         <option value="todos">Responsável: Todos</option>
-                        {uniqueCreators.map(c => <option key={c} value={c}>{c}</option>)}
+                        {uniqueCreators.map((c: any) => <option key={c} value={c}>{c}</option>)}
                     </select>
 
                     <select 
@@ -549,7 +549,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                {filteredAuditedAdmissions.length > 0 ? filteredAuditedAdmissions.map((adm) => (
+                                {filteredAuditedAdmissions.length > 0 ? filteredAuditedAdmissions.map((adm: any) => (
                                     <tr key={adm.id} className={`group transition-colors ${adm.is_delayed ? 'bg-rose-50/20 dark:bg-rose-900/10' : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/40'}`}>
                                         <td className="px-6 py-5">
                                             <div className="flex items-center gap-3">
@@ -585,10 +585,10 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                                 {adm.is_delayed && (
                                                     <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[8px] font-black uppercase border border-rose-200">Evolução Pendente (&gt;24h)</span>
                                                 )}
-                                                {adm.inconsistencies.map(inc => (
+                                                {adm.inconsistencies.map((inc: string) => (
                                                     <span key={inc} className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 text-[8px] font-black uppercase border border-amber-200">{inc}</span>
                                                 ))}
-                                                {adm.missing_fields.slice(0, 2).map(f => (
+                                                {adm.missing_fields.slice(0, 2).map((f: string) => (
                                                     <span key={f} className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 text-[8px] font-black uppercase border border-slate-200">Falta: {f}</span>
                                                 ))}
                                                 {adm.missing_fields.length > 2 && <span className="text-[8px] font-black text-slate-400">+ {adm.missing_fields.length - 2}</span>}
