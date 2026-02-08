@@ -1,6 +1,5 @@
-
 import React, { useState } from 'react';
-import { fetchActivePatientByBed } from '../services/api';
+import { fetchActivePatientByBed, fetchSheetConfig } from '../services/api';
 import MonitoringSheet from './MonitoringSheet';
 
 interface Props {
@@ -40,8 +39,160 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
     setPrintingPatient(null);
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    if (!printingPatient) return;
+    setIsLoading(true);
+
+    try {
+      const sheetItems = await fetchSheetConfig();
+      const items = sheetItems && sheetItems.length > 0 ? sheetItems : [
+        { category: 'sinais_vitais', label: 'FC bpm' },
+        { category: 'sinais_vitais', label: 'SpO2%' },
+        { category: 'sinais_vitais', label: 'PA mm Hg' },
+        { category: 'ventilatorio', label: 'Vent.Esp/VMI/Modo' },
+        { category: 'ventilatorio', label: 'ΔPins/ΔPSup/Vol.' },
+        { category: 'ventilatorio', label: 'FR ap / FR pcte' },
+        { category: 'ventilatorio', label: 'T. insp/fluxo' },
+        { category: 'ventilatorio', label: 'Relação I:E' },
+        { category: 'ventilatorio', label: 'PEEP' },
+        { category: 'ventilatorio', label: 'Sensibilidade' },
+        { category: 'ventilatorio', label: 'FiO2 %' },
+        { category: 'ventilatorio', label: 'VC insp/ exp. ml' },
+        { category: 'ventilatorio', label: 'VE (Vol.min)' },
+        { category: 'ventilatorio', label: 'Ppico - Pmédia' },
+        { category: 'desmame', label: 'VNI' },
+        { category: 'desmame', label: 'PCV → PSV' },
+        { category: 'desmame', label: 'PSV → TQT O2/AA' },
+        { category: 'hemograma', label: 'HB/HT' },
+        { category: 'hemograma', label: 'LEUCOCITOS' },
+        { category: 'hemograma', label: 'PLAQUETAS' },
+        { category: 'hemograma', label: 'LACTATO/PCR' },
+        { category: 'hemograma', label: 'CREA/URÉIA' },
+        { category: 'gasometria', label: 'pH' },
+        { category: 'gasometria', label: 'PaCO2' },
+        { category: 'gasometria', label: 'PaO2' },
+        { category: 'gasometria', label: 'HCO3' },
+        { category: 'gasometria', label: 'BE' },
+        { category: 'gasometria', label: 'SpO2' },
+        { category: 'gasometria', label: 'PaO2/FiO2 (IO)' },
+        { category: 'gasometria', label: 'DISTÚRBIO' }
+      ];
+
+      const formatDate = (d: string | null) => d ? new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '';
+      const formatAdmDate = (d: string | null) => d ? new Date(d).toLocaleDateString('pt-BR') : '';
+
+      const renderRows = (category: string, title: string, noVerticalTitle = false) => {
+        const catItems = items.filter((i: any) => i.category === category);
+        return catItems.map((item: any, index: number) => {
+          let html = '<tr class="data-row">';
+          if (!noVerticalTitle) {
+            if (index === 0) {
+              html += `<td rowspan="${catItems.length}" class="vertical-text">${title}</td>`;
+            }
+            html += `<td class="label-col ${item.label.includes('SpO2') ? 'bg-gray' : ''}">${item.label}</td>`;
+            for (let i = 0; i < 14; i++) html += `<td class="${item.label.includes('SpO2') ? 'bg-gray' : ''}"></td>`;
+          } else {
+            // Unifica as duas primeiras colunas em uma só
+            html += `<td colspan="2" class="label-col ${item.label.includes('SpO2') ? 'bg-gray' : ''}">${item.label}</td>`;
+            // Unifica as 14 colunas de dados em 7 com colspan 2
+            for (let i = 0; i < 7; i++) html += `<td colspan="2" class="${item.label.includes('SpO2') ? 'bg-gray' : ''}"></td>`;
+          }
+          html += '</tr>';
+          return html;
+        }).join('');
+      };
+
+      const css = `
+        @media print { @page { size: A4 landscape; margin: 0; } }
+        body { font-family: Arial, sans-serif; font-size: 8.2px; color: black; margin: 0; padding: 4mm; background: white; }
+        .sheet-table { width: 100%; border-collapse: collapse; border: 1.5px solid black; table-layout: fixed; }
+        .sheet-table th, .sheet-table td { border: 1px solid black; padding: 1px 2px; vertical-align: middle; line-height: 1.0; overflow: hidden; white-space: nowrap; }
+        tr.data-row { height: 18.8px; }
+        .bold { font-weight: bold; }
+        .center { text-align: center; }
+        .vertical-text { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; white-space: nowrap; width: 22px; padding: 2px 0; background-color: #f0f0f0; font-weight: bold; font-size: 7.2px; }
+        .label-col { font-weight: bold; font-size: 7.8px; padding-left: 2px; white-space: normal; }
+        .bg-gray { background-color: #e5e5e5 !important; -webkit-print-color-adjust: exact !important; }
+        .text-red { color: red; }
+        .uppercase { text-transform: uppercase; }
+      `;
+
+      const fullHtml = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Ficha de Monitorização - ${printingPatient.patient_name}</title>
+          <style>${css}</style>
+        </head>
+        <body>
+          <table class="sheet-table">
+            <colgroup>
+              <col style="width: 22px" />
+              <col style="width: 95px" />
+              ${Array(14).fill('<col style="width: auto" />').join('')}
+            </colgroup>
+            <tbody>
+              <tr style="height: 24px">
+                <td colspan="12" class="bold" style="font-size: 13px; padding-left: 6px">PACIENTE: <span class="uppercase" style="margin-left: 8px">${printingPatient.patient_name}</span></td>
+                <td colspan="2" class="bold" style="font-size: 9px">Adm: ${formatAdmDate(printingPatient.created_at)}</td>
+                <td colspan="2" class="center bg-gray bold" style="border: 1.5px solid black; font-size: 9px">LADO ${printingPatient.posto} <br/> LEITO: ${printingPatient.leito}</td>
+              </tr>
+              <tr style="height: 16px">
+                <td colspan="2" class="bold">DN: <span style="font-weight: normal">${formatDate(printingPatient.birth_date)}</span></td>
+                <td colspan="2" class="bold">IDADE: <span style="font-weight: normal">${printingPatient.age}</span></td>
+                <td colspan="2" class="bold">Alt: <span style="font-weight: normal">${printingPatient.height_cm}cm</span></td>
+                <td colspan="2" class="bold">Peso Pr. <span class="text-red" style="border: 1px solid blue; padding: 0 3px">${printingPatient.peso_ideal_estimado}</span></td>
+                <td colspan="4" class="bold">VC Ideal: <span style="font-weight: normal">${printingPatient.vc_ideal_6ml} | ${printingPatient.vc_ideal_7ml} | ${printingPatient.vc_ideal_8ml}</span></td>
+                <td colspan="4" class="bold">Asp. Traq __/__</td>
+              </tr>
+              <tr style="height: 16px">
+                <td colspan="16" class="bold">HD: <span style="font-weight: normal; margin-left: 8px">${printingPatient.diagnostico}</span></td>
+              </tr>
+              <tr class="bg-gray" style="height: 20px">
+                <td colspan="2"><span class="bold">TOT: </span>${formatDate(printingPatient.data_intubacao)}</td>
+                <td colspan="2"><span class="bold">Nº: </span>${printingPatient.ett_number} | ${printingPatient.has_cuff ? 'C' : 'S'}</td>
+                <td colspan="2"><span class="bold">RL: </span>${printingPatient.rima_labial}</td>
+                <td colspan="2"><span class="bold">Ext: </span>${formatDate(printingPatient.data_extubacao)}</td>
+                <td colspan="2"><span class="bold">Rei: </span>${formatDate(printingPatient.data_reintubacao)}</td>
+                <td colspan="2"><span class="bold">TQT: </span>${formatDate(printingPatient.data_tqt)}</td>
+                <td colspan="4" class="bold">Nº TQT:</td>
+              </tr>
+              <tr style="border-top: 1.5px solid black; height: 18px">
+                <td colspan="2" class="center bold bg-gray">DATA</td>
+                ${Array(7).fill('<td colspan="2" class="center bold" style="font-size: 11px">/</td>').join('')}
+              </tr>
+              <tr class="data-row"><td colspan="2" class="label-col">TURNO</td>${Array(14).fill('<td></td>').join('')}</tr>
+              <tr class="data-row"><td colspan="2" class="label-col">Glasgow/Rass</td>${Array(14).fill('<td></td>').join('')}</tr>
+              <tr class="data-row"><td colspan="2" class="label-col">SEDOANALGESIA<br/><small style="font-weight: normal">(MIDA/FNT/MORF/BLOQ)</small></td>${Array(14).fill('<td></td>').join('')}</tr>
+              <tr class="data-row"><td colspan="2" class="label-col">HEMODINAMICA<br/><small style="font-weight: normal">(NORA/VASO/DOBU/AMIO)</small></td>${Array(14).fill('<td></td>').join('')}</tr>
+              ${renderRows('sinais_vitais', 'SINAIS VITAIS')}
+              ${renderRows('ventilatorio', 'SUPORTE VENTILATÓRIO')}
+              ${renderRows('desmame', 'DESMAME')}
+              <tr class="data-row"><td colspan="2" class="label-col bg-gray center">DATA</td>${Array(7).fill('<td colspan="2" class="bg-gray"></td>').join('')}</tr>
+              ${renderRows('hemograma', 'HEMOGRAMA', true)}
+              ${renderRows('gasometria', 'GASOMETRIA ARTERIAL')}
+            </tbody>
+          </table>
+          <script>window.onload = () => { setTimeout(() => { window.print(); }, 500); };</script>
+        </body>
+        </html>
+      `;
+
+      const printWindow = window.open('', '_blank');
+      if (printWindow) {
+        printWindow.document.open();
+        printWindow.document.write(fullHtml);
+        printWindow.document.close();
+      } else {
+        alert("O bloqueador de pop-ups impediu a abertura da página de impressão.");
+      }
+    } catch (e) {
+      console.error(e);
+      alert("Erro ao gerar ficha.");
+    } finally {
+      setIsLoading(false);
+      setPrintingPatient(null);
+    }
   };
 
   const postos = ["1", "2", "3", "4", "5"];
@@ -50,7 +201,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
     const p = parseInt(posto);
     switch(p) {
       case 1: return { color: 'text-indigo-500', bg: 'bg-indigo-50 dark:bg-indigo-900/30', border: 'hover:border-indigo-500', active: 'hover:bg-indigo-600 hover:border-indigo-600', borderLight: 'border-indigo-100 dark:border-indigo-900', icon: 'text-indigo-400' };
-      case 2: return { color: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-900/30', border: 'hover:border-emerald-500', active: 'hover:bg-emerald-600 hover:border-emerald-600', borderLight: 'border-emerald-100 dark:border-emerald-900', icon: 'text-emerald-400' };
+      case 2: return { color: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-900/30', border: 'hover:border-emerald-500', active: 'hover:bg-emerald-600 hover:border-emerald-600', borderLight: 'border-indigo-100 dark:border-indigo-900', icon: 'text-emerald-400' };
       case 3: return { color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-900/30', border: 'hover:border-amber-500', active: 'hover:bg-amber-600 hover:border-amber-600', borderLight: 'border-amber-100 dark:border-amber-900', icon: 'text-amber-400' };
       case 4: return { color: 'text-rose-500', bg: 'bg-rose-50 dark:bg-rose-900/30', border: 'hover:border-rose-500', active: 'hover:bg-rose-600 hover:border-rose-600', borderLight: 'border-rose-100 dark:border-rose-900', icon: 'text-rose-400' };
       case 5: return { color: 'text-cyan-500', bg: 'bg-cyan-50 dark:bg-cyan-900/30', border: 'hover:border-cyan-500', active: 'hover:bg-cyan-600 hover:border-cyan-600', borderLight: 'border-cyan-100 dark:border-cyan-900', icon: 'text-cyan-400' };
@@ -111,7 +262,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
       {isLoading && (
         <div className="fixed inset-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm flex flex-col items-center justify-center no-print">
            <i className="fas fa-circle-notch fa-spin text-4xl text-indigo-600"></i>
-           <p className="mt-4 font-bold text-slate-600 dark:text-white animate-pulse">Carregando dados do paciente...</p>
+           <p className="mt-4 font-bold text-slate-600 dark:text-white animate-pulse">Processando solicitação...</p>
         </div>
       )}
 
