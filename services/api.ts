@@ -451,6 +451,16 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
 export const fetchDashboardData = async (): Promise<DashboardData | null> => null;
 export const saveAdmission = async (d: any) => supabase.from('admissions').insert([d]);
 export const updateAdmission = async (id: string, u: any) => supabase.from('admissions').update(u).eq('id', id);
+export const findExistingPatient = async (name: string, birthDate: string) => {
+  const { data } = await supabase
+    .from('admissions')
+    .select('*')
+    .ilike('patient_name', name)
+    .eq('birth_date', birthDate)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  return data && data.length > 0 ? data[0] : null;
+};
 export const fetchAdmissions = async (s?: string, posto?: string) => {
   let q = supabase.from('admissions').select('*').order('created_at', { ascending: false });
   if (s) q = q.ilike('patient_name', `%${s}%`);

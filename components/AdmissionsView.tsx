@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { saveAdmission, fetchAdmissions, updateAdmission } from '../services/api';
+import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient } from '../services/api';
 import { UserProfile } from '../types';
 
 interface Props {
@@ -87,6 +87,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const [outroDispositivo, setOutroDispositivo] = useState('');
   const [diagnostico, setDiagnostico] = useState('');
   const [comorbidades, setComorbidades] = useState('');
+  const [isCheckingDuplicate, setIsCheckingDuplicate] = useState(false);
+  const [lastChecked, setLastChecked] = useState<{name: string, birth: string} | null>(null);
 
   const calculatedAge = useMemo(() => calculateAgeString(birthDate), [birthDate]);
 
@@ -109,6 +111,39 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   useEffect(() => {
     if (activeTab === 'search') loadAdmissions();
   }, [activeTab, searchQuery, searchPosto]);
+
+  useEffect(() => {
+    const checkDuplicate = async () => {
+      if (editingId || !patientName || !birthDate || isCheckingDuplicate) return;
+      
+      // Evita checar o mesmo paciente repetidamente
+      if (lastChecked?.name === patientName && lastChecked?.birth === birthDate) return;
+
+      setIsCheckingDuplicate(true);
+      try {
+        const existing = await findExistingPatient(patientName, birthDate);
+        if (existing) {
+          const confirm = window.confirm(`O paciente "${existing.patient_name}" com data de nascimento ${new Date(existing.birth_date).toLocaleDateString('pt-BR')} já possui registro no setor. Deseja carregar os dados anteriores para edição?`);
+          if (confirm) {
+            handleEditPatient(existing);
+          }
+        }
+        setLastChecked({ name: patientName, birth: birthDate });
+      } catch (err) {
+        console.error("Erro ao checar duplicidade:", err);
+      } finally {
+        setIsCheckingDuplicate(false);
+      }
+    };
+
+    const timer = setTimeout(() => {
+      if (patientName.length > 3 && birthDate) {
+        checkDuplicate();
+      }
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [patientName, birthDate, editingId]);
 
   const loadAdmissions = async () => {
     setIsLoadingList(true);
@@ -194,6 +229,19 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
     e.preventDefault();
     setIsSubmitting(true);
     setErrorMsg(null);
+
+    // Verificação de duplicidade antes de salvar novo registro
+    if (!editingId) {
+      const existing = await findExistingPatient(patientName, birthDate);
+      if (existing) {
+        const confirm = window.confirm(`O paciente "${existing.patient_name}" já possui registro. Deseja atualizar o registro existente em vez de criar um novo?`);
+        if (confirm) {
+          handleEditPatient(existing);
+          setIsSubmitting(false);
+          return;
+        }
+      }
+    }
 
     // Validação de Ano para IOT
     if (isVM && dataIntubacao) {
