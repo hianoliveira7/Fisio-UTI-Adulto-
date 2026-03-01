@@ -89,6 +89,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const [comorbidades, setComorbidades] = useState('');
   const [isCheckingDuplicate, setIsCheckingDuplicate] = useState(false);
   const [lastChecked, setLastChecked] = useState<{name: string, birth: string} | null>(null);
+  const [isOldAdmission, setIsOldAdmission] = useState(false);
+  const [manualAdmissionDate, setManualAdmissionDate] = useState('');
 
   const calculatedAge = useMemo(() => calculateAgeString(birthDate), [birthDate]);
 
@@ -179,6 +181,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
     setDiagnostico('');
     setComorbidades('');
     setErrorMsg(null);
+    setIsOldAdmission(false);
+    setManualAdmissionDate('');
   };
 
   const handleEditPatient = (patient: any) => {
@@ -221,6 +225,10 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       setDiagnostico(patient.diagnostico || '');
       setComorbidades(patient.comorbidades || '');
       
+      if (patient.created_at) {
+          setManualAdmissionDate(new Date(patient.created_at).toISOString().split('T')[0]);
+      }
+
       setSelectedPatient(null);
       setActiveTab('form');
   };
@@ -285,7 +293,9 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       vc_ideal_8ml: calculationResults?.ml8 || null,
       created_by: currentUser?.id || null,
       creator_name: currentUser?.full_name || 'Desconhecido',
-      ...(editingId ? {} : { created_at: new Date().toISOString() })
+      created_at: (isOldAdmission && manualAdmissionDate) 
+        ? new Date(manualAdmissionDate + 'T12:00:00').toISOString() 
+        : (editingId ? undefined : new Date().toISOString())
     };
 
     try {
@@ -479,14 +489,32 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
 
         <div className="flex bg-slate-200 dark:bg-slate-800 p-1.5 rounded-2xl w-full md:w-auto self-start md:self-center shadow-inner">
           <button 
-            onClick={() => { setActiveTab('form'); resetForm(); }}
-            className={`flex-1 md:w-40 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${activeTab === 'form' ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
+            onClick={() => { 
+              if (activeTab !== 'form') {
+                setActiveTab('form'); 
+                resetForm(); 
+              }
+              setIsOldAdmission(false);
+            }}
+            className={`flex-1 md:w-40 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${activeTab === 'form' && !isOldAdmission ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
           >
             <i className="fas fa-plus-circle"></i> Novo Registro
           </button>
           <button 
+            onClick={() => { 
+              if (activeTab !== 'form') {
+                setActiveTab('form'); 
+                resetForm(); 
+              }
+              setIsOldAdmission(true);
+            }}
+            className={`flex-1 md:w-40 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${activeTab === 'form' && isOldAdmission ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
+          >
+            <i className="fas fa-history"></i> Admissão antiga
+          </button>
+          <button 
             onClick={() => setActiveTab('search')}
-            className={`flex-1 md:w-40 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${activeTab === 'search' ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
+            className={`flex-1 md:w-40 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${activeTab === 'search' ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
           >
             <i className="fas fa-search"></i> Buscar
           </button>
@@ -496,9 +524,23 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       {activeTab === 'form' ? (
         <form onSubmit={handleSubmit} className="space-y-8 pb-24 font-sans">
           <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 border border-slate-200 dark:border-slate-700 shadow-sm">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-blue-500 dark:text-blue-400 flex items-center justify-center"><i className="fas fa-id-card"></i></div>
-              <h3 className="font-display font-bold text-xl text-slate-800 dark:text-white">Identificação</h3>
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-blue-500 dark:text-blue-400 flex items-center justify-center"><i className="fas fa-id-card"></i></div>
+                <h3 className="font-display font-bold text-xl text-slate-800 dark:text-white">Identificação</h3>
+              </div>
+              {isOldAdmission && (
+                <div className="flex flex-col items-end animate-fadeIn">
+                  <label className="text-[9px] font-black text-amber-600 dark:text-amber-500 uppercase tracking-widest mb-1">Data de Admissão Retroativa</label>
+                  <input 
+                    required 
+                    type="date" 
+                    value={manualAdmissionDate} 
+                    onChange={e => setManualAdmissionDate(e.target.value)}
+                    className="px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400 font-bold text-xs outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+              )}
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
