@@ -99,6 +99,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
   const [isFalhaExtubacaoReint, setIsFalhaExtubacaoReint] = useState<boolean | null>(null);
   const [tipoViaAerea, setTipoViaAerea] = useState<'TOT' | 'TQT' | ''>('');
   const [tqtArAmbiente, setTqtArAmbiente] = useState<boolean>(false);
+  const [showAllShifts, setShowAllShifts] = useState(false);
 
   useEffect(() => {
     const loadInitialData = async () => {
@@ -639,6 +640,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     setIsFalhaExtubacaoReint(null);
     setTipoViaAerea('');
     setTqtArAmbiente(false);
+    setShowAllShifts(false);
   };
 
   const toggleItem = (list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, item: string) => {
@@ -1056,17 +1058,53 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                 <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
                   <div className="flex items-center justify-between mb-8">
                     <h4 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">
-                       Relatório do Turno: <span className="text-slate-800 dark:text-white ml-2 font-bold">{turno || 'Selecione o turno na Identificação'}</span>
+                       Relatório do Turno
                     </h4>
+                    <button 
+                      type="button" 
+                      onClick={() => setShowAllShifts(!showAllShifts)}
+                      className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-tighter transition-all flex items-center gap-2 border ${showAllShifts ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-slate-100 dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 hover:border-indigo-200'}`}
+                    >
+                      <i className={showAllShifts ? "fas fa-th-list" : "fas fa-layer-group"}></i> 
+                      {showAllShifts ? "Voltar para Turno Único" : "Preencher Todos os Turnos"}
+                    </button>
                   </div>
-                  <textarea 
-                    value={obs[turno as keyof typeof obs] || ''} 
-                    onChange={e => setObs({...obs, [turno]: e.target.value})} 
-                    rows={12} 
-                    className="w-full p-8 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[2rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400" 
-                    placeholder={`Ocorrências detalhadas do plantão ${turno?.toLowerCase() || '...'}...`} 
-                    disabled={!turno}
-                  />
+
+                  {showAllShifts ? (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-fadeIn">
+                      {['Matutino', 'Vespertino', 'Noturno'].map(t => (
+                        <div key={t} className="space-y-3">
+                          <div className="flex items-center justify-between px-2">
+                            <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest">{t}</label>
+                            {turno === t && <span className="text-[8px] font-bold bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 px-2 py-0.5 rounded-full uppercase">Selecionado</span>}
+                          </div>
+                          <textarea 
+                            value={obs[t as keyof typeof obs] || ''} 
+                            onChange={e => setObs({...obs, [t]: e.target.value})} 
+                            rows={10} 
+                            className="w-full p-6 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[1.5rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 transition-all" 
+                            placeholder={`Evolução ${t.toLowerCase()}...`} 
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="space-y-4 animate-fadeIn">
+                      <div className="flex items-center gap-2 mb-2 px-2">
+                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Turno Selecionado:</span>
+                         <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">{turno || 'Nenhum'}</span>
+                      </div>
+                      <textarea 
+                        value={obs[turno as keyof typeof obs] || ''} 
+                        onChange={e => setObs({...obs, [turno]: e.target.value})} 
+                        rows={12} 
+                        className="w-full p-8 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[2rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 transition-all" 
+                        placeholder={turno ? `Ocorrências detalhadas do plantão ${turno.toLowerCase()}...` : "Selecione um turno na Identificação primeiro."} 
+                        disabled={!turno}
+                      />
+                    </div>
+                  )}
+                  
                   <button type="button" onClick={() => setActiveSection('recomendacoes')} className="mt-8 w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all tracking-widest">Próxima Etapa</button>
                 </div>
               </div>

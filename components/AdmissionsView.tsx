@@ -63,6 +63,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchPosto, setSearchPosto] = useState('todos');
   const [admissionsList, setAdmissionsList] = useState<any[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(false);
   const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
@@ -107,12 +108,12 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
 
   useEffect(() => {
     if (activeTab === 'search') loadAdmissions();
-  }, [activeTab, searchQuery]);
+  }, [activeTab, searchQuery, searchPosto]);
 
   const loadAdmissions = async () => {
     setIsLoadingList(true);
     try {
-      const data = await fetchAdmissions(searchQuery);
+      const data = await fetchAdmissions(searchQuery, searchPosto);
       setAdmissionsList(data || []);
     } catch (err) {
       console.error("Erro ao buscar admissões:", err);
@@ -657,9 +658,23 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       ) : (
         <div className="space-y-6 pb-24 animate-fadeIn font-sans">
           <div className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm">
-            <div className="relative mb-8">
-              <i className="fas fa-search absolute left-5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400"></i>
-              <input type="text" placeholder="Buscar paciente..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-slate-800 dark:text-slate-100 font-bold" />
+            <div className="flex flex-col md:flex-row gap-4 mb-8">
+              <div className="relative flex-1">
+                <i className="fas fa-search absolute left-5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400"></i>
+                <input type="text" placeholder="Buscar paciente..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-slate-800 dark:text-slate-100 font-bold" />
+              </div>
+              <div className="w-full md:w-48">
+                <select 
+                  value={searchPosto} 
+                  onChange={e => setSearchPosto(e.target.value)}
+                  className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-slate-800 dark:text-slate-100 font-bold appearance-none"
+                >
+                  <option value="todos">Todos os Postos</option>
+                  {[1, 2, 3, 4, 5].map(p => (
+                    <option key={p} value={p.toString()}>Posto {p}</option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left">

@@ -7,9 +7,10 @@ interface Props {
   users: UserProfile[];
   onUpdateRole: (userId: string, newRole: 'admin' | 'user') => void;
   onApprove: (userId: string) => void;
+  onReject: (userId: string) => void;
 }
 
-const UserManagementView: React.FC<Props> = ({ users, onUpdateRole, onApprove }) => {
+const UserManagementView: React.FC<Props> = ({ users, onUpdateRole, onApprove, onReject }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [viewUser, setViewUser] = useState<UserProfile | null>(null);
 
@@ -113,12 +114,24 @@ const UserManagementView: React.FC<Props> = ({ users, onUpdateRole, onApprove })
                   <td className="px-6 py-5 text-right">
                     <div className="flex justify-end gap-2">
                         {!user.is_approved && (
-                            <button 
-                                onClick={() => onApprove(user.id)}
-                                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all shadow-md"
-                            >
-                                <i className="fas fa-check mr-1"></i> Liberar
-                            </button>
+                            <>
+                                <button 
+                                    onClick={() => onApprove(user.id)}
+                                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all shadow-md"
+                                >
+                                    <i className="fas fa-check mr-1"></i> Liberar
+                                </button>
+                                <button 
+                                    onClick={() => {
+                                        if(confirm(`Deseja recusar a solicitação de ${user.full_name}?`)) {
+                                            onReject(user.id);
+                                        }
+                                    }}
+                                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all shadow-md"
+                                >
+                                    <i className="fas fa-times mr-1"></i> Recusar
+                                </button>
+                            </>
                         )}
                         <button 
                             onClick={() => onUpdateRole(user.id, user.role === 'admin' ? 'user' : 'admin')}

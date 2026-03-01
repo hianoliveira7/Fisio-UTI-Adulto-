@@ -10,6 +10,7 @@ import {
   toggleAnnouncementStatus, 
   updateUserRole, 
   approveUser,
+  rejectUser,
   fetchStaffCatalog,
   addStaffToCatalog,
   removeStaffFromCatalog,
@@ -606,6 +607,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
               users={profiles} 
               onUpdateRole={async (id, role) => { await updateUserRole(id, role); loadData(); }} 
               onApprove={async (id) => { await approveUser(id); loadData(); }} 
+              onReject={async (id) => { await rejectUser(id); loadData(); }}
             />
           </div>
         )}

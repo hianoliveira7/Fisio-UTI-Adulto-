@@ -95,6 +95,11 @@ export const approveUser = async (userId: string) => {
   return data;
 };
 
+export const rejectUser = async (userId: string) => {
+  const { error } = await supabase.from('profiles').delete().eq('id', userId);
+  if (error) throw error;
+};
+
 export const updateUserRole = async (userId: string, newRole: 'admin' | 'user') => {
   const { data, error } = await supabase.from('profiles').update({ role: newRole, is_approved: true }).eq('id', userId).select();
   if (error) throw error;
@@ -446,9 +451,10 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
 export const fetchDashboardData = async (): Promise<DashboardData | null> => null;
 export const saveAdmission = async (d: any) => supabase.from('admissions').insert([d]);
 export const updateAdmission = async (id: string, u: any) => supabase.from('admissions').update(u).eq('id', id);
-export const fetchAdmissions = async (s?: string) => {
+export const fetchAdmissions = async (s?: string, posto?: string) => {
   let q = supabase.from('admissions').select('*').order('created_at', { ascending: false });
   if (s) q = q.ilike('patient_name', `%${s}%`);
+  if (posto && posto !== 'todos') q = q.eq('posto', posto);
   const { data } = await q; return data || [];
 };
 
@@ -537,22 +543,13 @@ export const fetchLatestPostoEvolutions = async (posto: string) => {
       return { admission: adm, evolution: (lastEvo && lastEvo.length > 0) ? lastEvo[0] : null };
     }
 
-    // Se houver múltiplas evoluções hoje, vamos mesclar os campos de observação
-    // pegando SEMPRE a versão mais recente de cada texto (visto que o app pré-preenche com o anterior)
+    // Se houver múltiplas evoluções hoje, usamos a mais recente como fonte da verdade,
+    // pois o app já carrega os dados da evolução anterior ao iniciar uma nova.
     const latestEvo = evosToday[evosToday.length - 1];
     
-    const mergedObs = {
-      obs_matutino: [...evosToday].reverse().find(e => e.obs_matutino && e.obs_matutino.trim() !== '')?.obs_matutino || latestEvo.obs_matutino,
-      obs_vespertino: [...evosToday].reverse().find(e => e.obs_vespertino && e.obs_vespertino.trim() !== '')?.obs_vespertino || latestEvo.obs_vespertino,
-      obs_noite: [...evosToday].reverse().find(e => e.obs_noite && e.obs_noite.trim() !== '')?.obs_noite || latestEvo.obs_noite,
-    };
-
     return { 
       admission: adm, 
-      evolution: {
-        ...latestEvo,
-        ...mergedObs
-      } 
+      evolution: latestEvo 
     };
   }));
 
