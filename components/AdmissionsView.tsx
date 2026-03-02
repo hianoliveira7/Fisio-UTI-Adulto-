@@ -270,9 +270,11 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       const selectedYear = new Date(dataIntubacao + 'T00:00:00').getFullYear();
       const currentYear = new Date().getFullYear();
       if (selectedYear !== currentYear) {
-        setErrorMsg(`Data de IOT inválida. O ano deve ser o atual (${currentYear}).`);
-        setIsSubmitting(false);
-        return;
+        const confirmYear = window.confirm(`Atenção: O ano da Data de IOT (${selectedYear}) é diferente do ano atual (${currentYear}). Tem certeza que deseja continuar?`);
+        if (!confirmYear) {
+          setIsSubmitting(false);
+          return;
+        }
       }
     }
 
