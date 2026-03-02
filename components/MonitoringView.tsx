@@ -79,7 +79,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
       ];
 
       const formatDate = (d: string | null) => d ? new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '';
-      const formatAdmDate = (d: string | null) => d ? new Date(d).toLocaleDateString('pt-BR') : '';
+      const formatAdmDate = (d: string | null) => d ? new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '';
 
       const renderRows = (category: string, title: string, noVerticalTitle = false) => {
         const catItems = items.filter((i: any) => i.category === category);

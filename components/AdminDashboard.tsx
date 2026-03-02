@@ -522,6 +522,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                             <thead>
                                 <tr className="bg-slate-50 dark:bg-slate-950/50 text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b dark:border-slate-800">
                                     <th className="px-6 py-5">Paciente / Unidade</th>
+                                    <th className="px-6 py-5">Status</th>
                                     <th className="px-6 py-5">Responsável</th>
                                     <th className="px-6 py-5">Completude</th>
                                     <th className="px-6 py-5">Alertas de Gestão</th>
@@ -540,9 +541,18 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                                 )}
                                                 <div>
                                                     <p className="font-bold text-sm text-indigo-600 dark:text-indigo-400 uppercase tracking-tight">{adm.patient_name}</p>
-                                                    <p className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-black">Posto {adm.posto} • Leito {adm.leito} • {new Date(adm.created_at).toLocaleDateString('pt-BR')}</p>
+                                                    <p className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-black">Posto {adm.posto} • Leito {adm.leito} • {new Date(adm.created_at).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</p>
                                                 </div>
                                             </div>
+                                        </td>
+                                        <td className="px-6 py-5">
+                                            <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter ${
+                                                adm.status === 'Em Unidade' || adm.status === 'CONTINUANTE' ? 'bg-emerald-100 text-emerald-700' : 
+                                                adm.status === 'Óbito' ? 'bg-slate-200 text-slate-700' : 
+                                                adm.status === 'Alta' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'
+                                            }`}>
+                                                {adm.status === 'CONTINUANTE' ? 'Em Unidade' : adm.status}
+                                            </span>
                                         </td>
                                         <td className="px-6 py-5">
                                             <span className="text-xs font-bold text-slate-700 dark:text-slate-200">{adm.creator_name || 'Desconhecido'}</span>

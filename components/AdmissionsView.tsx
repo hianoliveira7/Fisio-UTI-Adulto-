@@ -125,7 +125,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       try {
         const existing = await findExistingPatient(patientName, birthDate);
         if (existing) {
-          const confirm = window.confirm(`O paciente "${existing.patient_name}" com data de nascimento ${new Date(existing.birth_date).toLocaleDateString('pt-BR')} já possui registro no setor. Deseja carregar os dados anteriores para edição?`);
+          const confirm = window.confirm(`O paciente "${existing.patient_name}" com data de nascimento ${new Date(existing.birth_date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })} já possui registro no setor. Deseja carregar os dados anteriores para edição?`);
           if (confirm) {
             handleEditPatient(existing);
           }
@@ -309,7 +309,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       creator_name: currentUser?.full_name || 'Desconhecido',
       created_at: (isOldAdmission && manualAdmissionDate) 
         ? new Date(manualAdmissionDate + 'T12:00:00').toISOString() 
-        : (editingId ? undefined : new Date().toISOString())
+        : new Date().toISOString()
     };
 
     try {
@@ -786,6 +786,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                   <tr className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b border-slate-100 dark:border-slate-700">
                     <th className="px-4 py-4">Paciente</th>
                     <th className="px-4 py-4">Posto / Leito</th>
+                    <th className="px-4 py-4">Status</th>
                     <th className="px-4 py-4">Suporte</th>
                     <th className="px-4 py-4 text-right">Ver</th>
                   </tr>
@@ -799,6 +800,15 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">{adm.age} | {adm.gender}</p>
                       </td>
                       <td className="px-4 py-4"><span className="text-xs font-bold text-slate-700 dark:text-slate-200">P-{adm.posto} L-{adm.leito}</span></td>
+                      <td className="px-4 py-4">
+                        <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter ${
+                          adm.status === 'Em Unidade' || adm.status === 'CONTINUANTE' ? 'bg-emerald-100 text-emerald-700' : 
+                          adm.status === 'Óbito' ? 'bg-slate-200 text-slate-700' : 
+                          adm.status === 'Alta' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          {adm.status === 'CONTINUANTE' ? 'Em Unidade' : adm.status}
+                        </span>
+                      </td>
                       <td className="px-4 py-4">
                         <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${adm.is_vm ? 'bg-cyan-100 text-cyan-600' : 'bg-emerald-100 text-emerald-600'}`}>
                           {adm.is_vm ? (adm.modo_ventilatorio || 'VM') : (adm.other_device || 'AA')}

@@ -69,7 +69,7 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
   
   const formatAdmDate = (dateString: string | null) => {
       if (!dateString) return '';
-      return new Date(dateString).toLocaleDateString('pt-BR');
+      return new Date(dateString).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
   };
 
   const renderSection = (category: string, title: string, noVerticalTitle = false) => {

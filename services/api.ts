@@ -242,7 +242,9 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
          }
          if (vmStart < startDate && vmEnd > startDate) {
             const totalDays = Math.ceil((new Date().getTime() - vmStart.getTime()) / (1000 * 60 * 60 * 24));
-            moradores.push({ name: adm.patient_name, days: totalDays });
+            if (totalDays > 15) {
+              moradores.push({ name: adm.patient_name, days: totalDays });
+            }
          }
       }
     }
@@ -466,25 +468,53 @@ export const fetchAdmissions = async (s?: string, posto?: string) => {
   let q = supabase.from('admissions').select('*').order('created_at', { ascending: false });
   if (s) q = q.ilike('patient_name', `%${s}%`);
   if (posto && posto !== 'todos') q = q.eq('posto', posto);
-  const { data } = await q; return data || [];
+  const { data: admissions } = await q;
+  if (!admissions) return [];
+
+  // Busca a última evolução de cada paciente para determinar o status
+  const { data: evolutions } = await supabase
+    .from('evolutions')
+    .select('admission_id, desfecho_plantao, created_at')
+    .in('admission_id', admissions.map(a => a.id))
+    .order('created_at', { ascending: false });
+
+  return admissions.map(adm => {
+    const latestEvo = evolutions?.find(e => e.admission_id === adm.id);
+    return {
+      ...adm,
+      status: latestEvo?.desfecho_plantao || 'Em Unidade'
+    };
+  });
 };
 
 // AUDITORIA REFINADA: Agora usa select('*') para evitar erros de colunas faltantes e busca TODOS os pacientes.
 export const fetchAuditedAdmissions = async () => {
-  const { data, error } = await supabase
+  const { data: admissions, error } = await supabase
     .from('admissions')
     .select('*')
     .order('created_at', { ascending: false });
   
-  if (error) {
+  if (error || !admissions) {
     console.error("Erro ao buscar auditoria:", error);
     return [];
   }
 
+  // Busca a última evolução de cada paciente para determinar o status
+  const { data: evolutions } = await supabase
+    .from('evolutions')
+    .select('admission_id, desfecho_plantao, created_at')
+    .in('admission_id', admissions.map(a => a.id))
+    .order('created_at', { ascending: false });
+
   const criticalFields = ['birth_date', 'height_cm', 'diagnostico'];
-  return (data || []).map((adm: any) => {
+  return admissions.map((adm: any) => {
+    const latestEvo = evolutions?.find(e => e.admission_id === adm.id);
     const missing = criticalFields.filter(f => !adm[f]);
-    return { ...adm, missing_fields: missing };
+    return { 
+      ...adm, 
+      missing_fields: missing,
+      status: latestEvo?.desfecho_plantao || 'Em Unidade'
+    };
   });
 };
 
