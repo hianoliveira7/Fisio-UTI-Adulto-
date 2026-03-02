@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient } from '../services/api';
+import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient, deleteAdmission } from '../services/api';
 import { UserProfile } from '../types';
 
 interface Props {
@@ -156,6 +156,20 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       console.error("Erro ao buscar admissões:", err);
     } finally {
       setIsLoadingList(false);
+    }
+  };
+
+  const handleDeleteAdmission = async (id: string, name: string) => {
+    if (!window.confirm(`Tem certeza que deseja excluir permanentemente o registro de "${name}"? Esta ação não pode ser desfeita.`)) return;
+    
+    try {
+      const { error } = await deleteAdmission(id);
+      if (error) throw error;
+      alert("Paciente excluído com sucesso.");
+      loadAdmissions();
+    } catch (err) {
+      console.error("Erro ao excluir paciente:", err);
+      alert("Erro ao excluir paciente.");
     }
   };
 
@@ -791,9 +805,20 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                         </span>
                       </td>
                       <td className="px-4 py-4 text-right">
-                        <button onClick={() => setSelectedPatient(adm)} className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:shadow-md transition-all">
-                          <i className="fas fa-eye"></i>
-                        </button>
+                        <div className="flex items-center justify-end gap-2">
+                          <button onClick={() => setSelectedPatient(adm)} className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:shadow-md transition-all">
+                            <i className="fas fa-eye"></i>
+                          </button>
+                          {userRole === 'admin' && (
+                            <button 
+                              onClick={() => handleDeleteAdmission(adm.id, adm.patient_name)} 
+                              className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:shadow-md transition-all"
+                              title="Excluir Registro"
+                            >
+                              <i className="fas fa-trash-alt"></i>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )) : <tr><td colSpan={4} className="py-20 text-center text-slate-500 dark:text-slate-400 italic font-bold">Nenhum registro encontrado.</td></tr>}

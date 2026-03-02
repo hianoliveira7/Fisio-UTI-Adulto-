@@ -451,6 +451,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
 export const fetchDashboardData = async (): Promise<DashboardData | null> => null;
 export const saveAdmission = async (d: any) => supabase.from('admissions').insert([d]);
 export const updateAdmission = async (id: string, u: any) => supabase.from('admissions').update(u).eq('id', id);
+export const deleteAdmission = async (id: string) => supabase.from('admissions').delete().eq('id', id);
 export const findExistingPatient = async (name: string, birthDate: string) => {
   const { data } = await supabase
     .from('admissions')
