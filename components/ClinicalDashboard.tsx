@@ -258,6 +258,9 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
   const [showExtubationModal, setShowExtubationModal] = useState(false);
   const [showReintubationModal, setShowReintubationModal] = useState(false);
   const [showFailureModal, setShowFailureModal] = useState(false);
+  
+  const [filterPosto, setFilterPosto] = useState('todos');
+  const [filterOutcome, setFilterOutcome] = useState('todos');
 
   if (!data) return (
     <div className="p-20 text-center bg-white dark:bg-slate-900 rounded-[3rem] border-2 border-dashed border-slate-200">
@@ -267,7 +270,14 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
   );
 
   const totalReintubations = Object.values(data.respSpec.reintMotives || {}).reduce((acc: any, curr: any) => acc + curr, 0);
-  const patientDetails = data.performance.patientDetails || [];
+  
+  const filteredPatientDetails = (data.performance.patientDetails || []).filter((p: any) => {
+    const matchesPosto = filterPosto === 'todos' || String(p.posto) === filterPosto;
+    const matchesOutcome = filterOutcome === 'todos' || 
+      (filterOutcome === 'Em Unidade' && p.isActive) || 
+      (filterOutcome === 'Desfecho' && !p.isActive);
+    return matchesPosto && matchesOutcome;
+  });
 
   return (
     <div className="space-y-12 animate-fadeIn pb-24">
@@ -379,14 +389,48 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
 
       {/* Indicadores Individuais por Paciente */}
       <section className="space-y-6">
-        <h3 className="text-xs font-black text-indigo-500 uppercase tracking-[0.3em] flex items-center gap-3">
-          <i className="fas fa-id-card-alt"></i> Indicadores Individuais por Paciente
-        </h3>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <h3 className="text-xs font-black text-indigo-500 uppercase tracking-[0.3em] flex items-center gap-3">
+            <i className="fas fa-id-card-alt"></i> Indicadores Individuais por Paciente
+          </h3>
+          
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 bg-white dark:bg-slate-900 px-4 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+              <i className="fas fa-hospital-user text-[10px] text-slate-400"></i>
+              <select 
+                value={filterPosto} 
+                onChange={e => setFilterPosto(e.target.value)}
+                className="bg-transparent text-[10px] font-black uppercase outline-none border-none text-slate-600 dark:text-slate-300"
+              >
+                <option value="todos">Todos Postos</option>
+                <option value="1">Posto 1</option>
+                <option value="2">Posto 2</option>
+                <option value="3">Posto 3</option>
+                <option value="4">Posto 4</option>
+                <option value="5">Posto 5</option>
+              </select>
+            </div>
+            
+            <div className="flex items-center gap-2 bg-white dark:bg-slate-900 px-4 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+              <i className="fas fa-filter text-[10px] text-slate-400"></i>
+              <select 
+                value={filterOutcome} 
+                onChange={e => setFilterOutcome(e.target.value)}
+                className="bg-transparent text-[10px] font-black uppercase outline-none border-none text-slate-600 dark:text-slate-300"
+              >
+                <option value="todos">Todos Status</option>
+                <option value="Em Unidade">Em Unidade</option>
+                <option value="Desfecho">Com Desfecho</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-slate-950/50 text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b dark:border-slate-800">
+          <div className="max-h-[500px] overflow-y-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 z-10">
+                <tr className="bg-slate-50 dark:bg-slate-950 text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b dark:border-slate-800">
                   <th className="px-6 py-5">Paciente</th>
                   <th className="px-6 py-5 text-center">Posto/Leito</th>
                   <th className="px-6 py-5 text-center">VM (Dias)</th>
@@ -398,7 +442,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {patientDetails.length > 0 ? patientDetails.map((p: any) => {
+                {filteredPatientDetails.length > 0 ? filteredPatientDetails.map((p: any) => {
                   const hasLongVm = p.vmDays > 7;
                   const hasLongStay = p.stayDays > 15;
                   const hasLateTre = p.timeToTre > 3; 

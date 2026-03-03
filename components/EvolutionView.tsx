@@ -263,6 +263,12 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
         (!r.evolution?.desfecho_plantao || ['CONTINUANTE', 'Nenhum'].includes(r.evolution.desfecho_plantao))
       ).length;
 
+      const altaCount = results.filter(r => r.evolution?.desfecho_plantao === 'Alta').length;
+      const obitoCount = results.filter(r => r.evolution?.desfecho_plantao === 'Óbito').length;
+
+      const userCrefito = currentUser?.professional_register ? `CREFITO ${currentUser.professional_register} - ` : '';
+      const userFullName = currentUser?.full_name?.toUpperCase() || '--';
+
       const css = `
         @media print { 
             @page { size: A4 landscape; margin: 8mm; } 
@@ -299,7 +305,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
           <div class="header-item">
             <div class="label-cell">EQUIPE RESPONSÁVEL PELO TURNO ${turno.toUpperCase()}</div>
             <div class="text-[9.5px] mt-1"><span class="font-bold">MÉDICO:</span> ${doctors[0] || '--'}</div>
-            <div class="text-[9.5px]"><span class="font-bold">FISIOTERAPEUTA:</span> ${currentUser?.full_name?.toUpperCase() || '--'}</div>
+            <div class="text-[9.5px]"><span class="font-bold">FISIOTERAPEUTA:</span> ${userCrefito}${userFullName}</div>
             <div class="text-[9.5px]"><span class="font-bold">ENFERMEIRO:</span> ${nurses.join(' / ') || '--'}</div>
           </div>
           <div class="header-item text-right">
@@ -307,6 +313,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
             <div class="font-bold text-[10px] uppercase">RELATÓRIO DIÁRIO</div>
             <div class="text-[9.5px] mt-1">Data: ${new Date().toLocaleDateString('pt-BR')}</div>
             <div class="text-[9.5px] font-bold text-indigo-600 uppercase">PACIENTES ATIVOS NO TURNO: ${activeCount} / 10</div>
+            ${altaCount > 0 ? `<div class="text-[8px] font-bold text-emerald-600 uppercase">ALTAS NO TURNO: ${altaCount}</div>` : ''}
+            ${obitoCount > 0 ? `<div class="text-[8px] font-bold text-rose-600 uppercase">ÓBITOS NO TURNO: ${obitoCount}</div>` : ''}
           </div>
         </div>
       `;
@@ -417,7 +425,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
             ${i + 1 < fullPostoData.length ? renderPatient(fullPostoData[i + 1], isFirstPage) : ''}
             ${isLastPage ? `
               <div class="text-center opacity-30 mt-auto pb-2" style="font-size: 7px; font-weight: bold">
-                PÁGINA ${(i/2) + 1} • PORTAL UTI ADULTO • EMISSÃO: ${new Date().toLocaleString('pt-BR')} • FISIOTERAPEUTA: ${currentUser?.full_name?.toUpperCase()}
+                PÁGINA ${(i/2) + 1} • PORTAL UTI ADULTO • EMISSÃO: ${new Date().toLocaleString('pt-BR')} • FISIOTERAPEUTA: ${userCrefito}${userFullName}
               </div>
             ` : ''}
           </div>
@@ -526,6 +534,12 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
 
     try {
       await saveEvolution(payload);
+      
+      // Inativa o paciente se houver desfecho
+      if (['Alta', 'Óbito', 'Evasão'].includes(desfechoPlantao)) {
+          await updateAdmission(selectedPatient.id, { is_active: false });
+      }
+
       if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 
           await updateAdmission(selectedPatient.id, { data_extubacao: now }); 
       }
@@ -714,7 +728,20 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                           {showSuggestions && suggestions.length > 0 && (
                             <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl shadow-2xl z-50 overflow-hidden">
                               {suggestions.map(p => (
-                                <button key={p.id} type="button" onClick={() => setSelectedPatient(p)} className="w-full px-5 py-4 text-left hover:bg-indigo-50 dark:hover:bg-indigo-900/40 border-b dark:border-slate-700 last:border-0 font-bold text-sm text-slate-800 dark:text-white">{p.patient_name} (Leito {p.leito})</button>
+                                <button 
+                                  key={p.id} 
+                                  type="button" 
+                                  onClick={() => {
+                                    if (p.is_active === false) {
+                                      alert("Este paciente possui um desfecho designado e não pode mais receber evoluções.");
+                                      return;
+                                    }
+                                    setSelectedPatient(p);
+                                  }} 
+                                  className={`w-full px-5 py-4 text-left border-b dark:border-slate-700 last:border-0 font-bold text-sm ${p.is_active === false ? 'bg-slate-50 text-slate-400 cursor-not-allowed' : 'hover:bg-indigo-50 dark:hover:bg-indigo-900/40 text-slate-800 dark:text-white'}`}
+                                >
+                                  {p.patient_name} (Leito {p.leito}) {p.is_active === false && <span className="text-[10px] text-rose-500 ml-2 uppercase">[INATIVO]</span>}
+                                </button>
                               ))}
                             </div>
                           )}

@@ -542,7 +542,9 @@ const App: React.FC = () => {
                   className="flex items-center gap-4 hover:opacity-80 transition-opacity relative group"
                 >
                   <div className="text-right hidden sm:block">
-                      <p className="text-sm font-bold text-slate-800 dark:text-white leading-tight">{currentUser?.full_name?.split(' ')[0]}</p>
+                      <p className="text-sm font-bold text-slate-800 dark:text-white leading-tight">
+                        {currentUser?.full_name?.split(' ')[0]}
+                      </p>
                       <div className="flex items-center justify-end gap-1.5 mt-0.5">
                         <span className={`w-2 h-2 rounded-full ${getStatusColor(currentUser?.status)}`}></span>
                         <p className="text-[9px] text-slate-500 dark:text-slate-400 font-black uppercase tracking-widest">{currentUser?.status || 'Sem Status'}</p>
@@ -617,7 +619,9 @@ const App: React.FC = () => {
                                          </div>
                                          <h2 className="text-4xl lg:text-6xl font-display font-extrabold text-slate-900 dark:text-white mb-6 leading-[1.1] tracking-tight">
                                             {greeting}, <br/>
-                                            <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 to-emerald-500">{currentUser?.full_name?.split(' ')[0]}</span>
+                                            <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 to-emerald-500">
+                                               {currentUser?.full_name?.split(' ')[0]}
+                                             </span>
                                          </h2>
                                          
                                          {/* Frases personalizadas por Cargo */}

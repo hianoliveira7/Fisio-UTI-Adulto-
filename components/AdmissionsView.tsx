@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient, deleteAdmission } from '../services/api';
+import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient, deleteAdmission, saveEvolution } from '../services/api';
 import { UserProfile } from '../types';
 
 interface Props {
@@ -66,6 +66,45 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const [searchPosto, setSearchPosto] = useState('todos');
   const [admissionsList, setAdmissionsList] = useState<any[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(false);
+  const [isOutcomeModalOpen, setIsOutcomeModalOpen] = useState(false);
+  const [outcomePatient, setOutcomePatient] = useState<any | null>(null);
+
+  const handleOutcomeUpdate = async (outcome: string) => {
+    if (!outcomePatient) return;
+    try {
+      const isActive = outcome === 'CONTINUANTE' || outcome === 'Em Unidade';
+      await updateAdmission(outcomePatient.id, { 
+        is_active: isActive
+      });
+      
+      const now = new Date().toISOString();
+      await saveEvolution({
+        admission_id: outcomePatient.id,
+        posto: outcomePatient.posto,
+        turno: 'Extraordinário',
+        desfecho_plantao: outcome,
+        created_at: now,
+        medico: 'SISTEMA',
+        enfermeiro: 'SISTEMA',
+        is_vm: outcomePatient.is_vm,
+        modo_vm: outcomePatient.modo_ventilatorio,
+        nivel_independencia: 'N/I',
+        ritmo_cardiaco: 'N/I',
+        hemodinamica: 'N/I',
+        padrao_resp: 'N/I',
+        esforco_resp: 'N/I'
+      });
+
+      setSuccess(true);
+      setTimeout(() => setSuccess(false), 3000);
+      setIsOutcomeModalOpen(false);
+      setOutcomePatient(null);
+      loadAdmissions(); // Refresh list
+    } catch (err) {
+      console.error(err);
+      setErrorMsg("Erro ao atualizar desfecho.");
+    }
+  };
   const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
 
   const [patientName, setPatientName] = useState('');
@@ -200,6 +239,10 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   };
 
   const handleEditPatient = (patient: any) => {
+      if (patient.is_active === false) {
+          alert("Este paciente possui um desfecho designado (Alta/Óbito/Evasão) e não pode mais ser editado.");
+          return;
+      }
       setEditingId(patient.id);
       setPatientName(patient.patient_name);
       setPosto(patient.posto);
@@ -309,6 +352,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       vc_ideal_8ml: calculationResults?.ml8 || null,
       created_by: currentUser?.id || null,
       creator_name: currentUser?.full_name || 'Desconhecido',
+      is_active: true,
       created_at: (isOldAdmission && manualAdmissionDate) 
         ? new Date(manualAdmissionDate + 'T12:00:00').toISOString() 
         : new Date().toISOString()
@@ -803,13 +847,20 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                       </td>
                       <td className="px-4 py-4"><span className="text-xs font-bold text-slate-700 dark:text-slate-200">P-{adm.posto} L-{adm.leito}</span></td>
                       <td className="px-4 py-4">
-                        <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter ${
-                          adm.status === 'Em Unidade' || adm.status === 'CONTINUANTE' ? 'bg-emerald-100 text-emerald-700' : 
-                          adm.status === 'Óbito' ? 'bg-slate-200 text-slate-700' : 
-                          adm.status === 'Alta' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'
-                        }`}>
+                        <button 
+                          onClick={() => {
+                            setOutcomePatient(adm);
+                            setIsOutcomeModalOpen(true);
+                          }}
+                          className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter transition-all hover:scale-105 active:scale-95 ${
+                            adm.status === 'Em Unidade' || adm.status === 'CONTINUANTE' ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' : 
+                            adm.status === 'Óbito' ? 'bg-slate-200 text-slate-700 hover:bg-slate-300' : 
+                            adm.status === 'Alta' ? 'bg-blue-100 text-blue-700 hover:bg-blue-200' : 'bg-amber-100 text-amber-700 hover:bg-amber-200'
+                          }`}
+                          title="Clique para alterar o desfecho"
+                        >
                           {adm.status === 'CONTINUANTE' ? 'Em Unidade' : adm.status}
-                        </span>
+                        </button>
                       </td>
                       <td className="px-4 py-4">
                         <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${adm.is_vm ? 'bg-cyan-100 text-cyan-600' : 'bg-emerald-100 text-emerald-600'}`}>
@@ -837,6 +888,43 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Modal de Desfecho */}
+      {isOutcomeModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-slate-900/80 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-10 max-w-md w-full shadow-2xl border border-white/20 animate-fadeIn">
+            <h3 className="text-2xl font-display font-bold mb-2 text-slate-800 dark:text-white">Designar Desfecho</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-8 font-bold uppercase tracking-widest">Paciente: {outcomePatient?.patient_name}</p>
+            
+            <div className="grid grid-cols-1 gap-3 mb-10">
+              {[
+                { id: 'Alta', label: 'Alta Hospitalar', icon: 'fa-home', color: 'bg-blue-600' },
+                { id: 'Óbito', label: 'Óbito', icon: 'fa-cross', color: 'bg-slate-700' },
+                { id: 'Evasão', label: 'Evasão', icon: 'fa-running', color: 'bg-amber-600' },
+                { id: 'CONTINUANTE', label: 'Reativar (Em Unidade)', icon: 'fa-hospital-user', color: 'bg-emerald-600' }
+              ].map(opt => (
+                <button 
+                  key={opt.id} 
+                  onClick={() => handleOutcomeUpdate(opt.id)}
+                  className={`w-full py-5 rounded-2xl font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-4 text-white hover:scale-[1.02] active:scale-95 shadow-lg ${opt.color}`}
+                >
+                  <i className={`fas ${opt.icon}`}></i>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button 
+              onClick={() => {
+                setIsOutcomeModalOpen(false);
+                setOutcomePatient(null);
+              }}
+              className="w-full py-4 text-slate-500 dark:text-slate-400 font-bold text-xs uppercase hover:bg-slate-100 dark:hover:bg-slate-800 rounded-2xl transition-all"
+            >
+              Cancelar
+            </button>
           </div>
         </div>
       )}

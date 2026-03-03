@@ -300,9 +300,19 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       return admitDate <= currentDayEnd && (!outcomeDate || outcomeDate >= currentDay);
     }).length;
 
-    const outcomesOnDay = periodEvos.filter(e => {
+    const outcomesOnDayRaw = periodEvos.filter(e => {
       const evoDate = new Date(e.created_at);
       return evoDate.getDate() === d && e.desfecho_plantao && e.desfecho_plantao !== 'CONTINUANTE';
+    });
+
+    // Filtra para contar apenas um desfecho por paciente no dia (caso haja duplicidade)
+    const outcomesOnDay: any[] = [];
+    const seenPatientsOnDay = new Set();
+    outcomesOnDayRaw.forEach(o => {
+      if (!seenPatientsOnDay.has(o.admission_id)) {
+        outcomesOnDay.push(o);
+        seenPatientsOnDay.add(o.admission_id);
+      }
     });
 
     const dayOutcomesMap: Record<string, number> = {};
@@ -333,9 +343,13 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   }).length;
 
   const generalOutcomes: Record<string, number> = {};
+  const patientsWithOutcomeInPeriod = new Set();
   periodEvos.forEach(e => {
     if (e.desfecho_plantao && !['CONTINUANTE', 'Nenhum'].includes(e.desfecho_plantao)) {
-      generalOutcomes[e.desfecho_plantao] = (generalOutcomes[e.desfecho_plantao] || 0) + 1;
+      if (!patientsWithOutcomeInPeriod.has(e.admission_id)) {
+        generalOutcomes[e.desfecho_plantao] = (generalOutcomes[e.desfecho_plantao] || 0) + 1;
+        patientsWithOutcomeInPeriod.add(e.admission_id);
+      }
     }
   });
 
@@ -518,10 +532,16 @@ export const fetchAuditedAdmissions = async () => {
     .in('admission_id', admissions.map(a => a.id))
     .order('created_at', { ascending: false });
 
-  const criticalFields = ['birth_date', 'height_cm', 'diagnostico'];
+  const criticalFields = ['birth_date', 'height_cm', 'diagnostico', 'ims_score', 'mrc_score', 'gender'];
   return admissions.map((adm: any) => {
     const latestEvo = evolutions?.find(e => e.admission_id === adm.id);
-    const missing = criticalFields.filter(f => !adm[f]);
+    const missing = criticalFields.filter(f => {
+      const val = adm[f];
+      if (f === 'ims_score' || f === 'mrc_score') {
+        return val === null || val === undefined || val === '';
+      }
+      return !val;
+    });
     return { 
       ...adm, 
       missing_fields: missing,
@@ -584,6 +604,11 @@ export const fetchLatestPostoEvolutions = async (posto: string) => {
       .gte('created_at', todayStart.toISOString())
       .order('created_at', { ascending: true }); // Da mais antiga para a mais recente
 
+    // Se o paciente está inativo E não teve evolução hoje, ignora ele no relatório de passagem de plantão
+    if (adm.is_active === false && (!evosToday || evosToday.length === 0)) {
+      return null;
+    }
+
     if (!evosToday || evosToday.length === 0) {
       // Se não tem de hoje, tenta pegar apenas a última absoluta para preencher os dados clínicos básicos
       const { data: lastEvo } = await supabase
@@ -605,8 +630,9 @@ export const fetchLatestPostoEvolutions = async (posto: string) => {
       evolution: latestEvo 
     };
   }));
-
-  return results;
+  
+  // Filtra os nulos (pacientes inativos sem evolução hoje)
+  return results.filter(r => r !== null);
 };
 
 export const fetchSheetConfig = async () => (await supabase.from('sheet_config').select('*').order('id')).data || [];

@@ -726,6 +726,18 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                     >
                       <i className="fas fa-chevron-left"></i>
                     </button>
+                    <button 
+                      onClick={() => {
+                        if(rosterViewMode === 'semana') setWeekOffset(0);
+                        else {
+                          setCurrentMonth(new Date().getMonth());
+                          setCurrentYear(new Date().getFullYear());
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 shadow-sm hover:bg-indigo-50 transition-all border border-slate-200 dark:border-slate-700"
+                    >
+                      Hoje
+                    </button>
                     <h3 className="text-xs font-black uppercase tracking-widest min-w-[140px] text-center text-slate-800 dark:text-slate-200">
                       {rosterViewMode === 'semana' ? `Semana ${weekOffset === 0 ? 'Atual' : weekOffset > 0 ? '+'+weekOffset : weekOffset}` : `${monthName(currentMonth)} ${currentYear}`}
                     </h3>
@@ -809,9 +821,14 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                           const day = i + 1;
                           const dateStr = `${day.toString().padStart(2, '0')}/${(currentMonth + 1).toString().padStart(2, '0')}`;
                           const shifts = roster.filter(s => s.date === dateStr);
+                          const isToday = day === new Date().getDate() && currentMonth === new Date().getMonth() && currentYear === new Date().getFullYear();
+                          
                           return (
-                            <div key={day} className="bg-white dark:bg-slate-900 min-h-[160px] p-3 border-none flex flex-col group transition-all hover:bg-slate-50 dark:hover:bg-slate-800">
-                                <span className="text-sm font-black text-slate-400 dark:text-slate-500 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 mb-2">{day}</span>
+                            <div key={day} className={`bg-white dark:bg-slate-900 min-h-[160px] p-3 border-none flex flex-col group transition-all hover:bg-slate-50 dark:hover:bg-slate-800 ${isToday ? 'ring-2 ring-inset ring-indigo-500/50' : ''}`}>
+                                <div className="flex justify-between items-center mb-2">
+                                  <span className={`text-sm font-black ${isToday ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500'} group-hover:text-indigo-600 dark:group-hover:text-indigo-400`}>{day}</span>
+                                  {isToday && <span className="text-[8px] font-black uppercase text-indigo-500 tracking-tighter">Hoje</span>}
+                                </div>
                                 <div className="flex flex-col gap-1.5 flex-1">
                                     {(['Manhã', 'Tarde', 'Noite'] as const).map(p => {
                                       const s = shifts.find(item => item.period === p);
@@ -1150,24 +1167,34 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 <input value={modalSearch} onChange={e => setModalSearch(e.target.value)} placeholder="Pesquisar profissional..." className="w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-950 rounded-2xl text-sm font-bold border-none ring-2 ring-transparent focus:ring-indigo-500 text-slate-800 dark:text-white shadow-inner" />
               </div>
               <div className="space-y-2 max-h-[350px] overflow-y-auto pr-2 custom-scrollbar">
-                 {profiles
-                   .filter(p => p.full_name.toLowerCase().includes(modalSearch.toLowerCase()))
-                   .map(u => {
-                     const isSelected = roster.find(s => s.date === activeSlot.date && s.period === activeSlot.period)?.staff.includes(u.full_name);
+                 {staffCatalog
+                   .filter(s => s.name.toLowerCase().includes(modalSearch.toLowerCase()))
+                   .map(s => {
+                     const isSelected = roster.find(item => item.date === activeSlot.date && item.period === activeSlot.period)?.staff.includes(s.name);
                      return (
                        <button 
-                         key={u.id}
-                         onClick={() => updateSlot(u.full_name)}
+                         key={s.id}
+                         onClick={() => updateSlot(s.name)}
                          className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 transition-all ${isSelected ? 'bg-indigo-50 dark:bg-indigo-900/40 border-indigo-500 text-indigo-700 dark:text-indigo-300 shadow-sm' : 'bg-white dark:bg-slate-800 border-transparent hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-white'}`}
                        >
                           <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'}`}>
-                            {u.full_name.substring(0, 2).toUpperCase()}
+                            {s.name.substring(0, 2).toUpperCase()}
                           </div>
-                          <span className="text-sm font-bold">{u.full_name}</span>
+                          <div className="flex flex-col items-start">
+                            <span className="text-sm font-bold">{s.name}</span>
+                            <span className="text-[10px] opacity-50 uppercase font-black">{s.type}</span>
+                          </div>
                           {isSelected && <i className="fas fa-check-circle ml-auto text-indigo-500"></i>}
                        </button>
                      );
                    })}
+                 {staffCatalog.filter(s => s.name.toLowerCase().includes(modalSearch.toLowerCase())).length === 0 && (
+                   <div className="text-center py-10 text-slate-400">
+                     <i className="fas fa-user-slash text-2xl mb-2 block"></i>
+                     <p className="text-xs font-bold">Nenhum profissional encontrado no catálogo.</p>
+                     <button onClick={() => setCurrentTab('ajustes')} className="mt-4 text-indigo-500 text-[10px] font-black uppercase tracking-widest hover:underline">Ir para Ajustes</button>
+                   </div>
+                 )}
               </div>
            </div>
         </div>
