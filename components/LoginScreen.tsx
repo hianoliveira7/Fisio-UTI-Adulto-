@@ -197,9 +197,20 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
           </form>
         </div>
 
-        <div className="mt-12 text-center">
-            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.5em]">HGP - Gestão Hospitalar de Precisão</p>
-            <p className="text-[8px] font-bold text-slate-400 uppercase mt-2">Desenvolvido por Hian Oliveira • &copy; 2024</p>
+        <div className="mt-12 text-center space-y-4">
+            <button 
+              onClick={() => {
+                localStorage.clear();
+                window.location.reload();
+              }}
+              className="text-[8px] font-black text-slate-400 hover:text-brand-600 uppercase tracking-widest transition-colors"
+            >
+              Problemas com login? Limpar Sessão
+            </button>
+            <div>
+              <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.5em]">HGP - Gestão Hospitalar de Precisão</p>
+              <p className="text-[8px] font-bold text-slate-400 uppercase mt-2">Desenvolvido por Hian Oliveira • &copy; 2024</p>
+            </div>
         </div>
       </div>
     </div>

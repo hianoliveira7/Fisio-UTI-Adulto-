@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks, fetchProfiles, updateUserStatus } from './services/api';
-import { Announcement, UserProfile, UserTask } from './types';
+import { Announcement, UserProfile, UserTask, ChatMessage } from './types';
 import { supabase } from './lib/supabase';
 import QuickActionCard from './components/QuickActionCard';
 import AnnouncementsModal from './components/AnnouncementsModal';
@@ -48,6 +48,9 @@ const App: React.FC = () => {
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [showStatusMenu, setShowStatusMenu] = useState(false);
   const [isTeamListOpen, setIsTeamListOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   const STATUS_OPTIONS = [
     { label: 'Disponível', color: 'bg-emerald-500', icon: 'fa-check-circle' },
@@ -130,17 +133,27 @@ const App: React.FC = () => {
     const handleInitialSession = async () => {
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
+        
         if (error) {
-          await supabase.auth.signOut();
+          console.error("Auth error:", error.message);
+          // Se houver erro de token inválido, limpamos tudo
+          if (error.message.includes('refresh_token') || error.message.includes('Refresh Token')) {
+            await supabase.auth.signOut();
+            localStorage.clear(); // Limpa estado local para garantir
+            window.location.reload(); // Recarrega para limpar memória
+            return;
+          }
           setIsLoggedIn(false);
           return;
         }
+
         if (session) {
           validateAndFetchProfile(session.user.id);
         } else {
           setIsLoggedIn(false);
         }
       } catch (err) {
+        console.error("Session catch error:", err);
         setIsLoggedIn(false);
       }
     };
@@ -149,7 +162,15 @@ const App: React.FC = () => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event: AuthChangeEvent, session: Session | null) => {
       if (event === 'SIGNED_IN' && session) {
         validateAndFetchProfile(session.user.id);
-      } else if (event === 'SIGNED_OUT') {
+      } else if (event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
+        // Se o token expirar ou for invalidado, limpamos o estado
+        if (!session && event !== 'SIGNED_OUT') {
+           setIsLoggedIn(false);
+           setCurrentUser(null);
+        }
+      }
+      
+      if (event === 'SIGNED_OUT') {
         setIsLoggedIn(false);
         setCurrentUser(null);
         setUserRole('user');
@@ -179,6 +200,45 @@ const App: React.FC = () => {
       console.error("Erro ao carregar perfis:", err);
     }
   }, []);
+
+  const loadChatMessages = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .select('*')
+        .order('created_at', { ascending: true })
+        .limit(100);
+      
+      if (error) {
+        console.error('Error loading messages:', error);
+      } else {
+        setChatMessages(data || []);
+      }
+    } catch (err) {
+      console.error("Erro ao carregar chat:", err);
+    }
+  }, []);
+
+  const sendChatMessage = async () => {
+    if (!chatInput.trim() || !currentUser) return;
+    
+    const newMessage = {
+      sender_id: currentUser.id,
+      sender_name: currentUser.full_name,
+      message: chatInput.trim(),
+    };
+
+    try {
+      const { error } = await supabase.from('chat_messages').insert([newMessage]);
+      if (error) {
+        console.error('Error sending message:', error);
+      } else {
+        setChatInput('');
+      }
+    } catch (err) {
+      console.error("Erro ao enviar mensagem:", err);
+    }
+  };
 
   const handleStatusChange = async (status: string) => {
     if (!currentUser) return;
@@ -214,6 +274,7 @@ const App: React.FC = () => {
     
     loadAnnouncements();
     loadProfiles();
+    loadChatMessages();
 
     const announcementsChannel = supabase
       .channel('realtime_announcements')
@@ -223,6 +284,17 @@ const App: React.FC = () => {
         () => {
           loadAnnouncements(false);
           setShowPopupBar(true);
+        }
+      )
+      .subscribe();
+
+    const chatChannel = supabase
+      .channel('realtime_chat')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'chat_messages' },
+        (payload) => {
+          setChatMessages(prev => [...prev, payload.new as ChatMessage].slice(-100));
         }
       )
       .subscribe();
@@ -284,8 +356,9 @@ const App: React.FC = () => {
       announcementsChannel.unsubscribe();
       profilesChannel.unsubscribe();
       tasksChannel.unsubscribe();
+      chatChannel.unsubscribe();
     };
-  }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles]);
+  }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles, loadChatMessages]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -626,40 +699,95 @@ const App: React.FC = () => {
       {/* Widget Flutuante da Equipe (FAB) */}
       <div className="fixed bottom-8 right-8 z-[70] flex flex-col items-end gap-4">
         {isTeamListOpen && (
-          <div className="w-72 bg-white dark:bg-slate-900 rounded-[2rem] shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden animate-fadeIn">
+          <div className="w-80 bg-white dark:bg-slate-900 rounded-[2rem] shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden animate-fadeIn">
             <div className="p-5 border-b border-slate-50 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex items-center justify-between">
               <div>
-                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Equipe Online</h4>
-                <p className="text-[8px] text-brand-600 dark:text-brand-400 font-bold uppercase mt-0.5">Status em tempo real</p>
+                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Equipe & Chat</h4>
+                <p className="text-[8px] text-brand-600 dark:text-brand-400 font-bold uppercase mt-0.5">Comunicação em tempo real</p>
               </div>
               <button onClick={() => setIsTeamListOpen(false)} className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all">
                 <i className="fas fa-times text-xs"></i>
               </button>
             </div>
-            <div className="max-h-96 overflow-y-auto p-3 space-y-2">
-              {allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).length === 0 ? (
-                <div className="py-8 text-center">
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Nenhum colega online</p>
-                </div>
-              ) : (
-                allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).map((profile) => (
-                  <div key={profile.id} className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group">
-                    <div className="relative shrink-0">
-                      <div className="w-9 h-9 rounded-xl bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-[10px] overflow-hidden border border-brand-200 dark:border-brand-800">
-                        {profile.avatar_url ? <img src={profile.avatar_url} className="w-full h-full object-cover" alt="avatar" /> : (profile.full_name?.substring(0,2) || 'US')}
-                      </div>
-                      <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${getStatusColor(profile.status)} shadow-sm`}></div>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[11px] font-bold text-slate-800 dark:text-white truncate">{profile.full_name}</p>
-                      <p className={`text-[8px] font-black uppercase tracking-tighter ${profile.status ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'}`}>
-                        {profile.status || 'Offline'}
-                      </p>
-                    </div>
-                  </div>
-                ))
-              )}
+
+            <div className="flex border-b border-slate-50 dark:border-slate-800">
+              <button 
+                onClick={() => setIsChatOpen(false)}
+                className={`flex-1 py-3 text-[10px] font-black uppercase tracking-widest transition-all ${!isChatOpen ? 'text-brand-600 border-b-2 border-brand-600' : 'text-slate-400'}`}
+              >
+                Equipe
+              </button>
+              <button 
+                onClick={() => setIsChatOpen(true)}
+                className={`flex-1 py-3 text-[10px] font-black uppercase tracking-widest transition-all ${isChatOpen ? 'text-brand-600 border-b-2 border-brand-600' : 'text-slate-400'}`}
+              >
+                Chat
+              </button>
             </div>
+
+            {!isChatOpen ? (
+              <div className="max-h-96 overflow-y-auto p-3 space-y-2">
+                {allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).length === 0 ? (
+                  <div className="py-8 text-center">
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Nenhum colega online</p>
+                  </div>
+                ) : (
+                  allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).map((profile) => (
+                    <div key={profile.id} className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group">
+                      <div className="relative shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-[10px] overflow-hidden border border-brand-200 dark:border-brand-800">
+                          {profile.avatar_url ? <img src={profile.avatar_url} className="w-full h-full object-cover" alt="avatar" /> : (profile.full_name?.substring(0,2) || 'US')}
+                        </div>
+                        <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${getStatusColor(profile.status)} shadow-sm`}></div>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[11px] font-bold text-slate-800 dark:text-white truncate">{profile.full_name}</p>
+                        <p className={`text-[8px] font-black uppercase tracking-tighter ${profile.status ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'}`}>
+                          {profile.status || 'Offline'}
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col h-96">
+                <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50/30 dark:bg-slate-900/30">
+                  {chatMessages.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-slate-400">
+                      <i className="fas fa-comments text-2xl mb-2 opacity-20"></i>
+                      <p className="text-[10px] font-bold uppercase tracking-widest">Inicie a conversa</p>
+                    </div>
+                  ) : (
+                    chatMessages.map((msg, idx) => (
+                      <div key={msg.id || idx} className={`flex flex-col ${msg.sender_id === currentUser?.id ? 'items-end' : 'items-start'}`}>
+                        <span className="text-[8px] font-bold text-slate-400 mb-1">{msg.sender_name}</span>
+                        <div className={`px-3 py-2 rounded-2xl text-[11px] max-w-[85%] shadow-sm ${msg.sender_id === currentUser?.id ? 'bg-brand-600 text-white rounded-tr-none' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-tl-none border border-slate-100 dark:border-slate-700'}`}>
+                          {msg.message}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="p-3 border-t border-slate-50 dark:border-slate-800 bg-white dark:bg-slate-900 flex gap-2">
+                  <input 
+                    type="text" 
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && sendChatMessage()}
+                    placeholder="Mensagem..."
+                    className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl px-3 py-2 text-[11px] focus:ring-2 focus:ring-brand-500 outline-none transition-all"
+                  />
+                  <button 
+                    onClick={sendChatMessage}
+                    disabled={!chatInput.trim()}
+                    className="w-9 h-9 bg-brand-600 text-white rounded-xl flex items-center justify-center hover:bg-brand-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <i className="fas fa-paper-plane text-xs"></i>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

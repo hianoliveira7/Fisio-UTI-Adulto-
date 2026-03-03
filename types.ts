@@ -131,3 +131,11 @@ export interface DashboardData {
   admissions: number[];
   mvTime: number[];
 }
+
+export interface ChatMessage {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  message: string;
+  created_at: string;
+}
