@@ -40,11 +40,21 @@ const PrivateChatPopup: React.FC<PrivateChatPopupProps> = ({ currentUser, recipi
         { 
           event: 'INSERT', 
           schema: 'public', 
-          table: 'private_messages',
-          filter: `or(and(sender_id.eq.${currentUser.id},recipient_id.eq.${recipient.id}),and(sender_id.eq.${recipient.id},recipient_id.eq.${currentUser.id}))`
+          table: 'private_messages'
         },
         (payload) => {
-          setMessages(prev => [...prev, payload.new as PrivateMessage]);
+          const newMessage = payload.new as PrivateMessage;
+          // Verify if the message belongs to this specific conversation
+          const isFromRecipient = newMessage.sender_id === recipient.id && newMessage.recipient_id === currentUser.id;
+          const isFromMe = newMessage.sender_id === currentUser.id && newMessage.recipient_id === recipient.id;
+          
+          if (isFromRecipient || isFromMe) {
+            setMessages(prev => {
+              // Avoid duplicates if the message was already added optimistically (though we don't do optimistic here yet)
+              if (prev.find(m => m.id === newMessage.id)) return prev;
+              return [...prev, newMessage];
+            });
+          }
         }
       )
       .subscribe();
@@ -60,12 +70,28 @@ const PrivateChatPopup: React.FC<PrivateChatPopupProps> = ({ currentUser, recipi
 
   const handleSend = async () => {
     if (!input.trim()) return;
-    const msg = input.trim();
+    const msgContent = input.trim();
     setInput('');
+
+    // Optimistic update
+    const optimisticMsg: PrivateMessage = {
+      id: crypto.randomUUID(),
+      sender_id: currentUser.id,
+      recipient_id: recipient.id,
+      message: msgContent,
+      created_at: new Date().toISOString(),
+      is_read: false
+    };
+    
+    setMessages(prev => [...prev, optimisticMsg]);
+
     try {
-      await sendPrivateMessage(currentUser.id, recipient.id, msg);
+      await sendPrivateMessage(currentUser.id, recipient.id, msgContent);
     } catch (err) {
       console.error('Error sending private message:', err);
+      // Remove optimistic message on error
+      setMessages(prev => prev.filter(m => m.id !== optimisticMsg.id));
+      alert('Erro ao enviar mensagem. Tente novamente.');
     }
   };
 
