@@ -45,7 +45,7 @@ const App: React.FC = () => {
   
   const [receivedTask, setReceivedTask] = useState<UserTask | null>(null);
   const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
-  const [onlineUsers, setOnlineUsers] = useState<Record<string, any>>({});
+  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [showStatusMenu, setShowStatusMenu] = useState(false);
   const [isTeamListOpen, setIsTeamListOpen] = useState(false);
 
@@ -210,7 +210,7 @@ const App: React.FC = () => {
   }, [isLoggedIn, currentUser, loadMyTasks]);
 
   useEffect(() => {
-    if (!isLoggedIn || !currentUser) return;
+    if (!isLoggedIn || !currentUser?.id) return;
     
     loadAnnouncements();
     loadProfiles();
@@ -228,25 +228,34 @@ const App: React.FC = () => {
       .subscribe();
 
     const profilesChannel = supabase
-      .channel('realtime_profiles')
+      .channel('realtime_profiles', {
+        config: {
+          presence: {
+            key: currentUser.id,
+          },
+        },
+      })
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'profiles' },
+        { event: '*', schema: 'public', table: 'profiles' },
         (payload) => {
-          setAllProfiles(prev => prev.map(p => p.id === payload.new.id ? { ...p, ...payload.new } : p));
-          if (currentUser && payload.new.id === currentUser.id) {
-            setCurrentUser(prev => prev ? { ...prev, ...payload.new } : null);
+          if (payload.eventType === 'INSERT') {
+            setAllProfiles(prev => [...prev, payload.new as UserProfile].sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '')));
+          } else if (payload.eventType === 'UPDATE') {
+            setAllProfiles(prev => prev.map(p => p.id === payload.new.id ? { ...p, ...payload.new } : p));
+            if (payload.new.id === currentUser.id) {
+              setCurrentUser(prev => prev ? { ...prev, ...payload.new } : null);
+            }
           }
         }
       )
       .on('presence', { event: 'sync' }, () => {
         const state = profilesChannel.presenceState();
-        setOnlineUsers(state);
+        setOnlineUserIds(new Set(Object.keys(state)));
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
           await profilesChannel.track({
-            user_id: currentUser.id,
             online_at: new Date().toISOString(),
           });
         }
@@ -272,10 +281,11 @@ const App: React.FC = () => {
       .subscribe();
 
     return () => {
-      supabase.removeChannel(announcementsChannel);
-      supabase.removeChannel(tasksChannel);
+      announcementsChannel.unsubscribe();
+      profilesChannel.unsubscribe();
+      tasksChannel.unsubscribe();
     };
-  }, [isLoggedIn, currentUser, loadAnnouncements]);
+  }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -627,12 +637,12 @@ const App: React.FC = () => {
               </button>
             </div>
             <div className="max-h-96 overflow-y-auto p-3 space-y-2">
-              {allProfiles.filter(p => p.id !== currentUser?.id && onlineUsers[p.id]).length === 0 ? (
+              {allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).length === 0 ? (
                 <div className="py-8 text-center">
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Nenhum colega online</p>
                 </div>
               ) : (
-                allProfiles.filter(p => p.id !== currentUser?.id && onlineUsers[p.id]).map((profile) => (
+                allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).map((profile) => (
                   <div key={profile.id} className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group">
                     <div className="relative shrink-0">
                       <div className="w-9 h-9 rounded-xl bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-[10px] overflow-hidden border border-brand-200 dark:border-brand-800">
@@ -660,9 +670,9 @@ const App: React.FC = () => {
           <div className="flex items-center gap-2 px-1">
             <div className="relative">
               <i className={`fas ${isTeamListOpen ? 'fa-users-slash' : 'fa-users'} text-lg`}></i>
-              {!isTeamListOpen && allProfiles.filter(p => p.id !== currentUser?.id && onlineUsers[p.id]).length > 0 && (
+              {!isTeamListOpen && allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).length > 0 && (
                 <span className="absolute -top-2 -right-2 w-5 h-5 bg-rose-500 text-white text-[10px] font-black flex items-center justify-center rounded-full border-2 border-brand-600 animate-bounce">
-                  {allProfiles.filter(p => p.id !== currentUser?.id && onlineUsers[p.id]).length}
+                  {allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).length}
                 </span>
               )}
             </div>
