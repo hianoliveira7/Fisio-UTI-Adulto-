@@ -102,29 +102,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
         }).join('');
       };
 
-      const css = `
-        @media print { @page { size: A4 landscape; margin: 0; } }
-        body { font-family: Arial, sans-serif; font-size: 8.2px; color: black; margin: 0; padding: 4mm; background: white; }
-        .sheet-table { width: 100%; border-collapse: collapse; border: 1.5px solid black; table-layout: fixed; }
-        .sheet-table th, .sheet-table td { border: 1px solid black; padding: 1px 2px; vertical-align: middle; line-height: 1.0; overflow: hidden; white-space: nowrap; }
-        tr.data-row { height: 18.8px; }
-        .bold { font-weight: bold; }
-        .center { text-align: center; }
-        .vertical-text { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; white-space: nowrap; width: 22px; padding: 2px 0; background-color: #f0f0f0; font-weight: bold; font-size: 7.2px; }
-        .label-col { font-weight: bold; font-size: 7.8px; padding-left: 2px; white-space: normal; }
-        .bg-gray { background-color: #e5e5e5 !important; -webkit-print-color-adjust: exact !important; }
-        .text-red { color: red; }
-        .uppercase { text-transform: uppercase; }
-      `;
-
-      const fullHtml = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>Ficha de Monitorização - ${printingPatient.patient_name}</title>
-          <style>${css}</style>
-        </head>
-        <body>
+      const tableHtml = `
           <table class="sheet-table">
             <colgroup>
               <col style="width: 22px" />
@@ -173,6 +151,37 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
               ${renderRows('gasometria', 'GASOMETRIA ARTERIAL')}
             </tbody>
           </table>
+      `;
+
+      const css = `
+        @media print { 
+          @page { size: A4 landscape; margin: 0; } 
+          .page-break { page-break-after: always; }
+        }
+        body { font-family: Arial, sans-serif; font-size: 8.2px; color: black; margin: 0; padding: 4mm; background: white; }
+        .sheet-table { width: 100%; border-collapse: collapse; border: 1.5px solid black; table-layout: fixed; }
+        .sheet-table th, .sheet-table td { border: 1px solid black; padding: 1px 2px; vertical-align: middle; line-height: 1.0; overflow: hidden; white-space: nowrap; }
+        tr.data-row { height: 18.8px; }
+        .bold { font-weight: bold; }
+        .center { text-align: center; }
+        .vertical-text { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; white-space: nowrap; width: 22px; padding: 2px 0; background-color: #f0f0f0; font-weight: bold; font-size: 7.2px; }
+        .label-col { font-weight: bold; font-size: 7.8px; padding-left: 2px; white-space: normal; }
+        .bg-gray { background-color: #e5e5e5 !important; -webkit-print-color-adjust: exact !important; }
+        .text-red { color: red; }
+        .uppercase { text-transform: uppercase; }
+      `;
+
+      const fullHtml = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Ficha de Monitorização - ${printingPatient.patient_name}</title>
+          <style>${css}</style>
+        </head>
+        <body>
+          ${tableHtml}
+          <div class="page-break"></div>
+          ${tableHtml}
           <script>window.onload = () => { setTimeout(() => { window.print(); }, 500); };</script>
         </body>
         </html>
@@ -251,7 +260,10 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
            </div>
            
            {/* Área de Visualização */}
-           <div className="flex-1 overflow-auto p-8 flex justify-center items-start bg-slate-200/50 dark:bg-black/50">
+           <div className="flex-1 overflow-auto p-8 flex flex-col items-center gap-8 bg-slate-200/50 dark:bg-black/50">
+               <div className="bg-white shadow-2xl scale-[0.8] md:scale-[0.9] lg:scale-100 origin-top transition-transform duration-300">
+                   <MonitoringSheet patient={printingPatient} />
+               </div>
                <div className="bg-white shadow-2xl scale-[0.8] md:scale-[0.9] lg:scale-100 origin-top transition-transform duration-300">
                    <MonitoringSheet patient={printingPatient} />
                </div>

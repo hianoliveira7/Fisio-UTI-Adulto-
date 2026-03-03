@@ -10,6 +10,7 @@ interface Props {
   userRole?: 'admin' | 'user';
   posto?: 'A' | 'B'; 
   currentUser?: UserProfile | null;
+  initialPrintModalOpen?: boolean;
 }
 
 const IMS_LABELS: Record<number, string> = {
@@ -26,7 +27,7 @@ const IMS_LABELS: Record<number, string> = {
   10: 'Deambulação independente'
 };
 
-const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, currentUser }) => {
+const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, currentUser, initialPrintModalOpen }) => {
   const [activeSection, setActiveSection] = useState<string>('identificacao');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -36,7 +37,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
   const [copied, setCopied] = useState(false);
 
   // Estados para Impressão em Lote
-  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [showPrintModal, setShowPrintModal] = useState(initialPrintModalOpen || false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [printPosto, setPrintPosto] = useState('');
 
@@ -96,6 +97,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
 
   const [novaIntubacao, setNovaIntubacao] = useState<boolean | null>(null);
   const [isReintubacao, setIsReintubacao] = useState<boolean | null>(null);
+  const [motivoReintubacao, setMotivoReintubacao] = useState('');
   const [isFalhaExtubacaoReint, setIsFalhaExtubacaoReint] = useState<boolean | null>(null);
   const [tipoViaAerea, setTipoViaAerea] = useState<'TOT' | 'TQT' | ''>('');
   const [tqtArAmbiente, setTqtArAmbiente] = useState<boolean>(false);
@@ -450,6 +452,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       
       setShowPrintModal(false);
       setIsPrinting(false);
+      if (initialPrintModalOpen) onBack();
     } catch (err) {
       console.error(err);
       alert("Erro ao gerar relatório.");
@@ -517,6 +520,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       created_at: now,
       nova_intubacao: novaIntubacao === true,
       is_reintubacao: isReintubacao === true,
+      motivo_reintubacao: motivoReintubacao || null,
       is_falha_extubacao_reint: isFalhaExtubacaoReint === true
     };
 
@@ -572,7 +576,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     if (novaIntubacao) {
       sbar += `NOVA INTUBAÇÃO: Sim\n`;
       if (isReintubacao) {
-        sbar += `REINTUBAÇÃO: Sim ${isFalhaExtubacaoReint ? '(Falha de extubação: ' + motivoFalhaExt + ')' : ''}\n`;
+        sbar += `REINTUBAÇÃO: Sim ${motivoReintubacao ? '(' + motivoReintubacao + ')' : ''}\n`;
+        if (isFalhaExtubacaoReint) sbar += `FALHA DE EXTUBAÇÃO RELACIONADA: Sim\n`;
       }
     }
 
@@ -637,6 +642,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     setRecomendaResp([]);
     setNovaIntubacao(null);
     setIsReintubacao(null);
+    setMotivoReintubacao('');
     setIsFalhaExtubacaoReint(null);
     setTipoViaAerea('');
     setTqtArAmbiente(false);
@@ -970,6 +976,27 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                         {isVM && (
                           <>
                             <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                                <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Reintubação neste plantão?</p>
+                                <div className="flex gap-4 mb-4">
+                                    <button type="button" onClick={() => { setIsReintubacao(true); setNovaIntubacao(true); appendOccurrenceToObs("- Reintubação realizada."); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${isReintubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
+                                    <button type="button" onClick={() => { setIsReintubacao(false); setMotivoReintubacao(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${isReintubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
+                                </div>
+                                {isReintubacao === true && (
+                                    <div className="space-y-4 animate-fadeIn">
+                                        <select value={motivoReintubacao} onChange={e => { setMotivoReintubacao(e.target.value); appendOccurrenceToObs(`- Motivo da Reintubação: ${e.target.value}`); }} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                            <option value="">Selecione o motivo da reintubação...</option>
+                                            <option value="Obstrução VAS (Estridor/Edema)">Obstrução VAS (Estridor/Edema)</option>
+                                            <option value="Excesso de Secreção">Excesso de Secreção</option>
+                                            <option value="Fadiga Muscular">Fadiga Muscular</option>
+                                            <option value="Troca Gasosa Inadequada">Troca Gasosa Inadequada</option>
+                                            <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
+                                            <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
+                                            <option value="Outros">Outros</option>
+                                        </select>
+                                    </div>
+                                )}
+                            </div>
+                            <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
                                 <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">TRE Realizado?</p>
                                 <div className="flex gap-4 mb-4">
                                     <button type="button" onClick={() => { setTreElegivel(true); setDataTre(new Date().toISOString().split('T')[0]); setMotivoNaoTre(''); appendOccurrenceToObs(`- TRE realizado em ${new Date().toLocaleDateString('pt-BR')}`); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${treElegivel === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
@@ -1227,7 +1254,10 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
 
             <div className="flex gap-4">
               <button 
-                onClick={() => setShowPrintModal(false)}
+                onClick={() => {
+                  setShowPrintModal(false);
+                  if (initialPrintModalOpen) onBack();
+                }}
                 className="flex-1 py-4 text-slate-500 font-bold text-xs uppercase hover:bg-slate-100 rounded-2xl transition-all"
               >
                 Cancelar

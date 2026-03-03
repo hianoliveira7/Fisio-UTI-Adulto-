@@ -22,7 +22,7 @@ import DocumentLibraryView from './components/DocumentLibraryView';
 import { MAIN_TOOLS, PROTOCOLS, QUICK_LINKS, EVOLUTION_LINKS, ATTENDANCE_LINKS } from './constants';
 
 type Category = 'tudo' | 'rotina' | 'diretrizes' | 'sistemas' | 'gestao';
-type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evolution' | 'calculators' | 'hacor' | 'protocols' | 'studies';
+type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evolution' | 'calculators' | 'hacor' | 'protocols' | 'studies' | 'passagem';
 
 const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('theme') === 'dark');
@@ -294,6 +294,7 @@ const App: React.FC = () => {
              <button onClick={() => { setActiveView('home'); setSidebarOpen(false); }} className={navItemClass('home')}><i className="fas fa-home w-5 opacity-70"></i> Início</button>
              <button onClick={() => setActiveView('admissions')} className={navItemClass('admissions')}><i className="fas fa-procedures w-5 opacity-70"></i> Admissão</button>
              <button onClick={() => setActiveView('evolution')} className={navItemClass('evolution')}><i className="fas fa-file-medical-alt w-5 opacity-70"></i> Evolução</button>
+             <button onClick={() => setActiveView('passagem')} className={navItemClass('passagem')}><i className="fas fa-print w-5 opacity-70"></i> Passagem de Plantão</button>
              <button onClick={() => setActiveView('monitoring')} className={navItemClass('monitoring')}><i className="fas fa-wave-square w-5 opacity-70"></i> Monitorização</button>
              <button onClick={() => setActiveView('calculators')} className={navItemClass('calculators')}><i className="fas fa-calculator w-5 opacity-70"></i> Calculadoras</button>
              <button onClick={() => setActiveView('hacor')} className={navItemClass('hacor')}><i className="fas fa-lungs w-5 opacity-70"></i> HACOR</button>
@@ -362,7 +363,8 @@ const App: React.FC = () => {
                      activeView === 'hacor' ? <HacorCalculatorView onBack={() => setActiveView('home')} /> :
                      activeView === 'protocols' ? <DocumentLibraryView category="protocolo" onBack={() => setActiveView('home')} /> :
                      activeView === 'studies' ? <DocumentLibraryView category="estudo" onBack={() => setActiveView('home')} /> :
-                     activeView === 'evolution' ? <EvolutionView onBack={() => setActiveView('home')} userRole={userRole} currentUser={currentUser} /> :
+                     activeView === 'evolution' ? <EvolutionView key="evolution" onBack={() => setActiveView('home')} userRole={userRole} currentUser={currentUser} /> :
+                     activeView === 'passagem' ? <EvolutionView key="passagem" onBack={() => setActiveView('home')} userRole={userRole} currentUser={currentUser} initialPrintModalOpen={true} /> :
                       <div className="space-y-12 animate-fadeIn pb-24">
                         <div className="relative">
                             <div className="relative rounded-[3rem] p-10 lg:p-16 overflow-hidden border border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 transition-all duration-500">
