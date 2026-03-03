@@ -892,41 +892,57 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
         </div>
       )}
       {/* Modal de Desfecho */}
-      {isOutcomeModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-slate-900/80 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-10 max-w-md w-full shadow-2xl border border-white/20 animate-fadeIn">
-            <h3 className="text-2xl font-display font-bold mb-2 text-slate-800 dark:text-white">Designar Desfecho</h3>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mb-8 font-bold uppercase tracking-widest">Paciente: {outcomePatient?.patient_name}</p>
+      {isOutcomeModalOpen && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6">
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity" onClick={() => { setIsOutcomeModalOpen(false); setOutcomePatient(null); }}></div>
+          <div className="relative bg-white dark:bg-slate-900 rounded-[3rem] p-8 sm:p-10 max-w-lg w-full shadow-2xl border border-white/20 animate-fadeIn z-10 overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500"></div>
             
-            <div className="grid grid-cols-1 gap-3 mb-10">
+            <div className="flex items-center gap-4 mb-8">
+              <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-2xl text-indigo-600">
+                <i className="fas fa-door-open"></i>
+              </div>
+              <div>
+                <h3 className="text-2xl font-display font-bold text-slate-800 dark:text-white leading-tight">Designar Desfecho</h3>
+                <p className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-[0.2em] mt-1">Paciente: {outcomePatient?.patient_name}</p>
+              </div>
+            </div>
+            
+            <div className="grid grid-cols-2 gap-4 mb-10">
               {[
-                { id: 'Alta', label: 'Alta Hospitalar', icon: 'fa-home', color: 'bg-blue-600' },
-                { id: 'Óbito', label: 'Óbito', icon: 'fa-cross', color: 'bg-slate-700' },
-                { id: 'Evasão', label: 'Evasão', icon: 'fa-running', color: 'bg-amber-600' },
-                { id: 'CONTINUANTE', label: 'Reativar (Em Unidade)', icon: 'fa-hospital-user', color: 'bg-emerald-600' }
+                { id: 'Alta', label: 'Alta Hospitalar', icon: 'fa-home', color: 'bg-blue-50 text-blue-600 border-blue-100 hover:bg-blue-600 hover:text-white', desc: 'Paciente liberado' },
+                { id: 'Óbito', label: 'Óbito', icon: 'fa-cross', color: 'bg-slate-50 text-slate-600 border-slate-100 hover:bg-slate-700 hover:text-white', desc: 'Falecimento' },
+                { id: 'Evasão', label: 'Evasão', icon: 'fa-running', color: 'bg-amber-50 text-amber-600 border-amber-100 hover:bg-amber-600 hover:text-white', desc: 'Saída não autorizada' },
+                { id: 'CONTINUANTE', label: 'Reativar', icon: 'fa-hospital-user', color: 'bg-emerald-50 text-emerald-600 border-emerald-100 hover:bg-emerald-600 hover:text-white', desc: 'Voltar para unidade' }
               ].map(opt => (
                 <button 
                   key={opt.id} 
                   onClick={() => handleOutcomeUpdate(opt.id)}
-                  className={`w-full py-5 rounded-2xl font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-4 text-white hover:scale-[1.02] active:scale-95 shadow-lg ${opt.color}`}
+                  className={`group p-6 rounded-3xl border-2 transition-all flex flex-col items-center text-center gap-3 hover:scale-[1.02] active:scale-95 shadow-sm hover:shadow-xl ${opt.color}`}
                 >
-                  <i className={`fas ${opt.icon}`}></i>
-                  {opt.label}
+                  <i className={`fas ${opt.icon} text-2xl mb-1`}></i>
+                  <div className="space-y-0.5">
+                    <p className="font-black text-[11px] uppercase tracking-widest">{opt.label}</p>
+                    <p className="text-[9px] font-medium opacity-60 group-hover:opacity-100">{opt.desc}</p>
+                  </div>
                 </button>
               ))}
             </div>
 
-            <button 
-              onClick={() => {
-                setIsOutcomeModalOpen(false);
-                setOutcomePatient(null);
-              }}
-              className="w-full py-4 text-slate-500 dark:text-slate-400 font-bold text-xs uppercase hover:bg-slate-100 dark:hover:bg-slate-800 rounded-2xl transition-all"
-            >
-              Cancelar
-            </button>
+            <div className="flex gap-4">
+              <button 
+                onClick={() => {
+                  setIsOutcomeModalOpen(false);
+                  setOutcomePatient(null);
+                }}
+                className="flex-1 py-4 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black text-[10px] uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-slate-700 rounded-2xl transition-all"
+              >
+                Cancelar
+              </button>
+            </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

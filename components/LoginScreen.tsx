@@ -270,10 +270,10 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
               }}
               className="text-[8px] font-black text-slate-400 hover:text-brand-600 uppercase tracking-widest transition-colors"
             >
-              Problemas com login? Limpar Sessão
+              Problemas com login?
             </button>
             <div>
-              <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.5em]">HGP - Gestão Hospitalar de Precisão</p>
+              <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.5em]">Gestão Hospitalar de Precisão</p>
               <p className="text-[8px] font-bold text-slate-400 uppercase mt-2">Desenvolvido por Hian Oliveira • &copy; 2024</p>
             </div>
         </div>
