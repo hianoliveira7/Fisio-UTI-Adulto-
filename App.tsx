@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks, fetchProfiles, updateUserStatus } from './services/api';
 import { Announcement, UserProfile, UserTask, ChatMessage, PrivateMessage } from './types';
@@ -55,6 +55,17 @@ const App: React.FC = () => {
   const [activePrivateChatRecipient, setActivePrivateChatRecipient] = useState<UserProfile | null>(null);
   const [unreadPrivateMessages, setUnreadPrivateMessages] = useState<Record<string, number>>({});
   const [lastNotification, setLastNotification] = useState<{ sender: string, message: string } | null>(null);
+
+  // Refs para manter os callbacks de tempo real estáveis sem re-inscrever os canais
+  const allProfilesRef = useRef(allProfiles);
+  const isTeamListOpenRef = useRef(isTeamListOpen);
+  const isChatOpenRef = useRef(isChatOpen);
+  const activePrivateChatRecipientRef = useRef(activePrivateChatRecipient);
+
+  useEffect(() => { allProfilesRef.current = allProfiles; }, [allProfiles]);
+  useEffect(() => { isTeamListOpenRef.current = isTeamListOpen; }, [isTeamListOpen]);
+  useEffect(() => { isChatOpenRef.current = isChatOpen; }, [isChatOpen]);
+  useEffect(() => { activePrivateChatRecipientRef.current = activePrivateChatRecipient; }, [activePrivateChatRecipient]);
 
   const STATUS_OPTIONS = [
     { label: 'Disponível', color: 'bg-emerald-500', icon: 'fa-check-circle' },
@@ -276,18 +287,26 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.id) return;
     
+    // Carregamento inicial de dados
     loadAnnouncements();
     loadProfiles();
     loadChatMessages();
+  }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles, loadChatMessages]);
 
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.id) return;
+    
     const announcementsChannel = supabase
       .channel('realtime_announcements')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'announcements' },
-        () => {
+        (payload) => {
           loadAnnouncements(false);
-          setShowPopupBar(true);
+          // Só mostra o popup automaticamente se for um NOVO aviso (INSERT)
+          if (payload.eventType === 'INSERT') {
+            setShowPopupBar(true);
+          }
         }
       )
       .subscribe();
@@ -302,7 +321,7 @@ const App: React.FC = () => {
           setChatMessages(prev => [...prev, msg].slice(-100));
           
           // Notificação se não for o próprio usuário e o chat não estiver aberto
-          if (msg.sender_id !== currentUser.id && (!isTeamListOpen || !isChatOpen)) {
+          if (msg.sender_id !== currentUser.id && (!isTeamListOpenRef.current || !isChatOpenRef.current)) {
             setLastNotification({ sender: msg.sender_name, message: msg.message });
           }
         }
@@ -375,14 +394,14 @@ const App: React.FC = () => {
         (payload) => {
           const msg = payload.new as PrivateMessage;
           // Se o chat com esse usuário NÃO estiver aberto, incrementa o contador de não lidas
-          if (activePrivateChatRecipient?.id !== msg.sender_id) {
+          if (activePrivateChatRecipientRef.current?.id !== msg.sender_id) {
             setUnreadPrivateMessages(prev => ({
               ...prev,
               [msg.sender_id]: (prev[msg.sender_id] || 0) + 1
             }));
             
             // Notificação visual acima do botão
-            const senderProfile = allProfiles.find(p => p.id === msg.sender_id);
+            const senderProfile = allProfilesRef.current.find((p: UserProfile) => p.id === msg.sender_id);
             setLastNotification({ 
               sender: senderProfile?.full_name || 'Colega', 
               message: msg.message 
@@ -411,7 +430,7 @@ const App: React.FC = () => {
       chatChannel.unsubscribe();
       privateMessagesChannel.unsubscribe();
     };
-  }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles, loadChatMessages, isTeamListOpen, isChatOpen, activePrivateChatRecipient, allProfiles]);
+  }, [isLoggedIn, currentUser?.id, loadAnnouncements]);
 
   useEffect(() => {
     if (lastNotification) {
@@ -714,7 +733,7 @@ const App: React.FC = () => {
         </div>
 
         {/* Barra Pop-up de Avisos - Superior Direita */}
-        {activeView === 'home' && latestAnnouncement && showPopupBar && (
+        {activeView !== 'admin' && latestAnnouncement && showPopupBar && (
           <div className="fixed top-24 right-6 w-full max-w-md px-4 z-[60] animate-fadeIn">
               <div className={`flex items-center gap-4 p-4 rounded-3xl border shadow-2xl backdrop-blur-xl bg-white/90 dark:bg-slate-900/90 transition-all ${
                   latestAnnouncement.prioridade?.toLowerCase().includes('alta') ? 'border-rose-500/50' : 

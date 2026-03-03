@@ -666,22 +666,38 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
               </form>
             </div>
             <div className="lg:col-span-2 space-y-4">
-               {announcements.map(a => (
-                 <div key={a.id} className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm flex justify-between items-start group">
-                    <div className="flex gap-4">
-                       <div className={`w-1.5 h-12 rounded-full ${a.prioridade === 'alta' ? 'bg-rose-500' : a.prioridade === 'media' ? 'bg-amber-500' : 'bg-blue-500'}`}></div>
-                       <div>
-                          <h4 className="font-bold text-slate-800 dark:text-white">{a.titulo}</h4>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 font-sans">{a.mensagem}</p>
-                          <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mt-2 font-mono">{a.data}</p>
+                {announcements.length === 0 ? (
+                  <div className="bg-white dark:bg-slate-900 p-12 rounded-[2rem] border border-dashed border-slate-300 dark:border-slate-700 text-center">
+                    <i className="fas fa-bullhorn text-4xl text-slate-200 dark:text-slate-800 mb-4"></i>
+                    <p className="text-slate-400 font-medium">Nenhum aviso publicado ainda.</p>
+                  </div>
+                ) : (
+                  announcements.map(a => (
+                    <div key={a.id} className={`bg-white dark:bg-slate-900 p-6 rounded-[2rem] border shadow-sm flex justify-between items-start group transition-all ${a.ativo ? 'border-slate-100 dark:border-slate-800' : 'border-slate-200 dark:border-slate-800 opacity-60 bg-slate-50/50 dark:bg-slate-900/50'}`}>
+                       <div className="flex gap-4">
+                          <div className={`w-1.5 h-12 rounded-full ${a.prioridade?.toLowerCase() === 'alta' ? 'bg-rose-500' : a.prioridade?.toLowerCase() === 'media' ? 'bg-amber-500' : 'bg-blue-500'}`}></div>
+                          <div>
+                             <div className="flex items-center gap-2">
+                                <h4 className="font-bold text-slate-800 dark:text-white">{a.titulo}</h4>
+                                {!a.ativo && <span className="text-[8px] font-black uppercase px-1.5 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400 rounded">Inativo</span>}
+                             </div>
+                             <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 font-sans">{a.mensagem}</p>
+                             <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mt-2 font-mono">{a.data}</p>
+                          </div>
+                       </div>
+                       <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button 
+                            onClick={async () => { await toggleAnnouncementStatus(a.id, a.ativo); loadData(); }} 
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${a.ativo ? 'bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-indigo-500' : 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600'}`}
+                            title={a.ativo ? 'Desativar' : 'Ativar'}
+                          >
+                            <i className={`fas ${a.ativo ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                          </button>
+                          <button onClick={async () => { if(confirm("Excluir?")) { await deleteAnnouncement(a.id); loadData(); } }} className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-rose-500 flex items-center justify-center hover:bg-rose-100 transition-all"><i className="fas fa-trash"></i></button>
                        </div>
                     </div>
-                    <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                       <button onClick={async () => { await toggleAnnouncementStatus(a.id, a.ativo); loadData(); }} className="w-8 h-8 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-indigo-500"><i className={`fas ${a.ativo ? 'fa-eye-slash' : 'fa-eye'}`}></i></button>
-                       <button onClick={async () => { if(confirm("Excluir?")) { await deleteAnnouncement(a.id); loadData(); } }} className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-rose-500"><i className="fas fa-trash"></i></button>
-                    </div>
-                 </div>
-               ))}
+                  ))
+                )}
             </div>
           </div>
         )}
