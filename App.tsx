@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks, fetchProfiles, updateUserStatus } from './services/api';
-import { Announcement, UserProfile, UserTask, ChatMessage } from './types';
+import { Announcement, UserProfile, UserTask, ChatMessage, PrivateMessage } from './types';
 import { supabase } from './lib/supabase';
 import QuickActionCard from './components/QuickActionCard';
 import AnnouncementsModal from './components/AnnouncementsModal';
@@ -53,6 +53,7 @@ const App: React.FC = () => {
   const [chatInput, setChatInput] = useState('');
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [activePrivateChatRecipient, setActivePrivateChatRecipient] = useState<UserProfile | null>(null);
+  const [unreadPrivateMessages, setUnreadPrivateMessages] = useState<Record<string, number>>({});
 
   const STATUS_OPTIONS = [
     { label: 'Disponível', color: 'bg-emerald-500', icon: 'fa-check-circle' },
@@ -353,12 +354,48 @@ const App: React.FC = () => {
         }
       )
       .subscribe();
+      
+    const privateMessagesChannel = supabase
+      .channel('global_private_messages')
+      .on(
+        'postgres_changes',
+        { 
+          event: 'INSERT', 
+          schema: 'public', 
+          table: 'private_messages',
+          filter: `recipient_id=eq.${currentUser.id}`
+        },
+        (payload) => {
+          const msg = payload.new as PrivateMessage;
+          // Se o chat com esse usuário NÃO estiver aberto, incrementa o contador de não lidas
+          if (activePrivateChatRecipient?.id !== msg.sender_id) {
+            setUnreadPrivateMessages(prev => ({
+              ...prev,
+              [msg.sender_id]: (prev[msg.sender_id] || 0) + 1
+            }));
+            
+            // Notificação sonora opcional ou visual
+            if (Notification.permission === 'granted') {
+              new Notification(`Nova mensagem de ${msg.sender_id}`, {
+                body: msg.message,
+                icon: '/favicon.ico'
+              });
+            }
+          }
+        }
+      )
+      .subscribe();
+      
+    if (Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
 
     return () => {
       announcementsChannel.unsubscribe();
       profilesChannel.unsubscribe();
       tasksChannel.unsubscribe();
       chatChannel.unsubscribe();
+      privateMessagesChannel.unsubscribe();
     };
   }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles, loadChatMessages]);
 
@@ -745,8 +782,15 @@ const App: React.FC = () => {
                   allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).map((profile) => (
                     <div 
                       key={profile.id} 
-                      onClick={() => setActivePrivateChatRecipient(profile)}
-                      className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group cursor-pointer"
+                      onClick={() => {
+                        setActivePrivateChatRecipient(profile);
+                        setUnreadPrivateMessages(prev => {
+                          const newUnread = { ...prev };
+                          delete newUnread[profile.id];
+                          return newUnread;
+                        });
+                      }}
+                      className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group cursor-pointer relative"
                     >
                       <div className="relative shrink-0">
                         <div className="w-9 h-9 rounded-xl bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-[10px] overflow-hidden border border-brand-200 dark:border-brand-800">
@@ -760,6 +804,11 @@ const App: React.FC = () => {
                           {profile.status || 'Offline'}
                         </p>
                       </div>
+                      {unreadPrivateMessages[profile.id] > 0 && (
+                        <div className="absolute top-2 right-2 w-5 h-5 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-bounce shadow-lg">
+                          {unreadPrivateMessages[profile.id]}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}

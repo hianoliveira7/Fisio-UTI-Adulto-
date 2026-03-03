@@ -46,11 +46,11 @@ const PrivateChatPopup: React.FC<PrivateChatPopupProps> = ({ currentUser, recipi
           const newMessage = payload.new as PrivateMessage;
           // Verify if the message belongs to this specific conversation
           const isFromRecipient = newMessage.sender_id === recipient.id && newMessage.recipient_id === currentUser.id;
-          const isFromMe = newMessage.sender_id === currentUser.id && newMessage.recipient_id === recipient.id;
           
-          if (isFromRecipient || isFromMe) {
+          // We only add messages from the recipient here. 
+          // Messages from the sender (currentUser) are added optimistically in handleSend.
+          if (isFromRecipient) {
             setMessages(prev => {
-              // Avoid duplicates if the message was already added optimistically (though we don't do optimistic here yet)
               if (prev.find(m => m.id === newMessage.id)) return prev;
               return [...prev, newMessage];
             });
