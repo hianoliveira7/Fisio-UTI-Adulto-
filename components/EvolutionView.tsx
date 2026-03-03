@@ -672,12 +672,32 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     <div className="flex flex-col h-full animate-fadeIn pb-24 relative font-sans">
       {!showReport ? (
         <>
-          <div className="flex flex-wrap gap-2 mb-8 bg-white/40 dark:bg-slate-900/40 p-2 rounded-2xl border border-white/20 dark:border-slate-700/50 sticky top-0 z-40 backdrop-blur-md no-print">
-            {navItems.map(item => (
-              <button key={item.id} type="button" onClick={() => setActiveSection(item.id)} className={`flex-1 min-w-[100px] py-3 px-3 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 border-2 ${activeSection === item.id ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg scale-[1.02]' : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-indigo-200'}`}>
-                <i className={item.icon}></i> <span className="hidden sm:inline">{item.label}</span>
-              </button>
-            ))}
+          <div className="sticky top-0 z-40 space-y-3 mb-8 no-print">
+            <div className="flex flex-wrap gap-2 bg-white/40 dark:bg-slate-900/40 p-2 rounded-2xl border border-white/20 dark:border-slate-700/50 backdrop-blur-md">
+              {navItems.map(item => (
+                <button key={item.id} type="button" onClick={() => setActiveSection(item.id)} className={`flex-1 min-w-[100px] py-3 px-3 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 border-2 ${activeSection === item.id ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg scale-[1.02]' : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-indigo-200'}`}>
+                  <i className={item.icon}></i> <span className="hidden sm:inline">{item.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {selectedPatient && activeSection !== 'identificacao' && (
+              <div className="max-w-5xl mx-auto w-full px-6 py-3 bg-indigo-600 dark:bg-indigo-700 text-white rounded-2xl shadow-xl flex items-center justify-between animate-fadeIn border border-indigo-500/30">
+                <div className="flex items-center gap-4">
+                  <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm">
+                    <i className="fas fa-user-injured"></i>
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-xs leading-tight uppercase tracking-wide">{selectedPatient.patient_name}</h4>
+                    <p className="text-[9px] font-black text-indigo-100 uppercase tracking-widest mt-0.5">Leito {selectedPatient.leito} • Posto {selectedPatient.posto}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 px-3 py-1 bg-white/10 rounded-full border border-white/10">
+                  <i className="fas fa-clock text-[9px] opacity-70"></i>
+                  <span className="text-[9px] font-black uppercase tracking-widest">{turno || 'Turno não definido'}</span>
+                </div>
+              </div>
+            )}
           </div>
 
           <form onSubmit={handleFinish} className="space-y-10 max-w-5xl mx-auto w-full no-print">

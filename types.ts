@@ -14,6 +14,8 @@ export interface UserProfile {
   specialty?: string;
   emergency_contact?: string;
   created_at?: string;
+  status?: string;
+  status_updated_at?: string;
 }
 
 export interface UserTask {

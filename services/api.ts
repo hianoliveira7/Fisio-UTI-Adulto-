@@ -22,7 +22,9 @@ export const fetchProfiles = async (): Promise<UserProfile[]> => {
     birth_date: p.birth_date,
     specialty: p.specialty,
     emergency_contact: p.emergency_contact,
-    created_at: p.created_at
+    created_at: p.created_at,
+    status: p.status,
+    status_updated_at: p.status_updated_at
   }));
 };
 
@@ -34,6 +36,16 @@ export const fetchUserProfile = async (userId: string) => {
 
 export const updateUserProfile = async (userId: string, updates: Partial<UserProfile>) => {
   const { data, error } = await supabase.from('profiles').update(updates).eq('id', userId).select();
+  if (error) throw error;
+  return data;
+};
+
+export const updateUserStatus = async (userId: string, status: string) => {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ status, status_updated_at: new Date().toISOString() })
+    .eq('id', userId)
+    .select();
   if (error) throw error;
   return data;
 };

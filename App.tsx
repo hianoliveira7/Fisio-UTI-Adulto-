@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
-import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks } from './services/api';
+import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks, fetchProfiles, updateUserStatus } from './services/api';
 import { Announcement, UserProfile, UserTask } from './types';
 import { supabase } from './lib/supabase';
 import QuickActionCard from './components/QuickActionCard';
@@ -44,6 +44,23 @@ const App: React.FC = () => {
   const [showPopupBar, setShowPopupBar] = useState(true);
   
   const [receivedTask, setReceivedTask] = useState<UserTask | null>(null);
+  const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
+  const [showStatusMenu, setShowStatusMenu] = useState(false);
+  const [isTeamListOpen, setIsTeamListOpen] = useState(false);
+
+  const STATUS_OPTIONS = [
+    { label: 'Disponível', color: 'bg-emerald-500', icon: 'fa-check-circle' },
+    { label: 'No Posto', color: 'bg-blue-500', icon: 'fa-hospital' },
+    { label: 'Em Atendimento', color: 'bg-indigo-500', icon: 'fa-user-md' },
+    { label: 'Condução de Paciente', color: 'bg-amber-500', icon: 'fa-stretcher' },
+    { label: 'Almoço/Intervalo', color: 'bg-rose-500', icon: 'fa-utensils' },
+    { label: 'Ocupado', color: 'bg-slate-500', icon: 'fa-minus-circle' }
+  ];
+
+  const getStatusColor = (statusName?: string) => {
+    const option = STATUS_OPTIONS.find(o => o.label === statusName);
+    return option ? option.color : 'bg-slate-300';
+  };
 
   const isProfileIncomplete = useMemo(() => {
     if (!currentUser) return false;
@@ -153,6 +170,26 @@ const App: React.FC = () => {
     }
   }, []);
 
+  const loadProfiles = useCallback(async () => {
+    try {
+      const profiles = await fetchProfiles();
+      setAllProfiles(profiles);
+    } catch (err) {
+      console.error("Erro ao carregar perfis:", err);
+    }
+  }, []);
+
+  const handleStatusChange = async (status: string) => {
+    if (!currentUser) return;
+    try {
+      await updateUserStatus(currentUser.id, status);
+      setShowStatusMenu(false);
+      // O real-time cuidará de atualizar o estado local
+    } catch (err) {
+      console.error("Erro ao atualizar status:", err);
+    }
+  };
+
   useEffect(() => {
     if (!isLoggedIn || !currentUser) return;
 
@@ -167,6 +204,7 @@ const App: React.FC = () => {
     if (!isLoggedIn || !currentUser) return;
     
     loadAnnouncements();
+    loadProfiles();
 
     const announcementsChannel = supabase
       .channel('realtime_announcements')
@@ -176,6 +214,20 @@ const App: React.FC = () => {
         () => {
           loadAnnouncements(false);
           setShowPopupBar(true);
+        }
+      )
+      .subscribe();
+
+    const profilesChannel = supabase
+      .channel('realtime_profiles')
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'profiles' },
+        (payload) => {
+          setAllProfiles(prev => prev.map(p => p.id === payload.new.id ? { ...p, ...payload.new } : p));
+          if (currentUser && payload.new.id === currentUser.id) {
+            setCurrentUser(prev => prev ? { ...prev, ...payload.new } : null);
+          }
         }
       )
       .subscribe();
@@ -341,15 +393,60 @@ const App: React.FC = () => {
              </button>
              <button onClick={() => setDarkMode(!darkMode)} className="text-slate-400 hover:text-brand-600 transition-colors">{darkMode ? <i className="fas fa-sun text-2xl"></i> : <i className="fas fa-moon text-2xl"></i>}</button>
              <div className="h-10 w-px bg-slate-200 dark:bg-slate-800"></div>
-             <button onClick={() => setIsProfileModalOpen(true)} className="flex items-center gap-4 hover:opacity-80 transition-opacity">
-                <div className="text-right hidden sm:block">
-                    <p className="text-sm font-bold text-slate-800 dark:text-white leading-tight">{currentUser?.full_name?.split(' ')[0]}</p>
-                    <p className="text-[10px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest">{userRole}</p>
-                </div>
-                <div className="w-16 h-16 rounded-2xl bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 flex items-center justify-center font-bold text-lg overflow-hidden border-2 border-brand-100 dark:border-brand-800 shadow-md transition-all duration-300">
-                   {currentUser?.avatar_url ? <img src={currentUser.avatar_url} className="w-full h-full object-cover" alt="avatar" /> : (currentUser?.full_name?.substring(0,2) || 'US')}
-                </div>
-             </button>
+             
+             <div className="relative">
+                <button 
+                  onClick={() => setShowStatusMenu(!showStatusMenu)} 
+                  className="flex items-center gap-4 hover:opacity-80 transition-opacity relative group"
+                >
+                  <div className="text-right hidden sm:block">
+                      <p className="text-sm font-bold text-slate-800 dark:text-white leading-tight">{currentUser?.full_name?.split(' ')[0]}</p>
+                      <div className="flex items-center justify-end gap-1.5 mt-0.5">
+                        <span className={`w-2 h-2 rounded-full ${getStatusColor(currentUser?.status)}`}></span>
+                        <p className="text-[9px] text-slate-500 dark:text-slate-400 font-black uppercase tracking-widest">{currentUser?.status || 'Sem Status'}</p>
+                      </div>
+                  </div>
+                  <div className="w-14 h-14 rounded-2xl bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 flex items-center justify-center font-bold text-lg overflow-hidden border-2 border-brand-100 dark:border-brand-800 shadow-md transition-all duration-300 relative">
+                    {currentUser?.avatar_url ? <img src={currentUser.avatar_url} className="w-full h-full object-cover" alt="avatar" /> : (currentUser?.full_name?.substring(0,2) || 'US')}
+                    <div className={`absolute bottom-0 right-0 w-4 h-4 rounded-full border-2 border-white dark:border-slate-900 ${getStatusColor(currentUser?.status)} shadow-sm`}></div>
+                  </div>
+                </button>
+
+                {showStatusMenu && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setShowStatusMenu(false)}></div>
+                    <div className="absolute top-full right-0 mt-3 w-64 bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-700 z-50 overflow-hidden animate-fadeIn">
+                        <div className="p-4 border-b border-slate-50 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50">
+                          <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Definir meu Status</h4>
+                        </div>
+                        <div className="p-2">
+                          {STATUS_OPTIONS.map((opt) => (
+                            <button 
+                              key={opt.label}
+                              onClick={() => handleStatusChange(opt.label)}
+                              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all hover:bg-slate-50 dark:hover:bg-slate-700/50 group ${currentUser?.status === opt.label ? 'bg-brand-50 dark:bg-brand-900/20' : ''}`}
+                            >
+                              <div className={`w-8 h-8 rounded-lg ${opt.color} text-white flex items-center justify-center text-xs shadow-sm group-hover:scale-110 transition-transform`}>
+                                <i className={`fas ${opt.icon}`}></i>
+                              </div>
+                              <span className={`text-xs font-bold ${currentUser?.status === opt.label ? 'text-brand-600 dark:text-brand-400' : 'text-slate-600 dark:text-slate-300'}`}>{opt.label}</span>
+                              {currentUser?.status === opt.label && <i className="fas fa-check ml-auto text-brand-600 text-[10px]"></i>}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="p-2 border-t border-slate-50 dark:border-slate-700">
+                           <button 
+                              onClick={() => { setIsProfileModalOpen(true); setShowStatusMenu(false); }}
+                              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-all"
+                           >
+                              <i className="fas fa-user-circle w-8 text-center"></i>
+                              <span className="text-xs font-bold">Ver Perfil Completo</span>
+                           </button>
+                        </div>
+                    </div>
+                  </>
+                )}
+             </div>
           </div>
         </header>
 
@@ -495,6 +592,66 @@ const App: React.FC = () => {
         mandatory={isProfileIncomplete} 
       />
       <OnboardingTutorial isOpen={isTutorialOpen} onClose={closeTutorial} />
+
+      {/* Widget Flutuante da Equipe (FAB) */}
+      <div className="fixed bottom-8 right-8 z-[70] flex flex-col items-end gap-4">
+        {isTeamListOpen && (
+          <div className="w-72 bg-white dark:bg-slate-900 rounded-[2rem] shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden animate-fadeIn">
+            <div className="p-5 border-b border-slate-50 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex items-center justify-between">
+              <div>
+                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Equipe Online</h4>
+                <p className="text-[8px] text-brand-600 dark:text-brand-400 font-bold uppercase mt-0.5">Status em tempo real</p>
+              </div>
+              <button onClick={() => setIsTeamListOpen(false)} className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all">
+                <i className="fas fa-times text-xs"></i>
+              </button>
+            </div>
+            <div className="max-h-96 overflow-y-auto p-3 space-y-2">
+              {allProfiles.filter(p => p.id !== currentUser?.id).length === 0 ? (
+                <div className="py-8 text-center">
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Nenhum colega online</p>
+                </div>
+              ) : (
+                allProfiles.filter(p => p.id !== currentUser?.id).map((profile) => (
+                  <div key={profile.id} className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group">
+                    <div className="relative shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-[10px] overflow-hidden border border-brand-200 dark:border-brand-800">
+                        {profile.avatar_url ? <img src={profile.avatar_url} className="w-full h-full object-cover" alt="avatar" /> : (profile.full_name?.substring(0,2) || 'US')}
+                      </div>
+                      <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${getStatusColor(profile.status)} shadow-sm`}></div>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[11px] font-bold text-slate-800 dark:text-white truncate">{profile.full_name}</p>
+                      <p className={`text-[8px] font-black uppercase tracking-tighter ${profile.status ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'}`}>
+                        {profile.status || 'Offline'}
+                      </p>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        <button 
+          onClick={() => setIsTeamListOpen(!isTeamListOpen)}
+          className={`group relative flex items-center gap-3 p-4 rounded-full shadow-2xl transition-all duration-500 hover:scale-105 active:scale-95 ${isTeamListOpen ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900' : 'bg-brand-600 text-white'}`}
+        >
+          <div className="flex items-center gap-2 px-1">
+            <div className="relative">
+              <i className={`fas ${isTeamListOpen ? 'fa-users-slash' : 'fa-users'} text-lg`}></i>
+              {!isTeamListOpen && allProfiles.filter(p => p.id !== currentUser?.id).length > 0 && (
+                <span className="absolute -top-2 -right-2 w-5 h-5 bg-rose-500 text-white text-[10px] font-black flex items-center justify-center rounded-full border-2 border-brand-600 animate-bounce">
+                  {allProfiles.filter(p => p.id !== currentUser?.id).length}
+                </span>
+              )}
+            </div>
+            {!isTeamListOpen && (
+              <span className="text-[10px] font-black uppercase tracking-widest pr-2 hidden sm:block">Equipe</span>
+            )}
+          </div>
+        </button>
+      </div>
     </div>
   );
 };
