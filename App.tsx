@@ -11,6 +11,7 @@ import ReceivedPendencyModal from './components/ReceivedPendencyModal';
 import OnboardingTutorial from './components/OnboardingTutorial';
 import SearchBar from './components/SearchBar';
 import AdmissionsView from './components/AdmissionsView';
+import PrivateChatPopup from './components/PrivateChatPopup';
 import MonitoringView from './components/MonitoringView';
 import EvolutionView from './components/EvolutionView';
 import LoginScreen from './components/LoginScreen';
@@ -51,6 +52,7 @@ const App: React.FC = () => {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [activePrivateChatRecipient, setActivePrivateChatRecipient] = useState<UserProfile | null>(null);
 
   const STATUS_OPTIONS = [
     { label: 'Disponível', color: 'bg-emerald-500', icon: 'fa-check-circle' },
@@ -696,6 +698,14 @@ const App: React.FC = () => {
       />
       <OnboardingTutorial isOpen={isTutorialOpen} onClose={closeTutorial} />
 
+      {currentUser && activePrivateChatRecipient && (
+        <PrivateChatPopup 
+          currentUser={currentUser} 
+          recipient={activePrivateChatRecipient} 
+          onClose={() => setActivePrivateChatRecipient(null)} 
+        />
+      )}
+
       {/* Widget Flutuante da Equipe (FAB) */}
       <div className="fixed bottom-8 right-8 z-[70] flex flex-col items-end gap-4">
         {isTeamListOpen && (
@@ -733,7 +743,11 @@ const App: React.FC = () => {
                   </div>
                 ) : (
                   allProfiles.filter(p => p.id !== currentUser?.id && onlineUserIds.has(p.id)).map((profile) => (
-                    <div key={profile.id} className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group">
+                    <div 
+                      key={profile.id} 
+                      onClick={() => setActivePrivateChatRecipient(profile)}
+                      className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group cursor-pointer"
+                    >
                       <div className="relative shrink-0">
                         <div className="w-9 h-9 rounded-xl bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-[10px] overflow-hidden border border-brand-200 dark:border-brand-800">
                           {profile.avatar_url ? <img src={profile.avatar_url} className="w-full h-full object-cover" alt="avatar" /> : (profile.full_name?.substring(0,2) || 'US')}

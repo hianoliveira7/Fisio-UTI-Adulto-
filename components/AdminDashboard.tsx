@@ -25,9 +25,12 @@ import {
   uploadDocument,
   deleteDocument,
   fetchAuditedAdmissions,
-  sendUserTask
+  sendUserTask,
+  fetchPasswordResetRequests,
+  approvePasswordReset,
+  rejectPasswordReset
 } from '../services/api';
-import { Announcement, DutyShift, DocumentItem, UserProfile } from '../types';
+import { Announcement, DutyShift, DocumentItem, UserProfile, PasswordResetRequest } from '../types';
 import { METAS_MOTORAS, METAS_RESPIRATORIAS, CONDUTAS_MOTORAS, CONDUTAS_RESPIRATORIAS } from '../constants';
 import ClinicalDashboard from './ClinicalDashboard';
 import UserManagementView from './UserManagementView';
@@ -50,6 +53,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [conductsList, setConductsList] = useState<any[]>([]);
   const [goalsList, setGoalsList] = useState<any[]>([]);
   const [auditedAdmissions, setAuditedAdmissions] = useState<any[]>([]);
+  const [passwordRequests, setPasswordRequests] = useState<PasswordResetRequest[]>([]);
   
   // Estados de Filtro da Auditoria
   const [auditSearch, setAuditSearch] = useState('');
@@ -106,7 +110,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         conductsRes,
         documentsRes,
         auditedRes,
-        goalsRes
+        goalsRes,
+        passwordRes
       ] = await Promise.all([
         fetchRealAnalytics(dashMonth, dashYear, dashPosto),
         fetchAnnouncements(),
@@ -116,7 +121,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         fetchConducts(),
         fetchDocuments(),
         fetchAuditedAdmissions(),
-        fetchGoals()
+        fetchGoals(),
+        fetchPasswordResetRequests()
       ]);
       
       setRealAnalytics(analyticsRes);
@@ -128,6 +134,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
       setDocuments(documentsRes || []);
       setAuditedAdmissions(auditedRes || []);
       setGoalsList(goalsRes || []);
+      setPasswordRequests(passwordRes || []);
       
     } catch (err) {
       console.error("Erro ao carregar dados admin:", err);
@@ -615,9 +622,19 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
           <div className="animate-fadeIn">
             <UserManagementView 
               users={profiles} 
+              passwordRequests={passwordRequests}
               onUpdateRole={async (id, role) => { await updateUserRole(id, role); loadData(); }} 
               onApprove={async (id) => { await approveUser(id); loadData(); }} 
               onReject={async (id) => { await rejectUser(id); loadData(); }}
+              onApproveReset={async (requestId) => { 
+                if (!currentUser) return;
+                await approvePasswordReset(requestId, currentUser.id); 
+                loadData(); 
+              }}
+              onRejectReset={async (requestId) => { 
+                await rejectPasswordReset(requestId); 
+                loadData(); 
+              }}
             />
           </div>
         )}

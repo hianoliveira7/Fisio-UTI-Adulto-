@@ -1,5 +1,5 @@
 
-import { Announcement, DutyShift, DocumentItem, UserTask, UserProfile, AnalyticsData, DashboardData } from '../types';
+import { Announcement, DutyShift, DocumentItem, UserTask, UserProfile, AnalyticsData, DashboardData, PasswordResetRequest, PrivateMessage } from '../types';
 import { supabase } from '../lib/supabase';
 
 const calculateDiff = (current: number, previous: number) => {
@@ -610,3 +610,67 @@ export const fetchLatestPostoEvolutions = async (posto: string) => {
 };
 
 export const fetchSheetConfig = async () => (await supabase.from('sheet_config').select('*').order('id')).data || [];
+
+export const createPasswordResetRequest = async (email: string, fullName: string, newPasswordPlain: string) => {
+  const { error } = await supabase
+    .from('password_reset_requests')
+    .insert([{ 
+      email: email.trim(), 
+      full_name: fullName.trim(), 
+      new_password_plain: newPasswordPlain,
+      status: 'pending'
+    }]);
+
+  if (error) throw error;
+  return true;
+};
+
+export const fetchPasswordResetRequests = async (): Promise<PasswordResetRequest[]> => {
+  const { data, error } = await supabase
+    .from('password_reset_requests')
+    .select('*')
+    .eq('status', 'pending')
+    .order('created_at', { ascending: false });
+  
+  if (error) return [];
+  return (data || []) as PasswordResetRequest[];
+};
+
+export const approvePasswordReset = async (requestId: string, adminId: string) => {
+  const { error } = await supabase.rpc('approve_password_reset', { 
+    request_id: requestId, 
+    admin_id: adminId 
+  });
+  
+  if (error) {
+    console.error("Erro ao aprovar redefinição:", error);
+    throw new Error(error.message || 'Erro ao processar a alteração de senha no servidor.');
+  }
+};
+
+export const rejectPasswordReset = async (requestId: string) => {
+  const { error } = await supabase
+    .from('password_reset_requests')
+    .update({ status: 'rejected', resolved_at: new Date().toISOString() })
+    .eq('id', requestId);
+  if (error) throw error;
+};
+
+export const fetchPrivateMessages = async (userId1: string, userId2: string): Promise<PrivateMessage[]> => {
+  const { data, error } = await supabase
+    .from('private_messages')
+    .select('*')
+    .or(`and(sender_id.eq.${userId1},recipient_id.eq.${userId2}),and(sender_id.eq.${userId2},recipient_id.eq.${userId1})`)
+    .order('created_at', { ascending: true });
+  
+  if (error) throw error;
+  return (data || []) as PrivateMessage[];
+};
+
+export const sendPrivateMessage = async (senderId: string, recipientId: string, message: string) => {
+  const { error } = await supabase
+    .from('private_messages')
+    .insert([{ sender_id: senderId, recipient_id: recipientId, message }]);
+  
+  if (error) throw error;
+};

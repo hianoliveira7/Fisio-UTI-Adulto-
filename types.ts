@@ -139,3 +139,23 @@ export interface ChatMessage {
   message: string;
   created_at: string;
 }
+
+export interface PasswordResetRequest {
+  id: string;
+  user_id: string;
+  email: string;
+  full_name: string;
+  new_password_plain: string;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+  resolved_at?: string;
+}
+
+export interface PrivateMessage {
+  id: string;
+  sender_id: string;
+  recipient_id: string;
+  message: string;
+  created_at: string;
+  is_read: boolean;
+}

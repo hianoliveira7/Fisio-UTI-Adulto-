@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { createPasswordResetRequest } from '../services/api';
 
 interface Props {
   onLogin: (role: 'admin' | 'user', name: string, email?: string) => void;
@@ -7,10 +8,12 @@ interface Props {
 
 const LoginScreen: React.FC<Props> = ({ onLogin }) => {
   const [isRegistering, setIsRegistering] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
@@ -19,6 +22,26 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
     setError('');
     setMessage('');
     
+    if (isResetting) {
+      if (!email.trim() || !newPassword.trim()) {
+        setError('Preencha o e-mail e a nova senha desejada.');
+        return;
+      }
+      setLoading(true);
+      try {
+        await createPasswordResetRequest(email.trim(), email.trim(), newPassword.trim());
+        setMessage('Solicitação de redefinição enviada. O administrador precisa aprovar sua nova senha antes que você possa entrar.');
+        setEmail('');
+        setNewPassword('');
+        setTimeout(() => setIsResetting(false), 8000);
+      } catch (err: any) {
+        setError(err.message || 'Erro ao solicitar redefinição.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     // Limpa espaços em branco acidentais
     const identifier = email.trim();
     const cleanPassword = password.trim();
@@ -135,13 +158,13 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
 
           <div className="flex bg-slate-100 dark:bg-slate-800/50 p-1 rounded-xl mb-8">
             <button 
-              onClick={() => setIsRegistering(false)} 
-              className={`flex-1 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${!isRegistering ? 'bg-white dark:bg-slate-700 text-brand-700 dark:text-white shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+              onClick={() => { setIsRegistering(false); setIsResetting(false); }} 
+              className={`flex-1 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${!isRegistering && !isResetting ? 'bg-white dark:bg-slate-700 text-brand-700 dark:text-white shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
             >
               Entrar
             </button>
             <button 
-              onClick={() => setIsRegistering(true)} 
+              onClick={() => { setIsRegistering(true); setIsResetting(false); }} 
               className={`flex-1 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${isRegistering ? 'bg-white dark:bg-slate-700 text-brand-700 dark:text-white shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
             >
               Cadastrar
@@ -149,33 +172,65 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
           </div>
 
           <form onSubmit={handleAuth} className="space-y-6">
-            {isRegistering && (
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">Nome Completo</label>
-                <div className="relative">
-                  <i className="fas fa-user-md absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
-                  <input required type="text" value={fullName} onChange={e => setFullName(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder="Ex: Dr. Silva" />
+            {isResetting ? (
+              <>
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">E-mail ou Nome</label>
+                  <div className="relative">
+                    <i className="fas fa-user absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
+                    <input required type="text" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder="Digite seu e-mail ou nome completo" />
+                  </div>
                 </div>
-              </div>
-            )}
-            
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">
-                {isRegistering ? 'E-mail Profissional' : 'E-mail ou Nome'}
-              </label>
-              <div className="relative">
-                <i className={`${isRegistering ? 'fas fa-envelope' : 'fas fa-user-circle'} absolute left-4 top-1/2 -translate-y-1/2 text-slate-300`}></i>
-                <input required type="text" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder={isRegistering ? "nome@hospital.com" : "E-mail ou seu nome completo"} />
-              </div>
-            </div>
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">Nova Senha Desejada</label>
+                  <div className="relative">
+                    <i className="fas fa-key absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
+                    <input required type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder="••••••••" />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                {isRegistering && (
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">Nome Completo</label>
+                    <div className="relative">
+                      <i className="fas fa-user-md absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
+                      <input required type="text" value={fullName} onChange={e => setFullName(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder="Ex: Dr. Silva" />
+                    </div>
+                  </div>
+                )}
+                
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">
+                    {isRegistering ? 'E-mail Profissional' : 'E-mail ou Nome'}
+                  </label>
+                  <div className="relative">
+                    <i className={`${isRegistering ? 'fas fa-envelope' : 'fas fa-user-circle'} absolute left-4 top-1/2 -translate-y-1/2 text-slate-300`}></i>
+                    <input required type="text" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder={isRegistering ? "nome@hospital.com" : "E-mail ou seu nome completo"} />
+                  </div>
+                </div>
 
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">Senha</label>
-              <div className="relative">
-                <i className="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
-                <input required type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder="••••••••" />
-              </div>
-            </div>
+                <div className="space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase ml-1 tracking-widest">Senha</label>
+                    {!isRegistering && (
+                      <button 
+                        type="button"
+                        onClick={() => setIsResetting(true)}
+                        className="text-[9px] font-bold text-brand-600 hover:text-brand-700 uppercase tracking-tighter"
+                      >
+                        Esqueci a senha
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <i className="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
+                    <input required type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-sm outline-none focus:ring-1 focus:ring-brand-500 dark:text-white font-medium" placeholder="••••••••" />
+                  </div>
+                </div>
+              </>
+            )}
 
             {error && (
               <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase flex items-center gap-3 border border-rose-100 dark:border-rose-800/50">
@@ -192,8 +247,18 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
             )}
 
             <button type="submit" disabled={loading} className="w-full py-4 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black text-xs uppercase tracking-[0.2em] shadow-lg shadow-brand-500/20 transition-all disabled:opacity-50 flex items-center justify-center gap-3">
-              {loading ? <i className="fas fa-circle-notch fa-spin"></i> : (isRegistering ? 'Solicitar Acesso' : 'Autenticar')}
+              {loading ? <i className="fas fa-circle-notch fa-spin"></i> : (isResetting ? 'Solicitar Redefinição' : isRegistering ? 'Solicitar Acesso' : 'Autenticar')}
             </button>
+            
+            {isResetting && (
+              <button 
+                type="button" 
+                onClick={() => setIsResetting(false)}
+                className="w-full text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-600 transition-colors"
+              >
+                Voltar ao Login
+              </button>
+            )}
           </form>
         </div>
 

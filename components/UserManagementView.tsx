@@ -1,16 +1,27 @@
 
 import React, { useState, useMemo } from 'react';
-import { UserProfile } from '../types';
+import { UserProfile, PasswordResetRequest } from '../types';
 import UserDetailsModal from './UserDetailsModal';
 
 interface Props {
   users: UserProfile[];
+  passwordRequests?: PasswordResetRequest[];
   onUpdateRole: (userId: string, newRole: 'admin' | 'user') => void;
   onApprove: (userId: string) => void;
   onReject: (userId: string) => void;
+  onApproveReset?: (requestId: string) => void;
+  onRejectReset?: (requestId: string) => void;
 }
 
-const UserManagementView: React.FC<Props> = ({ users, onUpdateRole, onApprove, onReject }) => {
+const UserManagementView: React.FC<Props> = ({ 
+  users, 
+  passwordRequests = [], 
+  onUpdateRole, 
+  onApprove, 
+  onReject,
+  onApproveReset,
+  onRejectReset
+}) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [viewUser, setViewUser] = useState<UserProfile | null>(null);
 
@@ -29,6 +40,55 @@ const UserManagementView: React.FC<Props> = ({ users, onUpdateRole, onApprove, o
         onClose={() => setViewUser(null)} 
         user={viewUser} 
       />
+
+      {/* Seção de Solicitações de Senha */}
+      {passwordRequests.length > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-900/10 p-8 rounded-[2.5rem] border border-amber-100 dark:border-amber-800/50 shadow-sm">
+          <div className="mb-6">
+            <h3 className="font-bold text-lg text-amber-800 dark:text-amber-400 flex items-center gap-2">
+              <i className="fas fa-key"></i>
+              Solicitações de Redefinição de Senha
+            </h3>
+            <p className="text-xs text-amber-600/70 dark:text-amber-400/50 font-medium uppercase tracking-widest mt-1">Aprovação necessária para alteração de credenciais.</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {passwordRequests.map(req => (
+              <div key={req.id} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-amber-100 dark:border-amber-800 shadow-sm flex flex-col gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-amber-600">
+                    <i className="fas fa-user"></i>
+                  </div>
+                  <div>
+                    <p className="font-bold text-sm text-slate-800 dark:text-white">{req.full_name}</p>
+                    <p className="text-[10px] text-slate-400 font-medium uppercase tracking-tighter">{req.email}</p>
+                  </div>
+                </div>
+                
+                <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Nova Senha Solicitada</p>
+                  <p className="text-xs font-mono font-bold text-slate-700 dark:text-slate-300">••••••••</p>
+                </div>
+
+                <div className="flex gap-2 mt-2">
+                  <button 
+                    onClick={() => onApproveReset?.(req.id)}
+                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all shadow-md"
+                  >
+                    Aprovar
+                  </button>
+                  <button 
+                    onClick={() => onRejectReset?.(req.id)}
+                    className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all shadow-md"
+                  >
+                    Recusar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
