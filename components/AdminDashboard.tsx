@@ -628,12 +628,23 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
               onReject={async (id) => { await rejectUser(id); loadData(); }}
               onApproveReset={async (requestId) => { 
                 if (!currentUser) return;
-                await approvePasswordReset(requestId, currentUser.id); 
-                loadData(); 
+                try {
+                  await approvePasswordReset(requestId, currentUser.id); 
+                  alert("Senha redefinida com sucesso!");
+                  loadData(); 
+                } catch (err: any) {
+                  console.error("Erro ao aprovar:", err);
+                  alert("Erro ao aprovar redefinição: " + (err.message || "Erro desconhecido"));
+                }
               }}
               onRejectReset={async (requestId) => { 
-                await rejectPasswordReset(requestId); 
-                loadData(); 
+                try {
+                  await rejectPasswordReset(requestId); 
+                  alert("Solicitação recusada.");
+                  loadData(); 
+                } catch (err: any) {
+                  alert("Erro ao recusar: " + (err.message || "Erro desconhecido"));
+                }
               }}
             />
           </div>
