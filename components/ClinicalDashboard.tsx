@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface Props {
   periodLabel: string;
@@ -36,8 +37,8 @@ const DataCard = ({ title, value, subValue, icon, color, list, onClick }: any) =
 
 const ExtubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
     if (!isOpen) return null;
-    return (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+    return createPortal(
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
             <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
                 <div className="flex justify-between items-center mb-6">
                     <div className="flex items-center gap-3">
@@ -64,14 +65,15 @@ const ExtubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 };
 
 const FailureModal = ({ isOpen, onClose, breakdown, total }: any) => {
     if (!isOpen) return null;
-    return (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+    return createPortal(
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
             <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
                 <div className="flex justify-between items-center mb-6">
                     <div className="flex items-center gap-3">
@@ -100,14 +102,15 @@ const FailureModal = ({ isOpen, onClose, breakdown, total }: any) => {
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 };
 
 const ReintubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
     if (!isOpen) return null;
-    return (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+    return createPortal(
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
             <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
                 <div className="flex justify-between items-center mb-6">
                     <div className="flex items-center gap-3">
@@ -136,7 +139,8 @@ const ReintubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 };
 
@@ -149,8 +153,8 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
   const daysInMonth = Object.keys(data.dailyStats).length;
   const firstDay = new Date(data.year, data.month, 1).getDay();
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+  return createPortal(
+    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
       <div className="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-[3rem] shadow-2xl border border-white/20 overflow-hidden flex flex-col max-h-[90vh]">
         <header className="px-8 py-6 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
            <div className="flex items-center gap-4">
@@ -249,7 +253,8 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
            )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
