@@ -54,6 +54,7 @@ const App: React.FC = () => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [activePrivateChatRecipient, setActivePrivateChatRecipient] = useState<UserProfile | null>(null);
   const [unreadPrivateMessages, setUnreadPrivateMessages] = useState<Record<string, number>>({});
+  const [lastNotification, setLastNotification] = useState<{ sender: string, message: string } | null>(null);
 
   const STATUS_OPTIONS = [
     { label: 'Disponível', color: 'bg-emerald-500', icon: 'fa-check-circle' },
@@ -297,7 +298,13 @@ const App: React.FC = () => {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'chat_messages' },
         (payload) => {
-          setChatMessages(prev => [...prev, payload.new as ChatMessage].slice(-100));
+          const msg = payload.new as ChatMessage;
+          setChatMessages(prev => [...prev, msg].slice(-100));
+          
+          // Notificação se não for o próprio usuário e o chat não estiver aberto
+          if (msg.sender_id !== currentUser.id && (!isTeamListOpen || !isChatOpen)) {
+            setLastNotification({ sender: msg.sender_name, message: msg.message });
+          }
         }
       )
       .subscribe();
@@ -374,6 +381,13 @@ const App: React.FC = () => {
               [msg.sender_id]: (prev[msg.sender_id] || 0) + 1
             }));
             
+            // Notificação visual acima do botão
+            const senderProfile = allProfiles.find(p => p.id === msg.sender_id);
+            setLastNotification({ 
+              sender: senderProfile?.full_name || 'Colega', 
+              message: msg.message 
+            });
+
             // Notificação sonora opcional ou visual
             if (Notification.permission === 'granted') {
               new Notification(`Nova mensagem de ${msg.sender_id}`, {
@@ -397,7 +411,14 @@ const App: React.FC = () => {
       chatChannel.unsubscribe();
       privateMessagesChannel.unsubscribe();
     };
-  }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles, loadChatMessages]);
+  }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles, loadChatMessages, isTeamListOpen, isChatOpen, activePrivateChatRecipient, allProfiles]);
+
+  useEffect(() => {
+    if (lastNotification) {
+      const timer = setTimeout(() => setLastNotification(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [lastNotification]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -855,6 +876,22 @@ const App: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {lastNotification && !isTeamListOpen && (
+          <div className="bg-white dark:bg-slate-900 px-6 py-4 rounded-[2rem] shadow-2xl border border-brand-100 dark:border-brand-800 animate-fadeIn max-w-[280px] relative group cursor-pointer" onClick={() => setIsTeamListOpen(true)}>
+            <div className="absolute -bottom-2 right-8 w-4 h-4 bg-white dark:bg-slate-900 border-r border-b border-brand-100 dark:border-brand-800 rotate-45"></div>
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 shrink-0 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-lg">
+                <i className="fas fa-comment-dots"></i>
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black text-brand-600 dark:text-brand-400 uppercase tracking-widest mb-0.5">Nova Mensagem</p>
+                <p className="text-xs font-bold text-slate-800 dark:text-white truncate">{lastNotification.sender}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-tight mt-1 italic">"{lastNotification.message}"</p>
+              </div>
+            </div>
           </div>
         )}
 
