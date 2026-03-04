@@ -45,7 +45,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
-  const [turno, setTurno] = useState<string>('');
+  const [turnos, setTurnos] = useState<string[]>([]);
+  const [shiftEditors, setShiftEditors] = useState<{ [key: string]: string | null }>({ Matutino: null, Vespertino: null, Noturno: null });
 
   const [internalPosto, setInternalPosto] = useState<'A' | 'B'>(propPosto || 'A');
 
@@ -212,12 +213,36 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
             setRecomendaMotoras(lastEvo.condutas_motoras || []);
             setRecomendaResp(lastEvo.condutas_resp || []);
             
-            // Mantém os textos de observação do dia se houver
+            const isToday = lastEvo.created_at && new Date(lastEvo.created_at).toDateString() === new Date().toDateString();
+            
+            const parseObs = (text: string | null) => {
+              if (!text) return { content: '', editor: null };
+              const match = text.match(/(.*?)(?:\n\n\[Editado por: (.*?)\])?\s*$/s);
+              if (match && match[2]) {
+                return { content: match[1], editor: match[2] };
+              }
+              return { content: text, editor: null };
+            };
+
+            const mat = parseObs(lastEvo.obs_matutino);
+            const ves = parseObs(lastEvo.obs_vespertino);
+            const noi = parseObs(lastEvo.obs_noite);
+
             setObs({
-              Matutino: lastEvo.obs_matutino || '',
-              Vespertino: lastEvo.obs_vespertino || '',
-              Noturno: lastEvo.obs_noite || ''
+              Matutino: mat.content,
+              Vespertino: ves.content,
+              Noturno: noi.content
             });
+
+            if (isToday) {
+              setShiftEditors({
+                Matutino: mat.editor,
+                Vespertino: ves.editor,
+                Noturno: noi.editor,
+              });
+            } else {
+              setShiftEditors({ Matutino: null, Vespertino: null, Noturno: null });
+            }
           }
         } catch (err) {
           console.error("Erro ao carregar dados para preenchimento:", err);
@@ -228,12 +253,17 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
   }, [selectedPatient]);
 
   const appendOccurrenceToObs = (text: string) => {
-    if (!turno) return;
+    if (turnos.length === 0) return;
     setObs(prev => {
-      const currentText = prev[turno as keyof typeof prev] || '';
-      if (currentText.includes(text)) return prev; 
-      const separator = currentText ? '\n' : '';
-      return { ...prev, [turno]: currentText + separator + text };
+      const newObs = { ...prev };
+      turnos.forEach(t => {
+        const currentText = newObs[t as keyof typeof newObs] || '';
+        if (!currentText.includes(text)) {
+          const separator = currentText ? '\n' : '';
+          newObs[t as keyof typeof newObs] = currentText + separator + text;
+        }
+      });
+      return newObs;
     });
   };
 
@@ -303,7 +333,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
             <div class="text-[10px] font-black text-indigo-700 uppercase tracking-tighter">PASSAGEM DE PLANTÃO</div>
           </div>
           <div class="header-item">
-            <div class="label-cell">EQUIPE RESPONSÁVEL PELO TURNO ${turno.toUpperCase()}</div>
+            <div class="label-cell">EQUIPE RESPONSÁVEL PELO TURNO ${turnos.join(', ').toUpperCase()}</div>
             <div class="text-[9.5px] mt-1"><span class="font-bold">MÉDICO:</span> ${doctors[0] || '--'}</div>
             <div class="text-[9.5px]"><span class="font-bold">FISIOTERAPEUTA:</span> ${userCrefito}${userFullName}</div>
             <div class="text-[9.5px]"><span class="font-bold">ENFERMEIRO:</span> ${nurses.join(' / ') || '--'}</div>
@@ -479,7 +509,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     const payload = {
       admission_id: selectedPatient.id,
       posto: selectedPatient.posto, // Usa o posto original do paciente
-      turno: turno, 
+      turno: turnos.join(', '), 
       medico: medico || null, 
       enfermeiro: enfermeiro || null, 
       is_sedated: isSedated === true,
@@ -556,7 +586,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     const formattedDataTre = dataTre ? new Date(dataTre + 'T00:00:00').toLocaleDateString('pt-BR') : '';
     let sbar = `EVOLUÇÃO DE FISIOTERAPIA - SBAR\n\n`;
     sbar += `${divider}SITUAÇÃO\n${divider}`;
-    sbar += `LEITO: ${selectedPatient?.leito || 'N/I'} | POSTO: ${selectedPatient?.posto} | TURNO: ${turno.toUpperCase()}\n`;
+    sbar += `LEITO: ${selectedPatient?.leito || 'N/I'} | POSTO: ${selectedPatient?.posto} | TURNO: ${turnos.join(', ').toUpperCase()}\n`;
     sbar += `PACIENTE: ${selectedPatient?.patient_name?.toUpperCase() || 'N/I'}\n`;
     sbar += `EQUIPE: Med: ${medico || 'N/I'} | Enf: ${enfermeiro || 'N/I'}\n`;
     sbar += `DIAGNÓSTICO PRINCIPAL:\n${selectedPatient?.diagnostico || 'Não informado'}\n\n`;
@@ -596,7 +626,10 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     }
 
     sbar += `\n${divider}EVOLUÇÃO E CONDUTA\n${divider}`;
-    sbar += `OBSERVAÇÕES: ${obs[turno as keyof typeof obs] || 'Sem intercorrências.'}\n`;
+    sbar += `OBSERVAÇÕES:\n`;
+    turnos.forEach(t => {
+      sbar += `[${t.toUpperCase()}]: ${obs[t as keyof typeof obs] || 'Sem intercorrências.'}\n`;
+    });
     sbar += `CONDUTA MOTORA: ${recomendaMotoras.join(', ') || 'Posicionamento'}\n`;
     sbar += `CONDUTA RESP: ${recomendaResp.join(', ') || 'Monitorização'}\n`;
     if (desfechoPlantao !== 'Nenhum') sbar += `\nDESFECHO FINAL: ${desfechoPlantao.toUpperCase()} em ${dataDesfecho}\n`;
@@ -614,7 +647,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     setSuggestions([]);
     setShowSuggestions(false);
     setSelectedPatient(null);
-    setTurno('');
+    setTurnos([]);
     setMedico('');
     setEnfermeiro('');
     setMetasMotoras([]);
@@ -708,7 +741,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                 </div>
                 <div className="flex items-center gap-3 px-3 py-1 bg-white/10 rounded-full border border-white/10">
                   <i className="fas fa-clock text-[9px] opacity-70"></i>
-                  <span className="text-[9px] font-black uppercase tracking-widest">{turno || 'Turno não definido'}</span>
+                  <span className="text-[9px] font-black uppercase tracking-widest">{turnos.join(', ') || 'Turno não definido'}</span>
                 </div>
               </div>
             )}
@@ -773,7 +806,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                       <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest mb-2 block">Turno da Evolução</label>
                       <div className="flex gap-2 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl shadow-inner">
                          {['Matutino', 'Vespertino', 'Noturno'].map(t => (
-                            <button key={t} type="button" onClick={() => setTurno(t)} className={`flex-1 py-3 rounded-xl font-bold text-[10px] uppercase transition-all ${turno === t ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'}`}>{t}</button>
+                            <button key={t} type="button" onClick={() => toggleItem(turnos, setTurnos, t)} className={`flex-1 py-3 rounded-xl font-bold text-[10px] uppercase transition-all ${turnos.includes(t) ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'}`}>{t}</button>
                          ))}
                       </div>
                     </div>
@@ -798,7 +831,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                       </div>
                     </div>
                   )}
-                  <button type="button" onClick={() => setActiveSection('avaliacao')} className="mt-12 w-full py-4 bg-slate-900 dark:bg-black text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-slate-800 transition-all disabled:opacity-30 tracking-widest" disabled={!selectedPatient || !turno}>Próxima Etapa</button>
+                  <button type="button" onClick={() => setActiveSection('avaliacao')} className="mt-12 w-full py-4 bg-slate-900 dark:bg-black text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-slate-800 transition-all disabled:opacity-30 tracking-widest" disabled={!selectedPatient || turnos.length === 0}>Próxima Etapa</button>
                 </div>
               </div>
             )}
@@ -1150,7 +1183,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                         <div key={t} className="space-y-3">
                           <div className="flex items-center justify-between px-2">
                             <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest">{t}</label>
-                            {turno === t && <span className="text-[8px] font-bold bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 px-2 py-0.5 rounded-full uppercase">Selecionado</span>}
+                            {turnos.includes(t) && <span className="text-[8px] font-bold bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 px-2 py-0.5 rounded-full uppercase">Selecionado</span>}
                           </div>
                           <textarea 
                             value={obs[t as keyof typeof obs] || ''} 
@@ -1165,17 +1198,31 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                   ) : (
                     <div className="space-y-4 animate-fadeIn">
                       <div className="flex items-center gap-2 mb-2 px-2">
-                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Turno Selecionado:</span>
-                         <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">{turno || 'Nenhum'}</span>
+                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Turnos Selecionados:</span>
+                         <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">{turnos.join(', ') || 'Nenhum'}</span>
                       </div>
-                      <textarea 
-                        value={obs[turno as keyof typeof obs] || ''} 
-                        onChange={e => setObs({...obs, [turno]: e.target.value})} 
-                        rows={12} 
-                        className="w-full p-8 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[2rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 transition-all" 
-                        placeholder={turno ? `Ocorrências detalhadas do plantão ${turno.toLowerCase()}...` : "Selecione um turno na Identificação primeiro."} 
-                        disabled={!turno}
-                      />
+                      {turnos.length > 0 ? (
+                        <div className="space-y-4">
+                          {turnos.map(t => (
+                            <div key={t} className="space-y-2">
+                              <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest px-2">{t}</label>
+                              <textarea 
+                                value={obs[t as keyof typeof obs] || ''} 
+                                onChange={e => setObs({...obs, [t]: e.target.value})} 
+                                rows={6} 
+                                className="w-full p-6 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[1.5rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 transition-all" 
+                                placeholder={`Ocorrências detalhadas do plantão ${t.toLowerCase()}...`} 
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <textarea 
+                          className="w-full p-8 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-[2rem] text-sm outline-none resize-none text-slate-800 dark:text-slate-100 font-bold placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 transition-all" 
+                          placeholder="Selecione um turno na Identificação primeiro." 
+                          disabled={true}
+                        />
+                      )}
                     </div>
                   )}
                   
@@ -1239,7 +1286,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                   {errorMsg && <div className="p-4 bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-center mb-4 border border-rose-100 dark:border-rose-900">{errorMsg}</div>}
                   <div className="flex items-center justify-end gap-6 mt-12 pt-8 border-t border-slate-100 dark:border-slate-700">
                     <button type="button" onClick={onBack} className="px-10 py-4 text-slate-500 dark:text-slate-400 font-bold text-xs uppercase hover:bg-slate-100 dark:hover:bg-slate-700 rounded-2xl transition-all">Descartar</button>
-                    <button type="submit" disabled={isSubmitting || !selectedPatient || !turno} className="px-16 py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] shadow-xl flex items-center gap-4 active:scale-95 disabled:opacity-30 transition-all">
+                    <button type="submit" disabled={isSubmitting || !selectedPatient || turnos.length === 0} className="px-16 py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-xs uppercase tracking-[0.2em] shadow-xl flex items-center gap-4 active:scale-95 disabled:opacity-30 transition-all">
                       {isSubmitting ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-cloud-upload-alt"></i>} Finalizar e Gerar SBAR
                     </button>
                   </div>

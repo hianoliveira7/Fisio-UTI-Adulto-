@@ -26,6 +26,8 @@ const EvolutionPrintSheet: React.FC<Props> = ({ data, posto, currentUser }) => {
     chunkedData.push(data.slice(i, i + 2));
   }
 
+  const stripFisio = (text: string | null | undefined) => text ? text.replace(/\n?\[FISIO: .*?\]$/, '').trim() : '--';
+
   return (
     <div className="evolution-print-container">
       <style>{`
@@ -229,15 +231,15 @@ const EvolutionPrintSheet: React.FC<Props> = ({ data, posto, currentUser }) => {
 
                     <tr>
                       <td colSpan={3} className="bg-yellow-note font-bold">RELATORIO MATUTINO:</td>
-                      <td colSpan={15} className="bg-yellow-note uppercase" style={{fontSize: '7.5px'}}>{evo?.obs_matutino || '--'}</td>
+                      <td colSpan={15} className="bg-yellow-note uppercase" style={{fontSize: '7.5px'}}>{stripFisio(evo?.obs_matutino)}</td>
                     </tr>
                     <tr>
                       <td colSpan={3} className="bg-orange-note font-bold">RELATORIO VESPERTINO:</td>
-                      <td colSpan={15} className="bg-orange-note uppercase" style={{fontSize: '7.5px'}}>{evo?.obs_vespertino || '--'}</td>
+                      <td colSpan={15} className="bg-orange-note uppercase" style={{fontSize: '7.5px'}}>{stripFisio(evo?.obs_vespertino)}</td>
                     </tr>
                     <tr>
                       <td colSpan={3} className="bg-yellow-note font-bold">RELATORIO NOTURNO:</td>
-                      <td colSpan={15} className="bg-yellow-note uppercase" style={{fontSize: '7.5px'}}>{evo?.obs_noite || '--'}</td>
+                      <td colSpan={15} className="bg-yellow-note uppercase" style={{fontSize: '7.5px'}}>{stripFisio(evo?.obs_noite)}</td>
                     </tr>
                   </tbody>
                 </table>
