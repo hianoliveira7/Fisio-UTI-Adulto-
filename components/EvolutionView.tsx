@@ -46,8 +46,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
   const [turnos, setTurnos] = useState<string[]>([]);
-  const [shiftEditors, setShiftEditors] = useState<{ [key: string]: string | null }>({ Matutino: null, Vespertino: null, Noturno: null });
-
   const [internalPosto, setInternalPosto] = useState<'A' | 'B'>(propPosto || 'A');
 
   const [doctorsList, setDoctorsList] = useState<any[]>([]);
@@ -213,36 +211,11 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
             setRecomendaMotoras(lastEvo.condutas_motoras || []);
             setRecomendaResp(lastEvo.condutas_resp || []);
             
-            const isToday = lastEvo.created_at && new Date(lastEvo.created_at).toDateString() === new Date().toDateString();
-            
-            const parseObs = (text: string | null) => {
-              if (!text) return { content: '', editor: null };
-              const match = text.match(/(.*?)(?:\n\n\[Editado por: (.*?)\])?\s*$/s);
-              if (match && match[2]) {
-                return { content: match[1], editor: match[2] };
-              }
-              return { content: text, editor: null };
-            };
-
-            const mat = parseObs(lastEvo.obs_matutino);
-            const ves = parseObs(lastEvo.obs_vespertino);
-            const noi = parseObs(lastEvo.obs_noite);
-
             setObs({
-              Matutino: mat.content,
-              Vespertino: ves.content,
-              Noturno: noi.content
+              Matutino: lastEvo.obs_matutino || '',
+              Vespertino: lastEvo.obs_vespertino || '',
+              Noturno: lastEvo.obs_noite || ''
             });
-
-            if (isToday) {
-              setShiftEditors({
-                Matutino: mat.editor,
-                Vespertino: ves.editor,
-                Noturno: noi.editor,
-              });
-            } else {
-              setShiftEditors({ Matutino: null, Vespertino: null, Noturno: null });
-            }
           }
         } catch (err) {
           console.error("Erro ao carregar dados para preenchimento:", err);
@@ -537,9 +510,9 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       forca_muscular: parseInt(mrcScore) || 0, 
       metas_motoras: metasMotoras, 
       metas_resp: metasResp,
-      obs_matutino: (obs['Matutino'] && turnos.includes('Matutino')) ? `${obs['Matutino']}\n\n[Editado por: ${currentUser?.full_name || 'Fisioterapeuta'}]` : (obs['Matutino'] || null), 
-      obs_vespertino: (obs['Vespertino'] && turnos.includes('Vespertino')) ? `${obs['Vespertino']}\n\n[Editado por: ${currentUser?.full_name || 'Fisioterapeuta'}]` : (obs['Vespertino'] || null),
-      obs_noite: (obs['Noturno'] && turnos.includes('Noturno')) ? `${obs['Noturno']}\n\n[Editado por: ${currentUser?.full_name || 'Fisioterapeuta'}]` : (obs['Noturno'] || null),
+      obs_matutino: (obs['Matutino'] && turnos.includes('Matutino')) ? obs['Matutino'] : (obs['Matutino'] || null), 
+      obs_vespertino: (obs['Vespertino'] && turnos.includes('Vespertino')) ? obs['Vespertino'] : (obs['Vespertino'] || null),
+      obs_noite: (obs['Noturno'] && turnos.includes('Noturno')) ? obs['Noturno'] : (obs['Noturno'] || null),
       /* Fix: Change tre_elegivel variable to treElegivel state variable */
       tre_elegivel: treElegivel, 
       data_tre: dataTre || null, 
@@ -1184,11 +1157,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                           <div className="flex items-center justify-between px-2">
                             <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest flex items-center gap-2">
                               {t}
-                              {shiftEditors[t] && (
-                                <span className="text-[8px] font-normal lowercase italic text-slate-400 dark:text-slate-500">
-                                  (última edição: {shiftEditors[t]})
-                                </span>
-                              )}
                             </label>
                             {turnos.includes(t) && <span className="text-[8px] font-bold bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 px-2 py-0.5 rounded-full uppercase">Selecionado</span>}
                           </div>
@@ -1214,11 +1182,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                             <div key={t} className="space-y-2">
                               <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest px-2 flex items-center gap-2">
                                 {t}
-                                {shiftEditors[t] && (
-                                  <span className="text-[8px] font-normal lowercase italic text-slate-400 dark:text-slate-500">
-                                    (última edição: {shiftEditors[t]})
-                                  </span>
-                                )}
                               </label>
                               <textarea 
                                 value={obs[t as keyof typeof obs] || ''} 
