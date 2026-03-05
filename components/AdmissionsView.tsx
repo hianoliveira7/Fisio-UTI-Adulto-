@@ -68,22 +68,33 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const [isLoadingList, setIsLoadingList] = useState(false);
   const [isOutcomeModalOpen, setIsOutcomeModalOpen] = useState(false);
   const [outcomePatient, setOutcomePatient] = useState<any | null>(null);
+  const [selectedOutcome, setSelectedOutcome] = useState<string | null>(null);
+  const [outcomeDate, setOutcomeDate] = useState(new Date().toISOString().split('T')[0]);
 
-  const handleOutcomeUpdate = async (outcome: string) => {
+  const handleOutcomeUpdate = async (outcome: string, date?: string) => {
     if (!outcomePatient) return;
     try {
       const isActive = outcome === 'CONTINUANTE' || outcome === 'Em Unidade';
-      await updateAdmission(outcomePatient.id, { 
+      const updatePayload: any = { 
         is_active: isActive
-      });
+      };
       
-      const now = new Date().toISOString();
+      if (!isActive && date) {
+        updatePayload.outcome_date = date;
+      } else if (isActive) {
+        updatePayload.outcome_date = null;
+      }
+
+      await updateAdmission(outcomePatient.id, updatePayload);
+      
+      const evolutionDate = date ? new Date(date + 'T12:00:00').toISOString() : new Date().toISOString();
+      
       await saveEvolution({
         admission_id: outcomePatient.id,
         posto: outcomePatient.posto,
         turno: 'Extraordinário',
         desfecho_plantao: outcome,
-        created_at: now,
+        created_at: evolutionDate,
         medico: 'SISTEMA',
         enfermeiro: 'SISTEMA',
         is_vm: outcomePatient.is_vm,
@@ -99,6 +110,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       setTimeout(() => setSuccess(false), 3000);
       setIsOutcomeModalOpen(false);
       setOutcomePatient(null);
+      setSelectedOutcome(null);
+      setOutcomeDate(new Date().toISOString().split('T')[0]);
       loadAdmissions(); // Refresh list
     } catch (err) {
       console.error(err);
@@ -894,7 +907,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       {/* Modal de Desfecho */}
       {isOutcomeModalOpen && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6">
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity" onClick={() => { setIsOutcomeModalOpen(false); setOutcomePatient(null); }}></div>
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity" onClick={() => { setIsOutcomeModalOpen(false); setOutcomePatient(null); setSelectedOutcome(null); }}></div>
           <div className="relative bg-white dark:bg-slate-900 rounded-[3rem] p-8 sm:p-10 max-w-lg w-full shadow-2xl border border-white/20 animate-fadeIn z-10 overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500"></div>
             
@@ -908,37 +921,76 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
               </div>
             </div>
             
-            <div className="grid grid-cols-2 gap-4 mb-10">
-              {[
-                { id: 'Alta', label: 'Alta Hospitalar', icon: 'fa-home', color: 'bg-blue-50 text-blue-600 border-blue-100 hover:bg-blue-600 hover:text-white', desc: 'Paciente liberado' },
-                { id: 'Óbito', label: 'Óbito', icon: 'fa-cross', color: 'bg-slate-50 text-slate-600 border-slate-100 hover:bg-slate-700 hover:text-white', desc: 'Falecimento' },
-                { id: 'Evasão', label: 'Evasão', icon: 'fa-running', color: 'bg-amber-50 text-amber-600 border-amber-100 hover:bg-amber-600 hover:text-white', desc: 'Saída não autorizada' },
-                { id: 'CONTINUANTE', label: 'Reativar', icon: 'fa-hospital-user', color: 'bg-emerald-50 text-emerald-600 border-emerald-100 hover:bg-emerald-600 hover:text-white', desc: 'Voltar para unidade' }
-              ].map(opt => (
-                <button 
-                  key={opt.id} 
-                  onClick={() => handleOutcomeUpdate(opt.id)}
-                  className={`group p-6 rounded-3xl border-2 transition-all flex flex-col items-center text-center gap-3 hover:scale-[1.02] active:scale-95 shadow-sm hover:shadow-xl ${opt.color}`}
-                >
-                  <i className={`fas ${opt.icon} text-2xl mb-1`}></i>
-                  <div className="space-y-0.5">
-                    <p className="font-black text-[11px] uppercase tracking-widest">{opt.label}</p>
-                    <p className="text-[9px] font-medium opacity-60 group-hover:opacity-100">{opt.desc}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
+            {!selectedOutcome ? (
+              <div className="grid grid-cols-2 gap-4 mb-10">
+                {[
+                  { id: 'Alta', label: 'Alta Hospitalar', icon: 'fa-home', color: 'bg-blue-50 text-blue-600 border-blue-100 hover:bg-blue-600 hover:text-white', desc: 'Paciente liberado' },
+                  { id: 'Óbito', label: 'Óbito', icon: 'fa-cross', color: 'bg-slate-50 text-slate-600 border-slate-100 hover:bg-slate-700 hover:text-white', desc: 'Falecimento' },
+                  { id: 'Evasão', label: 'Evasão', icon: 'fa-running', color: 'bg-amber-50 text-amber-600 border-amber-100 hover:bg-amber-600 hover:text-white', desc: 'Saída não autorizada' },
+                  { id: 'CONTINUANTE', label: 'Reativar', icon: 'fa-hospital-user', color: 'bg-emerald-50 text-emerald-600 border-emerald-100 hover:bg-emerald-600 hover:text-white', desc: 'Voltar para unidade' }
+                ].map(opt => (
+                  <button 
+                    key={opt.id} 
+                    onClick={() => {
+                      if (opt.id === 'CONTINUANTE') {
+                        handleOutcomeUpdate(opt.id);
+                      } else {
+                        setSelectedOutcome(opt.id);
+                      }
+                    }}
+                    className={`group p-6 rounded-3xl border-2 transition-all flex flex-col items-center text-center gap-3 hover:scale-[1.02] active:scale-95 shadow-sm hover:shadow-xl ${opt.color}`}
+                  >
+                    <i className={`fas ${opt.icon} text-2xl mb-1`}></i>
+                    <div className="space-y-0.5">
+                      <p className="font-black text-[11px] uppercase tracking-widest">{opt.label}</p>
+                      <p className="text-[9px] font-medium opacity-60 group-hover:opacity-100">{opt.desc}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-6 mb-10 animate-fadeIn">
+                <div className="p-6 bg-indigo-50 dark:bg-indigo-900/20 rounded-3xl border border-indigo-100 dark:border-indigo-800">
+                  <label className="text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mb-3 block">Data do Desfecho ({selectedOutcome})</label>
+                  <input 
+                    type="date" 
+                    value={outcomeDate}
+                    onChange={(e) => setOutcomeDate(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 outline-none text-slate-800 dark:text-slate-100 font-bold"
+                  />
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-3 font-medium italic">Informe a data exata em que ocorreu o desfecho para precisão dos indicadores.</p>
+                </div>
+                
+                <div className="flex gap-3">
+                  <button 
+                    onClick={() => setSelectedOutcome(null)}
+                    className="flex-1 py-4 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-xs uppercase rounded-2xl transition-all"
+                  >
+                    Voltar
+                  </button>
+                  <button 
+                    onClick={() => handleOutcomeUpdate(selectedOutcome, outcomeDate)}
+                    className="flex-[2] py-4 bg-indigo-600 text-white font-bold text-xs uppercase rounded-2xl shadow-lg hover:bg-indigo-700 transition-all"
+                  >
+                    Confirmar Desfecho
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="flex gap-4">
-              <button 
-                onClick={() => {
-                  setIsOutcomeModalOpen(false);
-                  setOutcomePatient(null);
-                }}
-                className="flex-1 py-4 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black text-[10px] uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-slate-700 rounded-2xl transition-all"
-              >
-                Cancelar
-              </button>
+              {!selectedOutcome && (
+                <button 
+                  onClick={() => {
+                    setIsOutcomeModalOpen(false);
+                    setOutcomePatient(null);
+                    setSelectedOutcome(null);
+                  }}
+                  className="flex-1 py-4 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black text-[10px] uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-slate-700 rounded-2xl transition-all"
+                >
+                  Cancelar
+                </button>
+              )}
             </div>
           </div>
         </div>,

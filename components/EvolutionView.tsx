@@ -537,9 +537,9 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       forca_muscular: parseInt(mrcScore) || 0, 
       metas_motoras: metasMotoras, 
       metas_resp: metasResp,
-      obs_matutino: obs['Matutino'] || null, 
-      obs_vespertino: obs['Vespertino'] || null,
-      obs_noite: obs['Noturno'] || null,
+      obs_matutino: (obs['Matutino'] && turnos.includes('Matutino')) ? `${obs['Matutino']}\n\n[Editado por: ${currentUser?.full_name || 'Fisioterapeuta'}]` : (obs['Matutino'] || null), 
+      obs_vespertino: (obs['Vespertino'] && turnos.includes('Vespertino')) ? `${obs['Vespertino']}\n\n[Editado por: ${currentUser?.full_name || 'Fisioterapeuta'}]` : (obs['Vespertino'] || null),
+      obs_noite: (obs['Noturno'] && turnos.includes('Noturno')) ? `${obs['Noturno']}\n\n[Editado por: ${currentUser?.full_name || 'Fisioterapeuta'}]` : (obs['Noturno'] || null),
       /* Fix: Change tre_elegivel variable to treElegivel state variable */
       tre_elegivel: treElegivel, 
       data_tre: dataTre || null, 
@@ -1182,7 +1182,14 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                       {['Matutino', 'Vespertino', 'Noturno'].map(t => (
                         <div key={t} className="space-y-3">
                           <div className="flex items-center justify-between px-2">
-                            <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest">{t}</label>
+                            <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest flex items-center gap-2">
+                              {t}
+                              {shiftEditors[t] && (
+                                <span className="text-[8px] font-normal lowercase italic text-slate-400 dark:text-slate-500">
+                                  (última edição: {shiftEditors[t]})
+                                </span>
+                              )}
+                            </label>
                             {turnos.includes(t) && <span className="text-[8px] font-bold bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 px-2 py-0.5 rounded-full uppercase">Selecionado</span>}
                           </div>
                           <textarea 
@@ -1205,7 +1212,14 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                         <div className="space-y-4">
                           {turnos.map(t => (
                             <div key={t} className="space-y-2">
-                              <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest px-2">{t}</label>
+                              <label className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest px-2 flex items-center gap-2">
+                                {t}
+                                {shiftEditors[t] && (
+                                  <span className="text-[8px] font-normal lowercase italic text-slate-400 dark:text-slate-500">
+                                    (última edição: {shiftEditors[t]})
+                                  </span>
+                                )}
+                              </label>
                               <textarea 
                                 value={obs[t as keyof typeof obs] || ''} 
                                 onChange={e => setObs({...obs, [t]: e.target.value})} 
