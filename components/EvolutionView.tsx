@@ -95,6 +95,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
   const [recomendaResp, setRecomendaResp] = useState<string[]>([]);
 
   const [novaIntubacao, setNovaIntubacao] = useState<boolean | null>(null);
+  const [motivoNovaIntubacao, setMotivoNovaIntubacao] = useState('');
   const [isReintubacao, setIsReintubacao] = useState<boolean | null>(null);
   const [motivoReintubacao, setMotivoReintubacao] = useState('');
   const [isFalhaExtubacaoReint, setIsFalhaExtubacaoReint] = useState<boolean | null>(null);
@@ -530,6 +531,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       condutas_resp: recomendaResp, 
       created_at: now,
       nova_intubacao: novaIntubacao === true,
+      motivo_nova_intubacao: motivoNovaIntubacao || null,
       is_reintubacao: isReintubacao === true,
       motivo_reintubacao: motivoReintubacao || null,
       is_falha_extubacao_reint: isFalhaExtubacaoReint === true
@@ -591,11 +593,11 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     if (houveAspiracao || motivoFimVM === 'Extubação acidental') sbar += `EXTUBAÇÃO ACIDENTAL: Sim\n`;
     
     if (novaIntubacao) {
-      sbar += `NOVA INTUBAÇÃO: Sim\n`;
-      if (isReintubacao) {
-        sbar += `REINTUBAÇÃO: Sim ${motivoReintubacao ? '(' + motivoReintubacao + ')' : ''}\n`;
-        if (isFalhaExtubacaoReint) sbar += `FALHA DE EXTUBAÇÃO RELACIONADA: Sim\n`;
-      }
+      sbar += `NOVA INTUBAÇÃO: Sim ${motivoNovaIntubacao ? '(' + motivoNovaIntubacao + ')' : ''}\n`;
+    }
+    if (isReintubacao) {
+      sbar += `REINTUBAÇÃO: Sim ${motivoReintubacao ? '(' + motivoReintubacao + ')' : ''}\n`;
+      if (isFalhaExtubacaoReint) sbar += `FALHA DE EXTUBAÇÃO RELACIONADA: Sim\n`;
     }
 
     sbar += `\n${divider}EVOLUÇÃO E CONDUTA\n${divider}`;
@@ -661,6 +663,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     setRecomendaMotoras([]);
     setRecomendaResp([]);
     setNovaIntubacao(null);
+    setMotivoNovaIntubacao('');
     setIsReintubacao(null);
     setMotivoReintubacao('');
     setIsFalhaExtubacaoReint(null);
@@ -1029,11 +1032,57 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                         {isVM && (
                           <>
                             <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                                <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Reintubação neste plantão?</p>
-                                <div className="flex gap-4 mb-4">
-                                    <button type="button" onClick={() => { setIsReintubacao(true); setNovaIntubacao(true); appendOccurrenceToObs("- Reintubação realizada."); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${isReintubacao === true ? 'bg-rose-100 dark:bg-rose-900/40 border-rose-500 text-rose-700 dark:text-rose-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                    <button type="button" onClick={() => { setIsReintubacao(false); setMotivoReintubacao(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${isReintubacao === false ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
-                                </div>
+                                <label className="flex items-center gap-3 cursor-pointer group mb-4">
+                                    <input 
+                                        type="checkbox" 
+                                        checked={novaIntubacao === true} 
+                                        onChange={(e) => {
+                                            const checked = e.target.checked;
+                                            setNovaIntubacao(checked);
+                                            if (checked) {
+                                                appendOccurrenceToObs("- Nova Intubação realizada.");
+                                            } else {
+                                                setMotivoNovaIntubacao('');
+                                            }
+                                        }}
+                                        className="w-6 h-6 rounded-lg border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500 transition-all"
+                                    />
+                                    <span className="font-bold text-xs uppercase text-slate-700 dark:text-slate-200 group-hover:text-rose-600 transition-colors">Houve Nova Intubação neste plantão?</span>
+                                </label>
+                                {novaIntubacao === true && (
+                                    <div className="space-y-4 animate-fadeIn">
+                                        <select value={motivoNovaIntubacao} onChange={e => { setMotivoNovaIntubacao(e.target.value); appendOccurrenceToObs(`- Motivo da Intubação: ${e.target.value}`); }} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
+                                            <option value="">Selecione o motivo da intubação...</option>
+                                            <option value="Insuficiência Respiratória Aguda">Insuficiência Respiratória Aguda</option>
+                                            <option value="Rebaixamento de Nível de Consciência">Rebaixamento de Nível de Consciência</option>
+                                            <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
+                                            <option value="Proteção de Via Aérea">Proteção de Via Aérea</option>
+                                            <option value="Pós-Operatório Imediato">Pós-Operatório Imediato</option>
+                                            <option value="Parada Cardiorrespiratória">Parada Cardiorrespiratória</option>
+                                            <option value="Outros">Outros</option>
+                                        </select>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
+                                <label className="flex items-center gap-3 cursor-pointer group mb-4">
+                                    <input 
+                                        type="checkbox" 
+                                        checked={isReintubacao === true} 
+                                        onChange={(e) => {
+                                            const checked = e.target.checked;
+                                            setIsReintubacao(checked);
+                                            if (checked) {
+                                                appendOccurrenceToObs("- Reintubação realizada.");
+                                            } else {
+                                                setMotivoReintubacao('');
+                                            }
+                                        }}
+                                        className="w-6 h-6 rounded-lg border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500 transition-all"
+                                    />
+                                    <span className="font-bold text-xs uppercase text-slate-700 dark:text-slate-200 group-hover:text-rose-600 transition-colors">Houve Reintubação neste plantão?</span>
+                                </label>
                                 {isReintubacao === true && (
                                     <div className="space-y-4 animate-fadeIn">
                                         <select value={motivoReintubacao} onChange={e => { setMotivoReintubacao(e.target.value); appendOccurrenceToObs(`- Motivo da Reintubação: ${e.target.value}`); }} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
@@ -1069,11 +1118,21 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                                 )}
                             </div>
                             <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
-                                <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">Houve Extubação/Fim de VM?</p>
-                                <div className="flex gap-4 mb-4">
-                                    <button type="button" onClick={() => setFimVM(true)} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === true ? 'bg-emerald-100 dark:bg-emerald-900/40 border-emerald-500 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>SIM</button>
-                                    <button type="button" onClick={() => { setFimVM(false); setMotivoFimVM(''); }} className={`flex-1 py-3 rounded-xl font-bold text-xs border transition-all ${fimVM === false ? 'bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>NÃO</button>
-                                </div>
+                                <label className="flex items-center gap-3 cursor-pointer group mb-4">
+                                    <input 
+                                        type="checkbox" 
+                                        checked={fimVM === true} 
+                                        onChange={(e) => {
+                                            const checked = e.target.checked;
+                                            setFimVM(checked);
+                                            if (!checked) {
+                                                setMotivoFimVM('');
+                                            }
+                                        }}
+                                        className="w-6 h-6 rounded-lg border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500 transition-all"
+                                    />
+                                    <span className="font-bold text-xs uppercase text-slate-700 dark:text-slate-200 group-hover:text-emerald-600 transition-colors">Houve Extubação/Fim de VM?</span>
+                                </label>
                                 {fimVM === true && (
                                     <select value={motivoFimVM} onChange={e => { 
                                         const val = e.target.value;

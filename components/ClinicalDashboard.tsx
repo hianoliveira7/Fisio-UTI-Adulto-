@@ -144,6 +144,43 @@ const ReintubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
     );
 };
 
+const IntubationModal = ({ isOpen, onClose, breakdown, total }: any) => {
+    if (!isOpen) return null;
+    return createPortal(
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
+                <div className="flex justify-between items-center mb-6">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shadow-sm">
+                            <i className="fas fa-plus-circle"></i>
+                        </div>
+                        <h3 className="text-xl font-bold">Resumo de Intubações</h3>
+                    </div>
+                    <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition-all"><i className="fas fa-times"></i></button>
+                </div>
+                <div className="space-y-4">
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total de Intubações (Novas)</p>
+                        <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{total}</p>
+                    </div>
+                    <div className="space-y-3 pt-2">
+                        {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown).map(([key, val]: any) => (
+                            <div key={key} className="flex justify-between items-center p-4 bg-white dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-800">
+                                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
+                                <span className="px-3 py-1 bg-rose-50 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400 rounded-lg font-black text-sm">{val}</span>
+                            </div>
+                        )) : (
+                          <p className="text-center py-6 text-slate-400 italic text-sm">Nenhum motivo detalhado registrado.</p>
+                        )}
+                    </div>
+                </div>
+                <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
+            </div>
+        </div>,
+        document.body
+    );
+};
+
 const CensusModal = ({ isOpen, onClose, data }: any) => {
   const [modalTab, setModalTab] = useState<'geral' | 'calendario'>('calendario');
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
@@ -258,11 +295,60 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
   );
 };
 
+const TreFailModal = ({ isOpen, onClose, breakdown }: any) => {
+    if (!isOpen) return null;
+    const total = Object.values(breakdown || {}).reduce((acc: number, curr: any) => acc + curr, 0);
+    
+    return createPortal(
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
+                <div className="flex justify-between items-center mb-6">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shadow-sm">
+                            <i className="fas fa-exclamation-triangle"></i>
+                        </div>
+                        <h3 className="text-xl font-bold">Motivos de TRE não realizado</h3>
+                    </div>
+                    <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition-all"><i className="fas fa-times"></i></button>
+                </div>
+                <div className="space-y-4">
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total de Ocorrências</p>
+                        <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{total}</p>
+                    </div>
+                    <div className="space-y-3 pt-2">
+                        {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown).map(([key, val]: any) => {
+                            const percentage = total > 0 ? Math.round((val / total) * 100) : 0;
+                            return (
+                                <div key={key} className="space-y-2 p-4 bg-white dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-800">
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
+                                        <span className="text-xs font-black text-indigo-600">{val} ({percentage}%)</span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                        <div className="h-full bg-indigo-500 rounded-full transition-all duration-1000" style={{ width: `${percentage}%` }}></div>
+                                    </div>
+                                </div>
+                            );
+                        }) : (
+                          <p className="text-center py-6 text-slate-400 italic text-sm">Nenhum motivo registrado.</p>
+                        )}
+                    </div>
+                </div>
+                <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
+            </div>
+        </div>,
+        document.body
+    );
+};
+
 const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
-  const [showCensusModal, setShowCensusModal] = useState(false);
-  const [showExtubationModal, setShowExtubationModal] = useState(false);
-  const [showReintubationModal, setShowReintubationModal] = useState(false);
-  const [showFailureModal, setShowFailureModal] = useState(false);
+    const [showCensusModal, setShowCensusModal] = useState(false);
+    const [showExtubationModal, setShowExtubationModal] = useState(false);
+    const [showIntubationModal, setShowIntubationModal] = useState(false);
+    const [showReintubationModal, setShowReintubationModal] = useState(false);
+    const [showFailureModal, setShowFailureModal] = useState(false);
+    const [showTreFailModal, setShowTreFailModal] = useState(false);
   
   const [filterPosto, setFilterPosto] = useState('todos');
   const [filterOutcome, setFilterOutcome] = useState('todos');
@@ -305,6 +391,17 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         breakdown={data.respSpec.reintMotives}
         total={totalReintubations}
       />
+      <IntubationModal 
+        isOpen={showIntubationModal} 
+        onClose={() => setShowIntubationModal(false)} 
+        breakdown={data.respSpec.intubationMotives}
+        total={data.respSpec.intubations}
+      />
+      <TreFailModal 
+        isOpen={showTreFailModal} 
+        onClose={() => setShowTreFailModal(false)} 
+        breakdown={data.respSpec.treFailMotives}
+      />
       
       {/* 1. Respiratórios Específicos */}
       <section className="space-y-6">
@@ -312,7 +409,14 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
           <i className="fas fa-lungs-virus"></i> Análise Respiratória Crítica
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6">
-          <DataCard title="Intubações" value={data.respSpec.intubations} icon="fa-plus-circle" color="bg-rose-50 text-rose-500" />
+          <DataCard 
+            title="Intubações" 
+            value={data.respSpec.intubations} 
+            icon="fa-plus-circle" 
+            color="bg-rose-50 text-rose-500" 
+            subValue="Clique p/ detalhar"
+            onClick={() => setShowIntubationModal(true)}
+          />
           <DataCard 
             title="Extubações" 
             value={data.respSpec.extubations} 
@@ -341,23 +445,40 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-1 gap-6">
-           <div className="bg-slate-900 p-8 rounded-[2.5rem] text-white shadow-xl">
+           <div 
+             onClick={() => setShowTreFailModal(true)}
+             className="bg-slate-900 p-8 rounded-[2.5rem] text-white shadow-xl cursor-pointer hover:ring-2 hover:ring-indigo-500 transition-all group"
+           >
               <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-6 flex justify-between">
                  <span>TRE - Análise de Falhas</span>
-                 <i className="fas fa-stethoscope"></i>
+                 <div className="flex items-center gap-2">
+                    <span className="text-[8px] opacity-0 group-hover:opacity-100 transition-opacity">Clique para detalhar</span>
+                    <i className="fas fa-stethoscope"></i>
+                 </div>
               </h4>
               <div className="mb-6 flex items-center gap-4 p-4 bg-white/5 rounded-2xl">
                  <p className="text-[10px] font-bold opacity-60">TEMPO MÉDIO VM ATÉ 1º TRE</p>
                  <p className="text-2xl font-black">{data.respSpec.avgTimeToTre} dias</p>
               </div>
-              <div className="space-y-2">
-                <p className="text-[9px] font-black text-slate-500 uppercase mb-2">Motivos de TRE não realizado:</p>
-                {Object.entries(data.respSpec.treFailMotives).map(([m, v]: any) => (
-                  <div key={m} className="flex justify-between text-xs py-1 border-b border-white/10">
-                    <span className="opacity-70">{m}</span>
-                    <span className="font-black text-indigo-400">{v}</span>
-                  </div>
-                ))}
+              <div className="space-y-4">
+                <p className="text-[9px] font-black text-slate-500 uppercase mb-2">Motivos de TRE não realizado (Gráfico):</p>
+                {Object.entries(data.respSpec.treFailMotives).length > 0 ? Object.entries(data.respSpec.treFailMotives).map(([m, v]: any) => {
+                  const total = Object.values(data.respSpec.treFailMotives).reduce((a: any, b: any) => a + b, 0) as number;
+                  const pct = total > 0 ? Math.round((v / total) * 100) : 0;
+                  return (
+                    <div key={m} className="space-y-1">
+                      <div className="flex justify-between text-[10px] font-bold uppercase">
+                        <span className="opacity-70 truncate pr-4">{m}</span>
+                        <span className="text-indigo-400">{v}</span>
+                      </div>
+                      <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
+                        <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${pct}%` }}></div>
+                      </div>
+                    </div>
+                  );
+                }) : (
+                  <p className="text-xs text-slate-500 italic">Nenhum registro de falha de TRE.</p>
+                )}
               </div>
            </div>
         </div>

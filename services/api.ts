@@ -197,7 +197,14 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     return d >= startDate && d <= endDate;
   });
 
-  const intubations = periodEvos.filter(e => e.nova_intubacao).length;
+  const intubationsEvos = periodEvos.filter(e => e.nova_intubacao);
+  const intubations = intubationsEvos.length;
+  const intubationMotives: Record<string, number> = {};
+  intubationsEvos.forEach(e => {
+    const motive = e.motivo_nova_intubacao || 'Outros / Não Especificado';
+    intubationMotives[motive] = (intubationMotives[motive] || 0) + 1;
+  });
+
   const extubationsEvos = periodEvos.filter(e => e.fim_vm);
   const extubations = extubationsEvos.length;
   const extubationsBreakdown: Record<string, number> = {
@@ -225,7 +232,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
 
   const reintMotives: Record<string, number> = {};
   periodEvos.filter(e => e.is_reintubacao).forEach(e => {
-    const motive = e.motivo_falha_ext || 'Outros / Não Especificado';
+    const motive = e.motivo_reintubacao || 'Outros / Não Especificado';
     reintMotives[motive] = (reintMotives[motive] || 0) + 1;
   });
 
@@ -435,6 +442,8 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   const avgImsChange = patientsWithImsData > 0 ? (totalImsChange / patientsWithImsData).toFixed(1) : "0";
   const avgMrcChange = patientsWithMrcData > 0 ? (totalMrcChange / patientsWithMrcData).toFixed(1) : "0";
 
+  const lastEvosByPatient = Array.from(periodEvos.reduce((acc, e) => acc.set(e.admission_id, e), new Map()).values());
+
   return {
     periodLabel: `${new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(startDate)} ${year}`,
     month,
@@ -451,6 +460,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     },
     respSpec: { 
         intubations, 
+        intubationMotives,
         extubations, 
         extubationsBreakdown,
         failures, 
@@ -463,8 +473,8 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     },
     respSupport: { 
       totalIntubated: admissions.filter(a => a.is_vm).length, 
-      totalTqt: periodEvos.filter(e => e.tipo_via_aerea === 'TQT').length, 
-      tqtArAmbiente: periodEvos.filter(e => e.tqt_ar_ambiente).length, 
+      totalTqt: lastEvosByPatient.filter((e: any) => e.tipo_via_aerea === 'TQT').length, 
+      tqtArAmbiente: lastEvosByPatient.filter((e: any) => e.tqt_ar_ambiente).length, 
       vniTotalPatients: new Set(periodEvos.filter(e => e.outro_disp?.includes('VNI')).map(e => e.admission_id)).size, 
       vniUsageCount: periodEvos.filter(e => e.outro_disp?.includes('VNI')).length, 
       o2Interfaces: periodEvos.filter(e => e.outro_disp && !e.outro_disp.includes('Ar Ambiente') && !e.is_vm).reduce((acc: any, e) => {
