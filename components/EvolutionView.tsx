@@ -622,7 +622,6 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       condutas_resp: recomendaResp, 
       created_at: now,
       nova_intubacao: novaIntubacao === true,
-      motivo_nova_intubacao: motivoNovaIntubacao || null,
       is_reintubacao: isReintubacao === true,
       motivo_reintubacao: motivoReintubacao || null,
       is_falha_extubacao_reint: isFalhaExtubacaoReint === true
