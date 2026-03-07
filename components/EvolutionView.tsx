@@ -102,6 +102,40 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
   const [tipoViaAerea, setTipoViaAerea] = useState<'TOT' | 'TQT' | ''>('');
   const [tqtArAmbiente, setTqtArAmbiente] = useState<boolean>(false);
   const [showAllShifts, setShowAllShifts] = useState(false);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+
+  const handleSaveDraft = () => {
+    if (!selectedPatient) return;
+    setIsSavingDraft(true);
+    try {
+      const draftData = {
+        medico, enfermeiro, metasMotoras, metasResp, isSedated, rass, glasgow,
+        ritmoCardiaco, hemodinamica, dvas, isVM, modoVM, parametrosVM,
+        hasOutroDisp, qualDisp, marcadoresResp, padraoResp, spo2, esforcoResp,
+        auscultaPulmonar, examesImagem, raioX, nivelIndependencia, imsScore,
+        mrcScore, obs, treElegivel, dataTre, motivoNaoTre, fimVM, motivoFimVM,
+        falhaExtubacao, motivoFalhaExt, houveAspiracao, dataAspiracao,
+        desfechoPlantao, dataDesfecho, recomendaMotoras, recomendaResp,
+        novaIntubacao, motivoNovaIntubacao, isReintubacao, motivoReintubacao,
+        isFalhaExtubacaoReint, tipoViaAerea, tqtArAmbiente, turnos
+      };
+      localStorage.setItem(`evolution_draft_${selectedPatient.id}`, JSON.stringify(draftData));
+      // Feedback visual temporário
+      const btns = ['btn-save-draft', 'btn-save-draft-main'];
+      btns.forEach(id => {
+        const btn = document.getElementById(id);
+        if (btn) {
+          const originalText = btn.innerHTML;
+          btn.innerHTML = '<i class="fas fa-check mr-2"></i> Salvo!';
+          setTimeout(() => { btn.innerHTML = originalText; }, 2000);
+        }
+      });
+    } catch (err) {
+      console.error("Erro ao salvar rascunho:", err);
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
 
   useEffect(() => {
     const loadInitialData = async () => {
@@ -217,6 +251,63 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
               Vespertino: lastEvo.obs_vespertino || '',
               Noturno: lastEvo.obs_noite || ''
             });
+          }
+
+          // 3. Verifica se existe rascunho salvo localmente para este paciente
+          const savedDraft = localStorage.getItem(`evolution_draft_${selectedPatient.id}`);
+          if (savedDraft) {
+            try {
+              const draft = JSON.parse(savedDraft);
+              if (draft.medico !== undefined) setMedico(draft.medico);
+              if (draft.enfermeiro !== undefined) setEnfermeiro(draft.enfermeiro);
+              if (draft.metasMotoras !== undefined) setMetasMotoras(draft.metasMotoras);
+              if (draft.metasResp !== undefined) setMetasResp(draft.metasResp);
+              if (draft.isSedated !== undefined) setIsSedated(draft.isSedated);
+              if (draft.rass !== undefined) setRass(draft.rass);
+              if (draft.glasgow !== undefined) setGlasgow(draft.glasgow);
+              if (draft.ritmoCardiaco !== undefined) setRitmoCardiaco(draft.ritmoCardiaco);
+              if (draft.hemodinamica !== undefined) setHemodinamica(draft.hemodinamica);
+              if (draft.dvas !== undefined) setDvas(draft.dvas);
+              if (draft.isVM !== undefined) setIsVM(draft.isVM);
+              if (draft.modoVM !== undefined) setModoVM(draft.modoVM);
+              if (draft.parametrosVM !== undefined) setParametrosVM(draft.parametrosVM);
+              if (draft.hasOutroDisp !== undefined) setHasOutroDisp(draft.hasOutroDisp);
+              if (draft.qualDisp !== undefined) setQualDisp(draft.qualDisp);
+              if (draft.marcadoresResp !== undefined) setMarcadoresResp(draft.marcadoresResp);
+              if (draft.padraoResp !== undefined) setPadraoResp(draft.padraoResp);
+              if (draft.spo2 !== undefined) setSpo2(draft.spo2);
+              if (draft.esforcoResp !== undefined) setEsforcoResp(draft.esforcoResp);
+              if (draft.auscultaPulmonar !== undefined) setAuscultaPulmonar(draft.auscultaPulmonar);
+              if (draft.examesImagem !== undefined) setExamesImagem(draft.examesImagem);
+              if (draft.raioX !== undefined) setRaioX(draft.raioX);
+              if (draft.nivelIndependencia !== undefined) setNivelIndependencia(draft.nivelIndependencia);
+              if (draft.imsScore !== undefined) setImsScore(draft.imsScore);
+              if (draft.mrcScore !== undefined) setMrcScore(draft.mrcScore);
+              if (draft.obs !== undefined) setObs(draft.obs);
+              if (draft.treElegivel !== undefined) setTreElegivel(draft.treElegivel);
+              if (draft.dataTre !== undefined) setDataTre(draft.dataTre);
+              if (draft.motivoNaoTre !== undefined) setMotivoNaoTre(draft.motivoNaoTre);
+              if (draft.fimVM !== undefined) setFimVM(draft.fimVM);
+              if (draft.motivoFimVM !== undefined) setMotivoFimVM(draft.motivoFimVM);
+              if (draft.falhaExtubacao !== undefined) setFalhaExtubacao(draft.falhaExtubacao);
+              if (draft.motivoFalhaExt !== undefined) setMotivoFalhaExt(draft.motivoFalhaExt);
+              if (draft.houveAspiracao !== undefined) setHouveAspiracao(draft.houveAspiracao);
+              if (draft.dataAspiracao !== undefined) setDataAspiracao(draft.dataAspiracao);
+              if (draft.desfechoPlantao !== undefined) setDesfechoPlantao(draft.desfechoPlantao);
+              if (draft.dataDesfecho !== undefined) setDataDesfecho(draft.dataDesfecho);
+              if (draft.recomendaMotoras !== undefined) setRecomendaMotoras(draft.recomendaMotoras);
+              if (draft.recomendaResp !== undefined) setRecomendaResp(draft.recomendaResp);
+              if (draft.novaIntubacao !== undefined) setNovaIntubacao(draft.novaIntubacao);
+              if (draft.motivoNovaIntubacao !== undefined) setMotivoNovaIntubacao(draft.motivoNovaIntubacao);
+              if (draft.isReintubacao !== undefined) setIsReintubacao(draft.isReintubacao);
+              if (draft.motivoReintubacao !== undefined) setMotivoReintubacao(draft.motivoReintubacao);
+              if (draft.isFalhaExtubacaoReint !== undefined) setIsFalhaExtubacaoReint(draft.isFalhaExtubacaoReint);
+              if (draft.tipoViaAerea !== undefined) setTipoViaAerea(draft.tipoViaAerea);
+              if (draft.tqtArAmbiente !== undefined) setTqtArAmbiente(draft.tqtArAmbiente);
+              if (draft.turnos !== undefined) setTurnos(draft.turnos);
+            } catch (e) {
+              console.error("Erro ao carregar rascunho:", e);
+            }
           }
         } catch (err) {
           console.error("Erro ao carregar dados para preenchimento:", err);
@@ -548,6 +639,10 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 
           await updateAdmission(selectedPatient.id, { data_extubacao: now }); 
       }
+
+      // Limpa o rascunho após salvar com sucesso
+      localStorage.removeItem(`evolution_draft_${selectedPatient.id}`);
+
       setReportText(generateSBAR());
       setShowReport(true);
     } catch (err: any) {
@@ -715,9 +810,20 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                     <p className="text-[9px] font-black text-indigo-100 uppercase tracking-widest mt-0.5">Leito {selectedPatient.leito} • Posto {selectedPatient.posto}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-3 px-3 py-1 bg-white/10 rounded-full border border-white/10">
-                  <i className="fas fa-clock text-[9px] opacity-70"></i>
-                  <span className="text-[9px] font-black uppercase tracking-widest">{turnos.join(', ') || 'Turno não definido'}</span>
+                <div className="flex items-center gap-2">
+                  <button 
+                    type="button" 
+                    id="btn-save-draft"
+                    onClick={handleSaveDraft}
+                    className="flex items-center gap-2 px-4 py-1.5 bg-white/20 hover:bg-white/30 rounded-full border border-white/20 transition-all text-[9px] font-black uppercase tracking-widest"
+                  >
+                    <i className="fas fa-save"></i>
+                    Salvar Rascunho
+                  </button>
+                  <div className="flex items-center gap-3 px-3 py-1.5 bg-white/10 rounded-full border border-white/10">
+                    <i className="fas fa-clock text-[9px] opacity-70"></i>
+                    <span className="text-[9px] font-black uppercase tracking-widest">{turnos.join(', ') || 'Turno não definido'}</span>
+                  </div>
                 </div>
               </div>
             )}
@@ -789,6 +895,17 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                   </div>
                   {selectedPatient && (
                     <div className="space-y-8 animate-fadeIn">
+                      <div className="flex justify-end">
+                        <button 
+                          type="button" 
+                          id="btn-save-draft-main"
+                          onClick={handleSaveDraft}
+                          className="flex items-center gap-2 px-6 py-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow-md transition-all text-[10px] font-black uppercase tracking-widest"
+                        >
+                          <i className="fas fa-save"></i>
+                          Salvar Rascunho
+                        </button>
+                      </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-8 border-t border-slate-100 dark:border-slate-700">
                         <div className="space-y-1.5">
                           <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest ml-1">Médico Responsável</label>
