@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient, deleteAdmission, saveEvolution } from '../services/api';
+import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient, deleteAdmission, saveEvolution, fetchActivePatientByBed } from '../services/api';
 import { UserProfile } from '../types';
 
 interface Props {
@@ -64,6 +64,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   
   const [searchQuery, setSearchQuery] = useState('');
   const [searchPosto, setSearchPosto] = useState('todos');
+  const [searchLeito, setSearchLeito] = useState('todos');
+  const [searchStatus, setSearchStatus] = useState<'ativos' | 'todos'>('ativos');
   const [admissionsList, setAdmissionsList] = useState<any[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(false);
   const [isOutcomeModalOpen, setIsOutcomeModalOpen] = useState(false);
@@ -164,7 +166,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
 
   useEffect(() => {
     if (activeTab === 'search') loadAdmissions();
-  }, [activeTab, searchQuery, searchPosto]);
+  }, [activeTab, searchQuery, searchPosto, searchLeito, searchStatus]);
 
   useEffect(() => {
     const checkDuplicate = async () => {
@@ -202,7 +204,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const loadAdmissions = async () => {
     setIsLoadingList(true);
     try {
-      const data = await fetchAdmissions(searchQuery, searchPosto);
+      const data = await fetchAdmissions(searchQuery, searchPosto, searchStatus === 'ativos', searchLeito);
       setAdmissionsList(data || []);
     } catch (err) {
       console.error("Erro ao buscar admissões:", err);
@@ -310,6 +312,22 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
 
     // Verificação de duplicidade antes de salvar novo registro
     if (!editingId) {
+      // 1. Verificar se o leito já está ocupado por um paciente ativo
+      try {
+        const occupied = await fetchActivePatientByBed(posto, leito);
+        if (occupied) {
+          const confirmOutcome = window.confirm(`BLOQUEIO DE ADMISSÃO: O leito ${leito} (Posto ${posto}) já está ocupado por ${occupied.patient_name}. \n\nNão é permitido admitir um novo paciente sem antes registrar o desfecho do paciente anterior. \n\nDeseja registrar o desfecho de ${occupied.patient_name} agora?`);
+          if (confirmOutcome) {
+            setOutcomePatient(occupied);
+            setIsOutcomeModalOpen(true);
+          }
+          setIsSubmitting(false);
+          return;
+        }
+      } catch (err) {
+        console.error("Erro ao verificar ocupação do leito:", err);
+      }
+
       const existing = await findExistingPatient(patientName, birthDate);
       if (existing) {
         const confirm = window.confirm(`O paciente "${existing.patient_name}" já possui registro. Deseja atualizar o registro existente em vez de criar um novo?`);
@@ -836,6 +854,28 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                   {[1, 2, 3, 4, 5].map(p => (
                     <option key={p} value={p.toString()}>Posto {p}</option>
                   ))}
+                </select>
+              </div>
+              <div className="w-full md:w-48">
+                <select 
+                  value={searchLeito} 
+                  onChange={e => setSearchLeito(e.target.value)}
+                  className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-slate-800 dark:text-slate-100 font-bold appearance-none"
+                >
+                  <option value="todos">Todos os Leitos</option>
+                  {Array.from({ length: 10 }, (_, i) => i + 1).map(l => (
+                    <option key={l} value={l.toString()}>Leito {l}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="w-full md:w-48">
+                <select 
+                  value={searchStatus} 
+                  onChange={e => setSearchStatus(e.target.value as any)}
+                  className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-slate-800 dark:text-slate-100 font-bold appearance-none"
+                >
+                  <option value="ativos">Apenas Ativos</option>
+                  <option value="todos">Todos os Registros</option>
                 </select>
               </div>
             </div>

@@ -60,6 +60,9 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [auditFilterStatus, setAuditFilterStatus] = useState<'todos' | 'pendentes' | 'completos' | 'criticos'>('todos');
   const [auditFilterProf, setAuditFilterProf] = useState('todos');
   const [auditFilterField, setAuditFilterField] = useState('todos');
+  const [auditFilterPosto, setAuditFilterPosto] = useState('todos');
+  const [auditFilterLeito, setAuditFilterLeito] = useState('todos');
+  const [auditFilterDesfecho, setAuditFilterDesfecho] = useState('todos');
 
   const [muralTitle, setMuralTitle] = useState('');
   const [muralMsg, setMuralMsg] = useState('');
@@ -188,17 +191,44 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
       const matchesSearch = adm.patient_name.toLowerCase().includes(auditSearch.toLowerCase());
       const matchesProf = auditFilterProf === 'todos' || adm.creator_name === auditFilterProf;
       const matchesField = auditFilterField === 'todos' || adm.missing_fields.includes(auditFilterField);
+      const matchesPosto = auditFilterPosto === 'todos' || adm.posto === auditFilterPosto;
+      const matchesLeito = auditFilterLeito === 'todos' || adm.leito === auditFilterLeito;
+      const matchesDesfecho = auditFilterDesfecho === 'todos' || adm.status === auditFilterDesfecho;
       
       let matchesStatus = true;
       if (auditFilterStatus === 'pendentes') matchesStatus = adm.progress < 100;
       else if (auditFilterStatus === 'completos') matchesStatus = adm.progress === 100;
       else if (auditFilterStatus === 'criticos') matchesStatus = adm.inconsistencies.length > 0 || adm.is_delayed;
 
-      return matchesSearch && matchesProf && matchesField && matchesStatus;
+      return matchesSearch && matchesProf && matchesField && matchesStatus && matchesPosto && matchesLeito && matchesDesfecho;
     });
-  }, [enrichedAuditedAdmissions, auditSearch, auditFilterStatus, auditFilterProf, auditFilterField]);
+  }, [enrichedAuditedAdmissions, auditSearch, auditFilterStatus, auditFilterProf, auditFilterField, auditFilterPosto, auditFilterLeito, auditFilterDesfecho]);
 
   const uniqueCreators = useMemo(() => Array.from(new Set(enrichedAuditedAdmissions.map((a: any) => a.creator_name).filter(Boolean))), [enrichedAuditedAdmissions]);
+
+  const bedConflicts = useMemo(() => {
+    const active = enrichedAuditedAdmissions.filter(a => a.status === 'Em Unidade');
+    const bedMap: Record<string, any[]> = {};
+    active.forEach(a => {
+      const key = `${a.posto}-${a.leito}`;
+      if (!bedMap[key]) bedMap[key] = [];
+      bedMap[key].push(a);
+    });
+
+    const conflicts = Object.entries(bedMap).filter(([_, patients]) => patients.length > 1);
+    
+    const grouped: Record<string, { leito: string, patients: string }[]> = {};
+    conflicts.forEach(([key, patients]) => {
+      const [posto, leito] = key.split('-');
+      if (!grouped[posto]) grouped[posto] = [];
+      grouped[posto].push({
+        leito,
+        patients: patients.map(p => p.patient_name).join(' e ')
+      });
+    });
+    
+    return grouped;
+  }, [enrichedAuditedAdmissions]);
 
   const handleNotifyBulk = async () => {
     if (!currentUser) return;
@@ -473,9 +503,38 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                     </div>
                 </header>
 
+                {Object.keys(bedConflicts).length > 0 && (
+                    <div className="bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 p-6 rounded-[2rem] animate-pulse">
+                        <div className="flex items-center gap-4 text-rose-600 dark:text-rose-400">
+                            <i className="fas fa-exclamation-triangle text-2xl"></i>
+                            <div>
+                                <h4 className="font-bold text-lg">Alerta de Conflito de Leitos</h4>
+                                <p className="text-sm font-medium mb-4">Detectamos mais de um paciente ativo no mesmo leito:</p>
+                                <div className="space-y-4">
+                                    {Object.entries(bedConflicts).map(([posto, conflicts]) => (
+                                        <div key={posto} className="bg-white/50 dark:bg-slate-900/50 p-4 rounded-2xl border border-rose-100 dark:border-rose-900/30">
+                                            <h5 className="text-[10px] font-black uppercase tracking-[0.2em] text-rose-700 dark:text-rose-400 mb-2 flex items-center gap-2">
+                                                <i className="fas fa-hospital"></i> Posto {posto}
+                                            </h5>
+                                            <ul className="space-y-1.5">
+                                                {conflicts.map((conf, idx) => (
+                                                    <li key={idx} className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-start gap-2">
+                                                        <span className="shrink-0 w-16 text-rose-600 dark:text-rose-400">Leito {conf.leito}:</span>
+                                                        <span>{conf.patients}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 {/* Filtros Avançados */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-                    <div className="relative">
+                <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
+                    <div className="relative lg:col-span-2">
                         <div className="relative flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500/50 transition-all">
                             <div className="pl-5 text-slate-400">
                                 <i className="fas fa-search"></i>
@@ -495,10 +554,42 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                         onChange={e => setAuditFilterStatus(e.target.value as any)}
                         className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
                     >
-                        <option value="todos">Status: Todos</option>
-                        <option value="pendentes">Status: Pendentes</option>
-                        <option value="completos">Status: Completos</option>
-                        <option value="criticos">Status: Críticos / Alertas</option>
+                        <option value="todos">Audit: Todos</option>
+                        <option value="pendentes">Audit: Pendentes</option>
+                        <option value="completos">Audit: Completos</option>
+                        <option value="criticos">Audit: Críticos</option>
+                    </select>
+
+                    <select 
+                        value={auditFilterDesfecho} 
+                        onChange={e => setAuditFilterDesfecho(e.target.value)}
+                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
+                    >
+                        <option value="todos">Desfecho: Todos</option>
+                        <option value="Em Unidade">Em Unidade</option>
+                        <option value="Alta">Alta</option>
+                        <option value="Óbito">Óbito</option>
+                        <option value="Evasão">Evasão</option>
+                    </select>
+
+                    <select 
+                        value={auditFilterPosto} 
+                        onChange={e => setAuditFilterPosto(e.target.value)}
+                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
+                    >
+                        <option value="todos">Posto: Todos</option>
+                        {[1, 2, 3, 4, 5].map(p => <option key={p} value={p.toString()}>Posto {p}</option>)}
+                    </select>
+
+                    <select 
+                        value={auditFilterLeito} 
+                        onChange={e => setAuditFilterLeito(e.target.value)}
+                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
+                    >
+                        <option value="todos">Leito: Todos</option>
+                        {Array.from({ length: 10 }, (_, i) => i + 1).map(l => (
+                            <option key={l} value={l.toString()}>Leito {l}</option>
+                        ))}
                     </select>
 
                     <select 
@@ -508,18 +599,6 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                     >
                         <option value="todos">Responsável: Todos</option>
                         {uniqueCreators.map((c: any) => <option key={c} value={c}>{c}</option>)}
-                    </select>
-
-                    <select 
-                        value={auditFilterField} 
-                        onChange={e => setAuditFilterField(e.target.value)}
-                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
-                    >
-                        <option value="todos">Pendência: Qualquer</option>
-                        <option value="height_cm">Falta: Altura</option>
-                        <option value="diagnostico">Falta: Diagnóstico</option>
-                        <option value="ims_score">Falta: IMS</option>
-                        <option value="mrc_score">Falta: MRC</option>
                     </select>
                 </div>
                 
@@ -554,11 +633,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                         </td>
                                         <td className="px-6 py-5">
                                             <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter ${
-                                                adm.status === 'Em Unidade' || adm.status === 'CONTINUANTE' ? 'bg-emerald-100 text-emerald-700' : 
+                                                adm.status === 'Em Unidade' ? 'bg-emerald-100 text-emerald-700' : 
                                                 adm.status === 'Óbito' ? 'bg-slate-200 text-slate-700' : 
-                                                adm.status === 'Alta' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'
+                                                adm.status === 'Alta' ? 'bg-blue-100 text-blue-700' : 
+                                                adm.status === 'Evasão' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
                                             }`}>
-                                                {adm.status === 'CONTINUANTE' ? 'Em Unidade' : adm.status}
+                                                {adm.status}
                                             </span>
                                         </td>
                                         <td className="px-6 py-5">

@@ -500,10 +500,12 @@ export const findExistingPatient = async (name: string, birthDate: string) => {
     .limit(1);
   return data && data.length > 0 ? data[0] : null;
 };
-export const fetchAdmissions = async (s?: string, posto?: string) => {
+export const fetchAdmissions = async (s?: string, posto?: string, onlyActive: boolean = false, leito?: string) => {
   let q = supabase.from('admissions').select('*').order('created_at', { ascending: false });
   if (s) q = q.ilike('patient_name', `%${s}%`);
   if (posto && posto !== 'todos') q = q.eq('posto', posto);
+  if (leito && leito !== 'todos') q = q.eq('leito', leito);
+  if (onlyActive) q = q.eq('is_active', true);
   const { data: admissions } = await q;
   if (!admissions) return [];
 
@@ -514,13 +516,22 @@ export const fetchAdmissions = async (s?: string, posto?: string) => {
     .in('admission_id', admissions.map(a => a.id))
     .order('created_at', { ascending: false });
 
-  return admissions.map(adm => {
-    const latestEvo = evolutions?.find(e => e.admission_id === adm.id);
-    return {
-      ...adm,
-      status: latestEvo?.desfecho_plantao || 'Em Unidade'
-    };
-  });
+    return admissions.map(adm => {
+      const latestEvo = evolutions?.find(e => e.admission_id === adm.id);
+      const desfecho = latestEvo?.desfecho_plantao;
+      let status = 'Em Unidade';
+      
+      if (desfecho && !['CONTINUANTE', 'Nenhum'].includes(desfecho)) {
+        status = desfecho;
+      } else if (adm.is_active === false) {
+        status = 'Alta';
+      }
+
+      return {
+        ...adm,
+        status
+      };
+    });
 };
 
 // AUDITORIA REFINADA: Agora usa select('*') para evitar erros de colunas faltantes e busca TODOS os pacientes.
@@ -545,6 +556,15 @@ export const fetchAuditedAdmissions = async () => {
   const criticalFields = ['birth_date', 'height_cm', 'diagnostico', 'ims_score', 'mrc_score', 'gender'];
   return admissions.map((adm: any) => {
     const latestEvo = evolutions?.find(e => e.admission_id === adm.id);
+    const desfecho = latestEvo?.desfecho_plantao;
+    let status = 'Em Unidade';
+    
+    if (desfecho && !['CONTINUANTE', 'Nenhum'].includes(desfecho)) {
+      status = desfecho;
+    } else if (adm.is_active === false) {
+      status = 'Alta';
+    }
+
     const missing = criticalFields.filter(f => {
       const val = adm[f];
       if (f === 'ims_score' || f === 'mrc_score') {
@@ -555,13 +575,20 @@ export const fetchAuditedAdmissions = async () => {
     return { 
       ...adm, 
       missing_fields: missing,
-      status: latestEvo?.desfecho_plantao || 'Em Unidade'
+      status
     };
   });
 };
 
 export const fetchActivePatientByBed = async (p: string, l: string) => {
-  const { data } = await supabase.from('admissions').select('*').eq('posto', p).eq('leito', l).order('created_at', { ascending: false }).limit(1);
+  const { data } = await supabase
+    .from('admissions')
+    .select('*')
+    .eq('posto', p)
+    .eq('leito', l)
+    .eq('is_active', true)
+    .order('created_at', { ascending: false })
+    .limit(1);
   return data?.[0] || null;
 };
 export const fetchStaffCatalog = async () => (await supabase.from('staff_catalog').select('*').order('name')).data || [];
