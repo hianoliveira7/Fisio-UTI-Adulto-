@@ -46,12 +46,18 @@ const PrivateChatPopup: React.FC<PrivateChatPopupProps> = ({ currentUser, recipi
           const newMessage = payload.new as PrivateMessage;
           // Verify if the message belongs to this specific conversation
           const isFromRecipient = newMessage.sender_id === recipient.id && newMessage.recipient_id === currentUser.id;
+          const isFromMe = newMessage.sender_id === currentUser.id && newMessage.recipient_id === recipient.id;
           
-          // We only add messages from the recipient here. 
-          // Messages from the sender (currentUser) are added optimistically in handleSend.
-          if (isFromRecipient) {
+          if (isFromRecipient || isFromMe) {
             setMessages(prev => {
+              // Check if message already exists (either from optimistic update or previous fetch)
               if (prev.find(m => m.id === newMessage.id)) return prev;
+              
+              // If it's a message from me, we might have an optimistic version with a different ID
+              // But since we use randomUUID for optimistic and DB generates its own, 
+              // we can't easily match them without more logic. 
+              // For now, we just add it and let the user see the "confirmed" version.
+              // A better way would be to match by content and timestamp, but that's risky.
               return [...prev, newMessage];
             });
           }

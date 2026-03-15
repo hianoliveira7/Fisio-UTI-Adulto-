@@ -57,6 +57,18 @@ const App: React.FC = () => {
   const [lastNotification, setLastNotification] = useState<{ sender: string, message: string } | null>(null);
   const [intrusiveNotification, setIntrusiveNotification] = useState<{ sender: string, message: string, isPrivate: boolean } | null>(null);
 
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (isChatOpen) {
+      scrollToBottom();
+    }
+  }, [isChatOpen, chatMessages]);
+
   // Refs para manter os callbacks de tempo real estáveis sem re-inscrever os canais
   const allProfilesRef = useRef(allProfiles);
   const isTeamListOpenRef = useRef(isTeamListOpen);
@@ -238,21 +250,36 @@ const App: React.FC = () => {
   const sendChatMessage = async () => {
     if (!chatInput.trim() || !currentUser) return;
     
-    const newMessage = {
+    const msgContent = chatInput.trim();
+    setChatInput('');
+
+    const optimisticMsg: ChatMessage = {
+      id: crypto.randomUUID(),
       sender_id: currentUser.id,
       sender_name: currentUser.full_name,
-      message: chatInput.trim(),
+      message: msgContent,
+      created_at: new Date().toISOString(),
     };
 
+    // Optimistic update
+    setChatMessages(prev => [...prev, optimisticMsg].slice(-100));
+
     try {
-      const { error } = await supabase.from('chat_messages').insert([newMessage]);
+      const { error } = await supabase.from('chat_messages').insert([{
+        sender_id: currentUser.id,
+        sender_name: currentUser.full_name,
+        message: msgContent,
+      }]);
+      
       if (error) {
         console.error('Error sending message:', error);
-      } else {
-        setChatInput('');
+        // Remove optimistic message on error
+        setChatMessages(prev => prev.filter(m => m.id !== optimisticMsg.id));
+        alert('Erro ao enviar mensagem.');
       }
     } catch (err) {
       console.error("Erro ao enviar mensagem:", err);
+      setChatMessages(prev => prev.filter(m => m.id !== optimisticMsg.id));
     }
   };
 
@@ -319,7 +346,10 @@ const App: React.FC = () => {
         { event: 'INSERT', schema: 'public', table: 'chat_messages' },
         (payload) => {
           const msg = payload.new as ChatMessage;
-          setChatMessages(prev => [...prev, msg].slice(-100));
+          setChatMessages(prev => {
+            if (prev.find(m => m.id === msg.id)) return prev;
+            return [...prev, msg].slice(-100);
+          });
           
           // Notificação se não for o próprio usuário
           if (msg.sender_id !== currentUser.id) {
@@ -922,6 +952,7 @@ const App: React.FC = () => {
                       </div>
                     ))
                   )}
+                  <div ref={chatEndRef} />
                 </div>
                 <div className="p-3 border-t border-slate-50 dark:border-slate-800 bg-white dark:bg-slate-900 flex gap-2">
                   <input 

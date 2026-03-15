@@ -23,13 +23,38 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
     setMessage('');
     
     if (isResetting) {
-      if (!email.trim() || !newPassword.trim()) {
+      const identifier = email.trim();
+      if (!identifier || !newPassword.trim()) {
         setError('Preencha o e-mail e a nova senha desejada.');
         return;
       }
       setLoading(true);
       try {
-        await createPasswordResetRequest(email.trim(), email.trim(), newPassword.trim());
+        let resetEmail = identifier;
+        let resolvedName = identifier;
+
+        // Tenta encontrar o perfil para garantir que o usuário existe e pegar o e-mail correto
+        // Isso evita que o admin tente aprovar uma redefinição de um e-mail que não existe no Auth
+        const { data: profileSearch, error: searchError } = await supabase
+          .from('profiles')
+          .select('email, full_name')
+          .or(`email.eq."${identifier}",full_name.ilike."${identifier}"`)
+          .maybeSingle();
+
+        if (searchError) {
+          console.error("Erro ao buscar perfil:", searchError);
+          // Se der erro de permissão (RLS), tentamos seguir apenas se o identificador parecer um e-mail
+          if (!identifier.includes('@')) {
+            throw new Error('Não foi possível validar seu usuário. Tente usar seu e-mail de cadastro.');
+          }
+        } else if (!profileSearch) {
+          throw new Error('Usuário não encontrado. Verifique se o e-mail ou nome completo estão corretos e se você já possui cadastro.');
+        } else {
+          resetEmail = profileSearch.email || identifier;
+          resolvedName = profileSearch.full_name || identifier;
+        }
+
+        await createPasswordResetRequest(resetEmail, resolvedName, newPassword.trim());
         setMessage('Solicitação de redefinição enviada. O administrador precisa aprovar sua nova senha antes que você possa entrar.');
         setEmail('');
         setNewPassword('');

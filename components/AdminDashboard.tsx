@@ -703,9 +703,30 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
             <UserManagementView 
               users={profiles} 
               passwordRequests={passwordRequests}
-              onUpdateRole={async (id, role) => { await updateUserRole(id, role); loadData(); }} 
-              onApprove={async (id) => { await approveUser(id); loadData(); }} 
-              onReject={async (id) => { await rejectUser(id); loadData(); }}
+              onUpdateRole={async (id, role) => { 
+                try {
+                  await updateUserRole(id, role); 
+                  loadData(); 
+                } catch (err: any) {
+                  alert("Erro ao atualizar cargo: " + (err.message || "Erro desconhecido"));
+                }
+              }} 
+              onApprove={async (id) => { 
+                try {
+                  await approveUser(id); 
+                  loadData(); 
+                } catch (err: any) {
+                  alert("Erro ao aprovar usuário: " + (err.message || "Erro desconhecido"));
+                }
+              }} 
+              onReject={async (id) => { 
+                try {
+                  await rejectUser(id); 
+                  loadData(); 
+                } catch (err: any) {
+                  alert("Erro ao recusar usuário: " + (err.message || "Erro desconhecido"));
+                }
+              }}
               onApproveReset={async (requestId) => { 
                 if (!currentUser) return;
                 try {

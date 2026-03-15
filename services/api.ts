@@ -187,10 +187,10 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     evoQuery = evoQuery.eq('posto', posto);
   }
 
-  const { data: admissions } = await admQuery;
-  const { data: evolutions } = await evoQuery;
+  const { data: admissions, error: admError } = await admQuery;
+  const { data: evolutions, error: evoError } = await evoQuery;
 
-  if (!admissions || !evolutions) return null;
+  if (admError || evoError || !admissions || !evolutions) return null;
 
   const periodEvos = evolutions.filter(e => {
     const d = new Date(e.created_at);
@@ -272,37 +272,66 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     extubation: {},
     reintubation: {},
     failure: {},
+    treFail: {},
   };
 
-  const initDayShift = (day: number) => {
-    if (!dailyShiftBreakdown.intubated[day]) {
-      const shifts = { 'Manhã': 0, 'Tarde': 0, 'Noite': 0, 'Extraordinário': 0 };
-      dailyShiftBreakdown.intubated[day] = { ...shifts };
-      dailyShiftBreakdown.o2[day] = { ...shifts };
-      dailyShiftBreakdown.tqt[day] = { ...shifts };
-      dailyShiftBreakdown.intubation[day] = { ...shifts };
-      dailyShiftBreakdown.extubation[day] = { ...shifts };
-      dailyShiftBreakdown.reintubation[day] = { ...shifts };
-      dailyShiftBreakdown.failure[day] = { ...shifts };
-    }
+  const initDayShift = (day: number, shift: string) => {
+    const categories = ['intubated', 'o2', 'tqt', 'intubation', 'extubation', 'reintubation', 'failure', 'treFail'];
+    categories.forEach(cat => {
+      if (!dailyShiftBreakdown[cat][day]) {
+        const shifts = { 'Manhã': 0, 'Tarde': 0, 'Noite': 0, 'Extraordinário': 0 };
+        const details = { 'Manhã_details': [], 'Tarde_details': [], 'Noite_details': [], 'Extraordinário_details': [] };
+        dailyShiftBreakdown[cat][day] = { ...shifts, ...details };
+      }
+      
+      // Ensure the specific shift and its details array exist (handles dynamic shift names)
+      if (dailyShiftBreakdown[cat][day][shift] === undefined) {
+        dailyShiftBreakdown[cat][day][shift] = 0;
+      }
+      if (!dailyShiftBreakdown[cat][day][`${shift}_details`]) {
+        dailyShiftBreakdown[cat][day][`${shift}_details`] = [];
+      }
+    });
   };
 
   periodEvos.forEach(e => {
     const day = new Date(e.created_at).getDate();
     const shift = e.turno || 'Extraordinário';
-    initDayShift(day);
+    const patientName = admissions.find(a => a.id === e.admission_id)?.patient_name || 'Desconhecido';
+    initDayShift(day, shift);
 
     if (e.is_vm) {
       dailyShiftBreakdown.intubated[day][shift]++;
-      if (e.tipo_via_aerea === 'TQT') dailyShiftBreakdown.tqt[day][shift]++;
+      dailyShiftBreakdown.intubated[day][`${shift}_details`].push(patientName);
+      if (e.tipo_via_aerea === 'TQT') {
+        dailyShiftBreakdown.tqt[day][shift]++;
+        dailyShiftBreakdown.tqt[day][`${shift}_details`].push(patientName);
+      }
     } else if (e.outro_disp && e.outro_disp !== 'Ar Ambiente') {
       dailyShiftBreakdown.o2[day][shift]++;
+      dailyShiftBreakdown.o2[day][`${shift}_details`].push(patientName);
     }
 
-    if (e.nova_intubacao) dailyShiftBreakdown.intubation[day][shift]++;
-    if (e.fim_vm) dailyShiftBreakdown.extubation[day][shift]++;
-    if (e.is_reintubacao) dailyShiftBreakdown.reintubation[day][shift]++;
-    if (e.falha_extubacao) dailyShiftBreakdown.failure[day][shift]++;
+    if (e.nova_intubacao) {
+      dailyShiftBreakdown.intubation[day][shift]++;
+      dailyShiftBreakdown.intubation[day][`${shift}_details`].push(patientName);
+    }
+    if (e.fim_vm) {
+      dailyShiftBreakdown.extubation[day][shift]++;
+      dailyShiftBreakdown.extubation[day][`${shift}_details`].push(patientName);
+    }
+    if (e.is_reintubacao) {
+      dailyShiftBreakdown.reintubation[day][shift]++;
+      dailyShiftBreakdown.reintubation[day][`${shift}_details`].push(patientName);
+    }
+    if (e.falha_extubacao) {
+      dailyShiftBreakdown.failure[day][shift]++;
+      dailyShiftBreakdown.failure[day][`${shift}_details`].push(patientName);
+    }
+    if (e.tre_elegivel === false) {
+      dailyShiftBreakdown.treFail[day][shift]++;
+      dailyShiftBreakdown.treFail[day][`${shift}_details`].push(patientName);
+    }
   });
 
   // 3. Censo Diário e Perfil
@@ -397,7 +426,34 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     });
   });
 
+  const treFailMotives: Record<string, number> = {};
+  periodEvos.forEach(e => {
+    if (e.tre_elegivel === false && e.motivo_nao_tre) {
+      treFailMotives[e.motivo_nao_tre] = (treFailMotives[e.motivo_nao_tre] || 0) + 1;
+    }
+  });
+
   const lastEvosByPatient = Array.from(periodEvos.reduce((acc, e) => acc.set(e.admission_id, e), new Map()).values());
+
+  const patientsWithVm = patientDetails.filter(p => p.vmDays > 0);
+  const avgVmDays = patientsWithVm.length > 0 ? (patientsWithVm.reduce((acc, p) => acc + p.vmDays, 0) / patientsWithVm.length).toFixed(1) : 0;
+  
+  const avgImsChange = patientDetails.length > 0 ? (patientDetails.reduce((acc, p) => acc + p.imsVar, 0) / patientDetails.length).toFixed(1) : 0;
+  const avgMrcChange = patientDetails.length > 0 ? (patientDetails.reduce((acc, p) => acc + p.mrcVar, 0) / patientDetails.length).toFixed(1) : 0;
+
+  const timeToTreList: number[] = [];
+  admissions.forEach(adm => {
+    const pEvos = evolutions.filter(e => e.admission_id === adm.id).sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    const firstTre = pEvos.find(e => e.tre_elegivel === true);
+    if (firstTre) {
+      const diff = Math.ceil((new Date(firstTre.created_at).getTime() - new Date(adm.created_at).getTime()) / (1000 * 60 * 60 * 24));
+      timeToTreList.push(diff);
+      // Update patientDetails with timeToTre
+      const pd = patientDetails.find(p => p.id === adm.id);
+      if (pd) pd.timeToTre = diff;
+    }
+  });
+  const avgTimeToTre = timeToTreList.length > 0 ? (timeToTreList.reduce((a, b) => a + b, 0) / timeToTreList.length).toFixed(1) : 0;
 
   return {
     periodLabel: `${new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(startDate)} ${year}`,
@@ -421,6 +477,9 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
         failures: failuresEvos.length, 
         failuresBreakdown,
         reintMotives, 
+        treFailMotives,
+        avgVmDays,
+        avgTimeToTre,
         dailyShiftBreakdown,
         moradores: patientDetails.filter(p => p.vmDays > 14).map(p => ({ name: p.name, days: p.vmDays }))
     },
@@ -435,7 +494,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
         return acc;
       }, {})
     },
-    performance: { metasCounts, condutasCounts, patientDetails }
+    performance: { metasCounts, condutasCounts, patientDetails, avgImsChange, avgMrcChange }
   };
 };
 
