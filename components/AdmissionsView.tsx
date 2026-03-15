@@ -847,7 +847,10 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
               <div className="w-full md:w-48">
                 <select 
                   value={searchPosto} 
-                  onChange={e => setSearchPosto(e.target.value)}
+                  onChange={e => {
+                    setSearchPosto(e.target.value);
+                    setSearchLeito('todos');
+                  }}
                   className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-slate-800 dark:text-slate-100 font-bold appearance-none"
                 >
                   <option value="todos">Todos os Postos</option>
@@ -863,9 +866,17 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
                   className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-slate-800 dark:text-slate-100 font-bold appearance-none"
                 >
                   <option value="todos">Todos os Leitos</option>
-                  {Array.from({ length: 10 }, (_, i) => i + 1).map(l => (
-                    <option key={l} value={l.toString()}>Leito {l}</option>
-                  ))}
+                  {searchPosto === 'todos' ? (
+                    Array.from({ length: 50 }, (_, i) => i + 1).map(l => (
+                      <option key={l} value={l.toString()}>Leito {l}</option>
+                    ))
+                  ) : (
+                    Array.from({ length: 10 }, (_, i) => {
+                      const start = (parseInt(searchPosto) - 1) * 10 + 1;
+                      const num = String(start + i);
+                      return <option key={num} value={num}>Leito {num}</option>;
+                    })
+                  )}
                 </select>
               </div>
               <div className="w-full md:w-48">

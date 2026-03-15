@@ -55,6 +55,7 @@ const App: React.FC = () => {
   const [activePrivateChatRecipient, setActivePrivateChatRecipient] = useState<UserProfile | null>(null);
   const [unreadPrivateMessages, setUnreadPrivateMessages] = useState<Record<string, number>>({});
   const [lastNotification, setLastNotification] = useState<{ sender: string, message: string } | null>(null);
+  const [intrusiveNotification, setIntrusiveNotification] = useState<{ sender: string, message: string, isPrivate: boolean } | null>(null);
 
   // Refs para manter os callbacks de tempo real estáveis sem re-inscrever os canais
   const allProfilesRef = useRef(allProfiles);
@@ -320,9 +321,15 @@ const App: React.FC = () => {
           const msg = payload.new as ChatMessage;
           setChatMessages(prev => [...prev, msg].slice(-100));
           
-          // Notificação se não for o próprio usuário e o chat não estiver aberto
-          if (msg.sender_id !== currentUser.id && (!isTeamListOpenRef.current || !isChatOpenRef.current)) {
-            setLastNotification({ sender: msg.sender_name, message: msg.message });
+          // Notificação se não for o próprio usuário
+          if (msg.sender_id !== currentUser.id) {
+            // Pop-up intrusivo (novo requisito)
+            setIntrusiveNotification({ sender: msg.sender_name, message: msg.message, isPrivate: false });
+
+            // Notificação discreta se o chat não estiver aberto
+            if (!isTeamListOpenRef.current || !isChatOpenRef.current) {
+              setLastNotification({ sender: msg.sender_name, message: msg.message });
+            }
           }
         }
       )
@@ -393,6 +400,13 @@ const App: React.FC = () => {
         },
         (payload) => {
           const msg = payload.new as PrivateMessage;
+          
+          // Notificação visual acima do botão e pop-up intrusivo
+          const senderProfile = allProfilesRef.current.find((p: UserProfile) => p.id === msg.sender_id);
+          const senderName = senderProfile?.full_name || 'Colega';
+          
+          setIntrusiveNotification({ sender: senderName, message: msg.message, isPrivate: true });
+
           // Se o chat com esse usuário NÃO estiver aberto, incrementa o contador de não lidas
           if (activePrivateChatRecipientRef.current?.id !== msg.sender_id) {
             setUnreadPrivateMessages(prev => ({
@@ -400,10 +414,8 @@ const App: React.FC = () => {
               [msg.sender_id]: (prev[msg.sender_id] || 0) + 1
             }));
             
-            // Notificação visual acima do botão
-            const senderProfile = allProfilesRef.current.find((p: UserProfile) => p.id === msg.sender_id);
             setLastNotification({ 
-              sender: senderProfile?.full_name || 'Colega', 
+              sender: senderName, 
               message: msg.message 
             });
 
@@ -778,6 +790,41 @@ const App: React.FC = () => {
         mandatory={isProfileIncomplete} 
       />
       <OnboardingTutorial isOpen={isTutorialOpen} onClose={closeTutorial} />
+
+      {/* Pop-up Intrusivo de Mensagem (Novo Requisito) */}
+      {intrusiveNotification && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
+          <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md transition-opacity" onClick={() => setIntrusiveNotification(null)}></div>
+          <div className="relative bg-white dark:bg-slate-800 w-full max-w-md rounded-[2.5rem] shadow-2xl border-4 border-brand-500 dark:border-brand-600 overflow-hidden z-10 animate-scaleIn">
+            <div className="p-8 flex flex-col items-center text-center">
+              <div className="w-20 h-20 rounded-3xl bg-brand-600 text-white flex items-center justify-center text-3xl shadow-xl mb-6 animate-bounce">
+                <i className={`fas ${intrusiveNotification.isPrivate ? 'fa-user-lock' : 'fa-users'}`}></i>
+              </div>
+              
+              <h3 className="text-2xl font-display font-black text-slate-900 dark:text-white mb-2">
+                {intrusiveNotification.isPrivate ? 'Mensagem Privada' : 'Mensagem do Grupo'}
+              </h3>
+              
+              <p className="text-[10px] font-black text-brand-600 dark:text-brand-400 uppercase tracking-[0.2em] mb-6">
+                Enviado por: {intrusiveNotification.sender}
+              </p>
+              
+              <div className="w-full p-6 rounded-3xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 mb-8">
+                <p className="text-lg text-slate-800 dark:text-slate-200 font-medium leading-relaxed italic">
+                  "{intrusiveNotification.message}"
+                </p>
+              </div>
+              
+              <button 
+                onClick={() => setIntrusiveNotification(null)}
+                className="w-full py-4 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl font-bold text-sm uppercase tracking-widest shadow-xl shadow-brand-500/30 transition-all active:scale-95"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {currentUser && activePrivateChatRecipient && (
         <PrivateChatPopup 
