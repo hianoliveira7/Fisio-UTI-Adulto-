@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
+import RespSupportCalendarModal from './RespSupportCalendarModal';
 
 interface Props {
   periodLabel: string;
@@ -152,11 +153,6 @@ const ExtubationModal = ({ isOpen, onClose, breakdown, total, shiftData }: any) 
                             ))}
                         </div>
                     </div>
-
-                    <div>
-                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Detalhamento Diário e Turno</h4>
-                        <ShiftBreakdownTable data={shiftData} />
-                    </div>
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
             </div>
@@ -197,11 +193,6 @@ const FailureModal = ({ isOpen, onClose, breakdown, total, shiftData }: any) => 
                             <p className="text-center py-4 text-slate-400 italic text-xs">Nenhum motivo registrado.</p>
                             )}
                         </div>
-                    </div>
-
-                    <div>
-                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Detalhamento Diário e Turno</h4>
-                        <ShiftBreakdownTable data={shiftData} />
                     </div>
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
@@ -244,11 +235,6 @@ const ReintubationModal = ({ isOpen, onClose, breakdown, total, shiftData }: any
                             )}
                         </div>
                     </div>
-
-                    <div>
-                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Detalhamento Diário e Turno</h4>
-                        <ShiftBreakdownTable data={shiftData} />
-                    </div>
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
             </div>
@@ -290,11 +276,6 @@ const IntubationModal = ({ isOpen, onClose, breakdown, total, shiftData }: any) 
                             )}
                         </div>
                     </div>
-
-                    <div>
-                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Detalhamento Diário e Turno</h4>
-                        <ShiftBreakdownTable data={shiftData} />
-                    </div>
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
             </div>
@@ -321,11 +302,6 @@ const GenericBreakdownModal = ({ isOpen, onClose, title, icon, color, total, shi
                     <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
                         <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{subTitle || 'Total no Período'}</p>
                         <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{total}</p>
-                    </div>
-
-                    <div>
-                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Detalhamento Diário e Turno</h4>
-                        <ShiftBreakdownTable data={shiftData} />
                     </div>
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
@@ -554,11 +530,6 @@ const TreFailModal = ({ isOpen, onClose, breakdown, shiftData }: any) => {
                             )}
                         </div>
                     </div>
-
-                    <div>
-                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Detalhamento Diário e Turno</h4>
-                        <ShiftBreakdownTable data={shiftData} />
-                    </div>
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
             </div>
@@ -620,6 +591,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
     const [showIntubatedModal, setShowIntubatedModal] = useState(false);
     const [showO2Modal, setShowO2Modal] = useState(false);
     const [showTqtModal, setShowTqtModal] = useState(false);
+    const [showVniModal, setShowVniModal] = useState(false);
     const [showStayDetailsModal, setShowStayDetailsModal] = useState<any>(null);
   
   const [filterPosto, setFilterPosto] = useState('todos');
@@ -674,35 +646,15 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         total={data.respSpec.intubations}
         shiftData={data.dailyShiftBreakdown?.intubation}
       />
-      <GenericBreakdownModal
-        isOpen={showIntubatedModal}
-        onClose={() => setShowIntubatedModal(false)}
-        title="Total Intubados"
-        icon="fa-user-nurse"
-        color="bg-cyan-100 text-cyan-600"
-        total={data.respSupport.totalIntubated}
-        shiftData={data.dailyShiftBreakdown?.intubated}
-        subTitle="Pacientes em VM"
-      />
-      <GenericBreakdownModal
-        isOpen={showO2Modal}
-        onClose={() => setShowO2Modal(false)}
-        title="O2 Suplementar"
-        icon="fa-tint"
-        color="bg-blue-100 text-blue-500"
-        total={Object.keys(data.respSupport.o2Interfaces || {}).length}
-        shiftData={data.dailyShiftBreakdown?.o2}
-        subTitle="Pacientes em O2"
-      />
-      <GenericBreakdownModal
-        isOpen={showTqtModal}
-        onClose={() => setShowTqtModal(false)}
-        title="Total TQT"
-        icon="fa-hospital-user"
-        color="bg-slate-200 text-slate-700"
-        total={data.respSupport.totalTqt}
-        shiftData={data.dailyShiftBreakdown?.tqt}
-        subTitle="Pacientes com TQT"
+      <RespSupportCalendarModal
+        isOpen={showIntubatedModal || showO2Modal || showTqtModal || showVniModal}
+        onClose={() => {
+          setShowIntubatedModal(false);
+          setShowO2Modal(false);
+          setShowTqtModal(false);
+          setShowVniModal(false);
+        }}
+        data={data}
       />
       <TreFailModal 
         isOpen={showTreFailModal} 
@@ -993,29 +945,36 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
             <h3 className="text-xs font-black text-slate-500 uppercase tracking-widest px-2">Suporte Ventilatório e O2</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                <DataCard 
-                title="Total Intubados" 
+                title="Total Intubados (Atual)" 
                 value={data.respSupport.totalIntubated} 
                 icon="fa-user-nurse" 
                 color="bg-cyan-50 text-cyan-600" 
-                subValue="Clique p/ detalhar"
+                subValue={`Total no mês: ${data.respSupport.monthIntubated} | Clique p/ detalhar`}
                 onClick={() => setShowIntubatedModal(true)}
                />
                <DataCard 
-                title="Total TQT" 
+                title="Total TQT (Atual)" 
                 value={data.respSupport.totalTqt} 
-                subValue="Clique p/ detalhar" 
+                subValue={`Total no mês: ${data.respSupport.monthTqt} | Clique p/ detalhar`} 
                 icon="fa-hospital-user" 
                 color="bg-slate-100 text-slate-700" 
                 onClick={() => setShowTqtModal(true)}
                />
-               <DataCard title="Uso de VNI" value={data.respSupport.vniTotalPatients} subValue={`Total Aplicado: ${data.respSupport.vniUsageCount}`} icon="fa-mask" color="bg-purple-50 text-purple-600" />
                <DataCard 
-                title="O2 Suplementar" 
-                value={Object.keys(data.respSupport.o2Interfaces || {}).length} 
+                title="Uso de VNI" 
+                value={data.respSupport.vniTotalPatients} 
+                subValue={`Total Aplicado: ${data.respSupport.vniUsageCount} | Clique p/ detalhar`} 
+                icon="fa-mask" 
+                color="bg-purple-50 text-purple-600" 
+                onClick={() => setShowVniModal(true)}
+               />
+               <DataCard 
+                title="O2 Suplementar (Atual)" 
+                value={data.respSupport.totalO2} 
                 list={data.respSupport.o2Interfaces} 
                 icon="fa-tint" 
                 color="bg-blue-50 text-blue-500" 
-                subValue="Clique p/ detalhar"
+                subValue={`Total no mês: ${data.respSupport.monthO2} | Clique p/ detalhar`}
                 onClick={() => setShowO2Modal(true)}
                />
             </div>

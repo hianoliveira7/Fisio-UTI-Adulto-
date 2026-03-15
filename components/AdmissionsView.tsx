@@ -82,9 +82,9 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       };
       
       if (!isActive && date) {
-        // Se a data for hoje, usa o horário atual. Se for outra data, usa o final do dia (23:59) para evitar permanência negativa
+        // Se a data for hoje, usa o horário atual. Se for outra data, usa o final do dia (23:59) no fuso local para evitar permanência negativa
         const isToday = date === new Date().toISOString().split('T')[0];
-        updatePayload.outcome_date = isToday ? new Date().toISOString() : `${date}T23:59:59Z`;
+        updatePayload.outcome_date = isToday ? new Date().toISOString() : new Date(date + 'T23:59:59').toISOString();
       } else if (isActive) {
         updatePayload.outcome_date = null;
       }
@@ -112,7 +112,18 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
         ritmo_cardiaco: 'N/I',
         hemodinamica: 'N/I',
         padrao_resp: 'N/I',
-        esforco_resp: 'N/I'
+        esforco_resp: 'N/I',
+        ims_score: 0,
+        forca_muscular: 0,
+        fss_score: 0,
+        is_sedated: false,
+        tipo_via_aerea: outcomePatient.is_vm ? 'TOT' : null,
+        outro_disp: outcomePatient.is_vm ? null : 'Ar Ambiente',
+        tqt_ar_ambiente: false,
+        metas_motoras: [],
+        metas_resp: [],
+        condutas_motoras: [],
+        condutas_resp: []
       });
 
       setSuccess(true);
