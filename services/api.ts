@@ -263,7 +263,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     reintMotives[motive] = (reintMotives[motive] || 0) + 1;
   });
 
-  // Estruturas para detalhamento por dia e turno
+  // 2. Breakdown por Turno (Censo Diário)
   const dailyShiftBreakdown: any = {
     intubated: {},
     o2: {},
@@ -284,7 +284,6 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
         dailyShiftBreakdown[cat][day] = { ...shifts, ...details };
       }
       
-      // Ensure the specific shift and its details array exist (handles dynamic shift names)
       if (dailyShiftBreakdown[cat][day][shift] === undefined) {
         dailyShiftBreakdown[cat][day][shift] = 0;
       }
@@ -294,23 +293,12 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     });
   };
 
+  // 2.1 Eventos (Intubação, Extubação, Falhas, TRE) - Baseado em Evoluções Reais
   periodEvos.forEach(e => {
     const day = new Date(e.created_at).getDate();
     const shift = e.turno || 'Extraordinário';
     const patientName = admissions.find(a => a.id === e.admission_id)?.patient_name || 'Desconhecido';
     initDayShift(day, shift);
-
-    if (e.is_vm) {
-      dailyShiftBreakdown.intubated[day][shift]++;
-      dailyShiftBreakdown.intubated[day][`${shift}_details`].push(patientName);
-      if (e.tipo_via_aerea === 'TQT') {
-        dailyShiftBreakdown.tqt[day][shift]++;
-        dailyShiftBreakdown.tqt[day][`${shift}_details`].push(patientName);
-      }
-    } else if (e.outro_disp && e.outro_disp !== 'Ar Ambiente') {
-      dailyShiftBreakdown.o2[day][shift]++;
-      dailyShiftBreakdown.o2[day][`${shift}_details`].push(patientName);
-    }
 
     if (e.nova_intubacao) {
       dailyShiftBreakdown.intubation[day][shift]++;
@@ -334,19 +322,70 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     }
   });
 
-  // 3. Censo Diário e Perfil
-  const dailyStats: Record<number, { patients: number, outcomes: Record<string, number>, outcomeDetails: any[] }> = {};
+  // 2.2 Censo de Suporte (VM, TQT, O2) - Baseado no Estado do Paciente (Resolve Evoluções Faltantes)
   const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const censusShifts = [
+    { name: 'Manhã', hour: 10 },
+    { name: 'Tarde', hour: 16 },
+    { name: 'Noite', hour: 22 }
+  ];
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    censusShifts.forEach(shiftObj => {
+      const shiftName = shiftObj.name;
+      initDayShift(d, shiftName);
+      
+      const refTime = new Date(year, month, d, shiftObj.hour, 0, 0);
+
+      const activeAtRef = admissions.filter(adm => {
+        const admitDate = new Date(adm.created_at);
+        const outcomeDate = adm.outcome_date ? new Date(adm.outcome_date) : null;
+        return admitDate <= refTime && (!outcomeDate || outcomeDate >= refTime);
+      });
+
+      activeAtRef.forEach(adm => {
+        const pEvosBefore = evolutions
+          .filter(e => e.admission_id === adm.id && new Date(e.created_at) <= refTime)
+          .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        
+        const lastState = pEvosBefore[0] || adm;
+
+        if (lastState.is_vm) {
+          dailyShiftBreakdown.intubated[d][shiftName]++;
+          dailyShiftBreakdown.intubated[d][`${shiftName}_details`].push(adm.patient_name);
+          if (lastState.tipo_via_aerea === 'TQT') {
+            dailyShiftBreakdown.tqt[d][shiftName]++;
+            dailyShiftBreakdown.tqt[d][`${shiftName}_details`].push(adm.patient_name);
+          }
+        } else if (lastState.outro_disp && lastState.outro_disp !== 'Ar Ambiente') {
+          dailyShiftBreakdown.o2[d][shiftName]++;
+          dailyShiftBreakdown.o2[d][`${shiftName}_details`].push(adm.patient_name);
+        }
+      });
+    });
+  }
+
+  // 3. Censo Diário e Perfil
+  const dailyStats: Record<number, { 
+    patients: number, 
+    activeDetails: any[],
+    admissionsCount: number,
+    admissionDetails: any[],
+    outcomes: Record<string, number>, 
+    outcomeDetails: any[] 
+  }> = {};
 
   for (let d = 1; d <= daysInMonth; d++) {
     const currentDayEnd = new Date(year, month, d, 23, 59, 59);
     const currentDayStart = new Date(year, month, d, 0, 0, 0);
     
-    const patientsOnDay = admissions.filter(adm => {
+    const activePatientsOnDay = admissions.filter(adm => {
       const admitDate = new Date(adm.created_at);
       const outcomeDate = adm.outcome_date ? new Date(adm.outcome_date) : null;
-      return admitDate <= currentDayEnd && (!outcomeDate || outcomeDate >= currentDayStart);
-    }).length;
+      // Ativos: Admitidos antes do fim do dia E (sem desfecho OU desfecho após o fim do dia)
+      // Isso garante que quem teve desfecho NO DIA não conte como "Ativo" (Em Unidade) ao final do dia
+      return admitDate <= currentDayEnd && (!outcomeDate || outcomeDate > currentDayEnd);
+    });
 
     const outcomesOnDay = periodEvos.filter(e => {
       const evoDate = new Date(e.created_at);
@@ -358,8 +397,22 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       dayOutcomesMap[o.desfecho_plantao] = (dayOutcomesMap[o.desfecho_plantao] || 0) + 1;
     });
 
+    const admissionsOnDay = admissions.filter(adm => {
+      const admitDate = new Date(adm.created_at);
+      return admitDate.getDate() === d && admitDate.getMonth() === month && admitDate.getFullYear() === year;
+    });
+
     dailyStats[d] = {
-      patients: patientsOnDay,
+      patients: activePatientsOnDay.length,
+      activeDetails: activePatientsOnDay.map(adm => ({
+        patient: adm.patient_name,
+        posto: adm.posto
+      })),
+      admissionsCount: admissionsOnDay.length,
+      admissionDetails: admissionsOnDay.map(adm => ({
+        patient: adm.patient_name,
+        posto: adm.posto
+      })),
       outcomes: dayOutcomesMap,
       outcomeDetails: outcomesOnDay.map(o => ({ 
         patient: admissions.find(a => a.id === o.admission_id)?.patient_name || 'Desconhecido',
@@ -410,8 +463,18 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     const evoMrc = parseInt(lastEvo.forca_muscular) || 0;
     const mrcVar = evoMrc - admMrc;
 
-    const stayDays = Math.ceil(((adm.is_active ? new Date() : new Date(adm.outcome_date!)).getTime() - new Date(adm.created_at).getTime()) / (1000 * 60 * 60 * 24));
-    const vmDays = pEvos.filter(e => e.is_vm).length;
+    const diffMs = (adm.is_active ? new Date() : new Date(adm.outcome_date!)).getTime() - new Date(adm.created_at).getTime();
+    const stayDays = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+    
+    // Dias de VM baseados em dias únicos com registro de VM
+    const vmDays = new Set(pEvos.filter(e => e.is_vm).map(e => new Date(e.created_at).toLocaleDateString('en-CA'))).size;
+
+    let respiratoryStatus = 'Ar Ambiente';
+    if (lastEvo.is_vm) {
+      respiratoryStatus = 'VM';
+    } else if (lastEvo.outro_disp && lastEvo.outro_disp !== 'Ar Ambiente') {
+      respiratoryStatus = lastEvo.outro_disp;
+    }
 
     patientDetails.push({
       id: adm.id,
@@ -422,7 +485,10 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       vmDays,
       imsVar,
       mrcVar,
-      isActive: adm.is_active
+      isActive: adm.is_active,
+      respiratoryStatus,
+      admissionDate: adm.created_at,
+      outcomeDate: adm.outcome_date
     });
   });
 

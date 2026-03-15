@@ -82,9 +82,16 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       };
       
       if (!isActive && date) {
-        updatePayload.outcome_date = date;
+        // Se a data for hoje, usa o horário atual. Se for outra data, usa o final do dia (23:59) para evitar permanência negativa
+        const isToday = date === new Date().toISOString().split('T')[0];
+        updatePayload.outcome_date = isToday ? new Date().toISOString() : `${date}T23:59:59Z`;
       } else if (isActive) {
         updatePayload.outcome_date = null;
+      }
+
+      // Finaliza VM se o desfecho for Óbito
+      if (outcome === 'Óbito') {
+        updatePayload.is_vm = false;
       }
 
       await updateAdmission(outcomePatient.id, updatePayload);

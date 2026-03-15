@@ -660,9 +660,22 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     try {
       await saveEvolution(payload);
       
-      // Inativa o paciente se houver desfecho
+      // Inativa o paciente se houver desfecho e garante preenchimento da data de desfecho
       if (['Alta', 'Óbito', 'Evasão'].includes(desfechoPlantao)) {
-          await updateAdmission(selectedPatient.id, { is_active: false });
+          // Prioriza a data de desfecho selecionada/automática da evolução
+          const finalOutcomeDate = dataDesfecho && dataDesfecho.includes('T') ? dataDesfecho : now;
+          
+          const updatePayload: any = { 
+            is_active: false,
+            outcome_date: finalOutcomeDate // Garante que o campo outcome_date na tabela admissions seja preenchido
+          };
+
+          // Finaliza VM se o desfecho for Óbito
+          if (desfechoPlantao === 'Óbito') {
+            updatePayload.is_vm = false;
+          }
+
+          await updateAdmission(selectedPatient.id, updatePayload);
       }
 
       if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 
@@ -731,7 +744,10 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     });
     sbar += `CONDUTA MOTORA: ${recomendaMotoras.join(', ') || 'Posicionamento'}\n`;
     sbar += `CONDUTA RESP: ${recomendaResp.join(', ') || 'Monitorização'}\n`;
-    if (desfechoPlantao !== 'Nenhum') sbar += `\nDESFECHO FINAL: ${desfechoPlantao.toUpperCase()} em ${dataDesfecho}\n`;
+    if (desfechoPlantao !== 'Nenhum') {
+      const formattedDesfechoDate = dataDesfecho ? (dataDesfecho.includes('T') ? new Date(dataDesfecho).toLocaleString('pt-BR') : dataDesfecho) : 'N/I';
+      sbar += `\nDESFECHO FINAL: ${desfechoPlantao.toUpperCase()} em ${formattedDesfechoDate}\n`;
+    }
     return sbar;
   };
 
@@ -1219,7 +1235,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                                         appendOccurrenceToObs(`- Extubação/Fim de VM realizada. Motivo: ${val}`); 
                                         if (val === 'Óbito') {
                                             setDesfechoPlantao('Óbito');
-                                            setDataDesfecho(new Date().toLocaleString('pt-BR'));
+                                            setDataDesfecho(new Date().toISOString());
                                         }
                                     }} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500">
                                         <option value="">Selecione o motivo...</option>
@@ -1329,9 +1345,34 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                               <p className="font-bold text-sm uppercase tracking-widest text-slate-700 dark:text-slate-200 mb-4">Desfecho Geral do Plantão</p>
                               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                                   {(['Nenhum', 'Alta', 'Evasão', 'Óbito'] as const).map(d => (
-                                  <button key={d} type="button" onClick={() => {setDesfechoPlantao(d); setDataDesfecho(new Date().toLocaleString('pt-BR'));}} className={`py-4 rounded-2xl font-black text-[10px] uppercase border-2 transition-all ${desfechoPlantao === d ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>{d === 'Nenhum' ? 'CONTINUANTE' : d}</button>
+                                  <button key={d} type="button" onClick={() => {
+                                    setDesfechoPlantao(d); 
+                                    setDataDesfecho(d === 'Nenhum' ? '' : new Date().toISOString());
+                                  }} className={`py-4 rounded-2xl font-black text-[10px] uppercase border-2 transition-all ${desfechoPlantao === d ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>{d === 'Nenhum' ? 'CONTINUANTE' : d}</button>
                                   ))}
                               </div>
+                              {desfechoPlantao !== 'Nenhum' && (
+                                <div className="mt-6 p-6 bg-white dark:bg-slate-900 rounded-3xl border border-indigo-100 dark:border-indigo-800 animate-fadeIn shadow-sm">
+                                    <div className="flex items-center gap-3 mb-4">
+                                        <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-sm">
+                                            <i className="fas fa-calendar-check"></i>
+                                        </div>
+                                        <label className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Data e Hora do Desfecho</label>
+                                    </div>
+                                    <input 
+                                        type="datetime-local" 
+                                        value={dataDesfecho ? (dataDesfecho.includes('T') ? new Date(new Date(dataDesfecho).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '') : ''} 
+                                        onChange={e => {
+                                            const val = e.target.value;
+                                            if (val) {
+                                                setDataDesfecho(new Date(val).toISOString());
+                                            }
+                                        }}
+                                        className="w-full p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                                    />
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-3 font-medium italic">A data foi preenchida automaticamente com o horário atual, mas você pode ajustá-la se necessário.</p>
+                                </div>
+                              )}
                           </div>
                         )}
                     </div>

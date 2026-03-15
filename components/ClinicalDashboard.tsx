@@ -381,32 +381,94 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
                         <span className="text-xs font-black text-slate-400 mb-1">{day}</span>
                         <span className="text-lg font-bold text-slate-800 dark:text-white leading-none">{stats.patients}</span>
                         <p className="text-[8px] font-bold text-slate-400 uppercase mt-0.5">PCTS</p>
-                        {Object.keys(stats.outcomes || {}).length > 0 && <div className="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1 shadow-sm animate-pulse"></div>}
+                        <div className="flex gap-1 mt-1">
+                           {Object.keys(stats.outcomes || {}).length > 0 && <div className="w-1.5 h-1.5 rounded-full bg-rose-500 shadow-sm animate-pulse" title="Desfechos"></div>}
+                           {stats.admissionsCount > 0 && <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-sm" title="Admissões"></div>}
+                        </div>
                      </button>
                    ))}
                 </div>
 
                 {selectedDay && (
                   <div className="bg-slate-50 dark:bg-slate-800/50 rounded-3xl p-6 border border-indigo-100 dark:border-indigo-900 animate-slideUp">
-                     <h4 className="font-bold text-lg mb-4 flex justify-between items-center">
-                        <span>Desfechos no dia {selectedDay}</span>
-                        <span className="text-[10px] font-black px-3 py-1 bg-white dark:bg-slate-700 rounded-lg shadow-sm border">{Object.keys(data.dailyStats[selectedDay].outcomes || {}).length} Ocorrências</span>
+                     <h4 className="font-bold text-lg mb-6 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+                        <span>Movimentação no dia {selectedDay}</span>
+                        <div className="flex flex-wrap gap-2">
+                           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-700 rounded-xl shadow-sm border border-slate-100 dark:border-slate-600">
+                              <span className="text-[10px] font-black text-slate-400 uppercase">Ativos:</span>
+                              <span className="text-xs font-black text-slate-800 dark:text-white">{data.dailyStats[selectedDay].patients}</span>
+                           </div>
+                           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/30 rounded-xl shadow-sm border border-emerald-100 dark:border-emerald-800">
+                              <span className="text-[10px] font-black text-emerald-600 uppercase">Admissões:</span>
+                              <span className="text-xs font-black text-emerald-600">{data.dailyStats[selectedDay].admissionsCount}</span>
+                           </div>
+                           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 dark:bg-rose-900/30 rounded-xl shadow-sm border border-rose-100 dark:border-rose-800">
+                              <span className="text-[10px] font-black text-rose-600 uppercase">Desfechos:</span>
+                              <span className="text-xs font-black text-rose-600">{Object.values(data.dailyStats[selectedDay].outcomes || {}).reduce((a: any, b: any) => a + b, 0) as number}</span>
+                           </div>
+                        </div>
                      </h4>
-                     <div className="space-y-3">
-                        {data.dailyStats[selectedDay].outcomeDetails.length > 0 ? data.dailyStats[selectedDay].outcomeDetails.map((o: any, i: number) => (
-                          <div key={i} className="flex items-center justify-between p-4 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 group hover:border-indigo-400 transition-all">
-                             <div className="flex items-center gap-4">
-                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold ${o.type === 'Óbito' ? 'bg-slate-700' : o.type === 'Alta' ? 'bg-emerald-500' : 'bg-amber-500'}`}>
-                                  {o.type.charAt(0)}
-                                </div>
-                                <div>
-                                   <p className="text-sm font-bold">{o.patient}</p>
-                                   <p className="text-[10px] font-black uppercase text-slate-400">Posto {o.posto} • Desfecho: {o.type}</p>
-                                </div>
-                             </div>
-                             <i className="fas fa-chevron-right text-slate-200 group-hover:text-indigo-400 transition-colors"></i>
-                          </div>
-                        )) : <p className="text-center py-6 text-slate-400 italic text-sm">Nenhum desfecho registrado neste dia.</p>}
+
+                     <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                        {/* Ativos */}
+                        <div className="space-y-4">
+                           <h5 className="text-[10px] font-black text-indigo-600 uppercase tracking-widest flex items-center gap-2">
+                              <i className="fas fa-bed"></i> Em Unidade (Ativos)
+                           </h5>
+                           <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-slate-200">
+                              {data.dailyStats[selectedDay].activeDetails?.length > 0 ? data.dailyStats[selectedDay].activeDetails.map((act: any, i: number) => (
+                                 <div key={i} className="flex items-center gap-3 p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800">
+                                    <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-bold">
+                                       <i className="fas fa-user-check"></i>
+                                    </div>
+                                    <div>
+                                       <p className="text-xs font-bold">{act.patient}</p>
+                                       <p className="text-[9px] font-black uppercase text-slate-400">Posto {act.posto}</p>
+                                    </div>
+                                 </div>
+                              )) : <p className="text-[10px] text-slate-400 italic py-2">Nenhum paciente em unidade.</p>}
+                           </div>
+                        </div>
+
+                        {/* Admissões */}
+                        <div className="space-y-4">
+                           <h5 className="text-[10px] font-black text-emerald-600 uppercase tracking-widest flex items-center gap-2">
+                              <i className="fas fa-sign-in-alt"></i> Admissões do Dia
+                           </h5>
+                           <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-slate-200">
+                              {data.dailyStats[selectedDay].admissionDetails?.length > 0 ? data.dailyStats[selectedDay].admissionDetails.map((adm: any, i: number) => (
+                                 <div key={i} className="flex items-center gap-3 p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800">
+                                    <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center text-xs font-bold">
+                                       <i className="fas fa-user-plus"></i>
+                                    </div>
+                                    <div>
+                                       <p className="text-xs font-bold">{adm.patient}</p>
+                                       <p className="text-[9px] font-black uppercase text-slate-400">Posto {adm.posto}</p>
+                                    </div>
+                                 </div>
+                              )) : <p className="text-[10px] text-slate-400 italic py-2">Nenhuma admissão registrada.</p>}
+                           </div>
+                        </div>
+
+                        {/* Desfechos */}
+                        <div className="space-y-4">
+                           <h5 className="text-[10px] font-black text-rose-600 uppercase tracking-widest flex items-center gap-2">
+                              <i className="fas fa-sign-out-alt"></i> Desfechos do Dia
+                           </h5>
+                           <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-slate-200">
+                              {data.dailyStats[selectedDay].outcomeDetails?.length > 0 ? data.dailyStats[selectedDay].outcomeDetails.map((o: any, i: number) => (
+                                 <div key={i} className="flex items-center gap-3 p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800">
+                                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs font-bold ${o.type === 'Óbito' ? 'bg-slate-700' : o.type === 'Alta' ? 'bg-emerald-500' : 'bg-amber-500'}`}>
+                                       {o.type.charAt(0)}
+                                    </div>
+                                    <div>
+                                       <p className="text-xs font-bold">{o.patient}</p>
+                                       <p className="text-[9px] font-black uppercase text-slate-400">Posto {o.posto} • {o.type}</p>
+                                    </div>
+                                 </div>
+                              )) : <p className="text-[10px] text-slate-400 italic py-2">Nenhum desfecho registrado.</p>}
+                           </div>
+                        </div>
                      </div>
                   </div>
                 )}
@@ -505,6 +567,49 @@ const TreFailModal = ({ isOpen, onClose, breakdown, shiftData }: any) => {
     );
 };
 
+const StayDetailsModal = ({ isOpen, onClose, patient }: any) => {
+    if (!isOpen || !patient) return null;
+    return createPortal(
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white dark:bg-slate-900 w-full max-w-sm rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
+                <div className="flex justify-between items-center mb-6">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shadow-sm">
+                            <i className="fas fa-calendar-alt"></i>
+                        </div>
+                        <h3 className="text-xl font-bold">Datas de Permanência</h3>
+                    </div>
+                    <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition-all"><i className="fas fa-times"></i></button>
+                </div>
+                <div className="space-y-4">
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Paciente</p>
+                        <p className="text-sm font-bold text-slate-800 dark:text-white">{patient.name}</p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                        <div className="p-4 bg-emerald-50 dark:bg-emerald-900/20 rounded-2xl border border-emerald-100 dark:border-emerald-800">
+                            <p className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest mb-1">Admissão</p>
+                            <p className="text-xs font-bold">{new Date(patient.admissionDate).toLocaleDateString('pt-BR')} {new Date(patient.admissionDate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
+                        </div>
+                        <div className="p-4 bg-rose-50 dark:bg-rose-900/20 rounded-2xl border border-rose-100 dark:border-rose-800">
+                            <p className="text-[9px] font-black text-rose-600 dark:text-rose-400 uppercase tracking-widest mb-1">Desfecho</p>
+                            <p className="text-xs font-bold">
+                                {patient.isActive ? 'Em Unidade' : (patient.outcomeDate ? `${new Date(patient.outcomeDate).toLocaleDateString('pt-BR')} ${new Date(patient.outcomeDate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Não registrado')}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="p-4 bg-indigo-50 dark:bg-indigo-900/20 rounded-2xl border border-indigo-100 dark:border-indigo-800 text-center">
+                        <p className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mb-1">Total de Dias</p>
+                        <p className="text-2xl font-black">{patient.stayDays} d</p>
+                    </div>
+                </div>
+                <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
+            </div>
+        </div>,
+        document.body
+    );
+};
+
 const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
     const [showCensusModal, setShowCensusModal] = useState(false);
     const [showExtubationModal, setShowExtubationModal] = useState(false);
@@ -515,6 +620,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
     const [showIntubatedModal, setShowIntubatedModal] = useState(false);
     const [showO2Modal, setShowO2Modal] = useState(false);
     const [showTqtModal, setShowTqtModal] = useState(false);
+    const [showStayDetailsModal, setShowStayDetailsModal] = useState<any>(null);
   
   const [filterPosto, setFilterPosto] = useState('todos');
   const [filterOutcome, setFilterOutcome] = useState('todos');
@@ -539,6 +645,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
   return (
     <div className="space-y-12 animate-fadeIn pb-24">
       <CensusModal isOpen={showCensusModal} onClose={() => setShowCensusModal(false)} data={data} />
+      <StayDetailsModal isOpen={!!showStayDetailsModal} onClose={() => setShowStayDetailsModal(null)} patient={showStayDetailsModal} />
       <ExtubationModal 
         isOpen={showExtubationModal} 
         onClose={() => setShowExtubationModal(false)} 
@@ -760,6 +867,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
                 <tr className="bg-slate-50 dark:bg-slate-950 text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b dark:border-slate-800">
                   <th className="px-6 py-5">Paciente</th>
                   <th className="px-6 py-5 text-center">Posto/Leito</th>
+                  <th className="px-6 py-5 text-center">Resp</th>
                   <th className="px-6 py-5 text-center">VM (Dias)</th>
                   <th className="px-6 py-5 text-center">Permanência</th>
                   <th className="px-6 py-5 text-center">Tempo p/ TRE</th>
@@ -785,10 +893,18 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
                       <td className="px-6 py-5 text-center">
                         <span className="text-[10px] font-black uppercase text-slate-400">P-{p.posto} L-{p.leito}</span>
                       </td>
+                      <td className="px-6 py-5 text-center">
+                        <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase ${p.respiratoryStatus === 'VM' ? 'bg-rose-100 text-rose-600' : 'bg-blue-100 text-blue-600'}`}>
+                          {p.respiratoryStatus}
+                        </span>
+                      </td>
                       <td className={`px-6 py-5 text-center font-bold text-sm ${hasLongVm ? 'text-rose-500 animate-pulse' : 'text-slate-700 dark:text-slate-300'}`}>
                         {p.vmDays} d {hasLongVm && <i className="fas fa-exclamation-triangle text-[10px] ml-1"></i>}
                       </td>
-                      <td className={`px-6 py-5 text-center font-bold text-sm ${hasLongStay ? 'text-orange-500' : 'text-slate-700 dark:text-slate-300'}`}>
+                      <td 
+                        onClick={() => setShowStayDetailsModal(p)}
+                        className={`px-6 py-5 text-center font-bold text-sm cursor-pointer hover:underline decoration-dotted underline-offset-4 ${hasLongStay ? 'text-orange-500' : 'text-indigo-600 dark:text-indigo-400'}`}
+                      >
                         {p.stayDays} d {hasLongStay && <i className="fas fa-hourglass-half text-[10px] ml-1"></i>}
                       </td>
                       <td className={`px-6 py-5 text-center font-bold text-sm ${hasLateTre ? 'text-amber-500' : 'text-slate-700 dark:text-slate-300'}`}>
