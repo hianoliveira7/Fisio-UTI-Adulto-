@@ -38,49 +38,8 @@ const DataCard = ({ title, value, subValue, icon, color, list, onClick }: any) =
 const ShiftBreakdownTable = ({ data }: any) => {
   if (!data || Object.keys(data).length === 0) return <p className="text-center py-4 text-slate-400 italic text-xs">Sem dados para o período.</p>;
   
-  const today = new Date();
-  const currentDay = today.getDate();
-  const hour = today.getHours();
-  let currentShift = 'Noite';
-  if (hour >= 7 && hour < 13) currentShift = 'Manhã';
-  else if (hour >= 13 && hour < 19) currentShift = 'Tarde';
-
-  const renderCell = (day: number, shift: string, count: number, patients: string[]) => {
-    const isToday = day === currentDay;
-    const isCurrentShift = isToday && shift === currentShift;
-    
-    return (
-      <td key={shift} className={`py-3 text-center transition-all ${isCurrentShift ? 'bg-indigo-50 dark:bg-indigo-900/30 ring-1 ring-inset ring-indigo-200 dark:ring-indigo-800' : ''}`}>
-        <div className="flex flex-col items-center">
-          <span className={`text-sm font-black ${count > 0 ? 'text-slate-800 dark:text-white' : 'text-slate-300 dark:text-slate-700'}`}>
-            {count}
-          </span>
-          {patients && patients.length > 0 && (
-            <div className="mt-1 flex flex-col gap-0.5">
-              {patients.map((p: string, i: number) => (
-                <span key={i} className="text-[7px] font-bold text-slate-500 dark:text-slate-400 leading-tight truncate max-w-[60px]" title={p}>
-                  {p.split(' ')[0]}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      </td>
-    );
-  };
-
   return (
     <div className="overflow-x-auto mt-4">
-      <div className="mb-4 flex items-center gap-4 p-3 bg-indigo-50 dark:bg-indigo-900/20 rounded-xl border border-indigo-100 dark:border-indigo-800">
-        <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center text-xs">
-          <i className="fas fa-clock"></i>
-        </div>
-        <div>
-          <p className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Status Atual</p>
-          <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Dia {currentDay} • Turno {currentShift}</p>
-        </div>
-      </div>
-
       <table className="w-full text-[10px] border-collapse">
         <thead>
           <tr className="border-b dark:border-slate-800">
@@ -92,26 +51,16 @@ const ShiftBreakdownTable = ({ data }: any) => {
           </tr>
         </thead>
         <tbody className="divide-y dark:divide-slate-800">
-          {Object.entries(data).sort((a, b) => parseInt(a[0]) - parseInt(b[0])).map(([dayStr, shifts]: any) => {
-            const day = parseInt(dayStr);
+          {Object.entries(data).sort((a, b) => parseInt(a[0]) - parseInt(b[0])).map(([day, shifts]: any) => {
             const total = (shifts['Manhã'] || 0) + (shifts['Tarde'] || 0) + (shifts['Noite'] || 0) + (shifts['Extraordinário'] || 0);
             if (total === 0) return null;
-            const isToday = day === currentDay;
-
             return (
-              <tr key={day} className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 ${isToday ? 'bg-slate-50/50 dark:bg-slate-800/30' : ''}`}>
-                <td className="py-3 px-2">
-                  <div className="flex flex-col">
-                    <span className={`text-xs font-black ${isToday ? 'text-indigo-600' : 'text-slate-600 dark:text-slate-300'}`}>{day}</span>
-                    {isToday && <span className="text-[7px] font-black text-indigo-500 uppercase">Hoje</span>}
-                  </div>
-                </td>
-                {renderCell(day, 'Manhã', shifts['Manhã'] || 0, shifts['Manhã_details'] || [])}
-                {renderCell(day, 'Tarde', shifts['Tarde'] || 0, shifts['Tarde_details'] || [])}
-                {renderCell(day, 'Noite', shifts['Noite'] || 0, shifts['Noite_details'] || [])}
-                <td className="py-3 text-center">
-                  <span className="text-sm font-black text-indigo-600">{total}</span>
-                </td>
+              <tr key={day} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <td className="py-2 font-bold text-slate-600 dark:text-slate-300">{day}</td>
+                <td className="py-2 text-center font-medium">{shifts['Manhã'] || 0}</td>
+                <td className="py-2 text-center font-medium">{shifts['Tarde'] || 0}</td>
+                <td className="py-2 text-center font-medium">{shifts['Noite'] || 0}</td>
+                <td className="py-2 text-center font-black text-indigo-600">{total}</td>
               </tr>
             );
           })}
@@ -188,7 +137,7 @@ const FailureModal = ({ isOpen, onClose, breakdown, total, shiftData }: any) => 
                     <div>
                         <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Motivos de Falha</h4>
                         <div className="space-y-2">
-                            {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown || {}).map(([key, val]: any) => (
+                            {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown).map(([key, val]: any) => (
                                 <div key={key} className="flex justify-between items-center p-3 bg-white dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800">
                                     <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
                                     <span className="px-2 py-0.5 bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400 rounded-lg font-black text-xs">{val}</span>
@@ -234,7 +183,7 @@ const ReintubationModal = ({ isOpen, onClose, breakdown, total, shiftData }: any
                     <div>
                         <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Motivos</h4>
                         <div className="space-y-2">
-                            {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown || {}).map(([key, val]: any) => (
+                            {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown).map(([key, val]: any) => (
                                 <div key={key} className="flex justify-between items-center p-3 bg-white dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800">
                                     <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
                                     <span className="px-2 py-0.5 bg-rose-50 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400 rounded-lg font-black text-xs">{val}</span>
@@ -280,7 +229,7 @@ const IntubationModal = ({ isOpen, onClose, breakdown, total, shiftData }: any) 
                     <div>
                         <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Motivos</h4>
                         <div className="space-y-2">
-                            {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown || {}).map(([key, val]: any) => (
+                            {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown).map(([key, val]: any) => (
                                 <div key={key} className="flex justify-between items-center p-3 bg-white dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800">
                                     <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
                                     <span className="px-2 py-0.5 bg-rose-50 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400 rounded-lg font-black text-xs">{val}</span>
@@ -342,7 +291,7 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
 
   if (!isOpen || !data) return null;
 
-  const daysInMonth = Object.keys(data.dailyStats || {}).length;
+  const daysInMonth = Object.keys(data.dailyStats).length;
   const firstDay = new Date(data.year, data.month, 1).getDay();
 
   return createPortal(
@@ -372,7 +321,7 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
                      <div key={d} className="text-center text-[10px] font-black text-slate-400 uppercase py-2">{d}</div>
                    ))}
                    {Array.from({ length: firstDay }).map((_, i) => <div key={i} />)}
-                   {Object.entries(data.dailyStats || {}).map(([day, stats]: any) => (
+                   {Object.entries(data.dailyStats).map(([day, stats]: any) => (
                      <button 
                         key={day} 
                         onClick={() => setSelectedDay(parseInt(day))}
@@ -381,7 +330,7 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
                         <span className="text-xs font-black text-slate-400 mb-1">{day}</span>
                         <span className="text-lg font-bold text-slate-800 dark:text-white leading-none">{stats.patients}</span>
                         <p className="text-[8px] font-bold text-slate-400 uppercase mt-0.5">PCTS</p>
-                        {Object.keys(stats.outcomes || {}).length > 0 && <div className="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1 shadow-sm animate-pulse"></div>}
+                        {Object.keys(stats.outcomes).length > 0 && <div className="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1 shadow-sm animate-pulse"></div>}
                      </button>
                    ))}
                 </div>
@@ -390,7 +339,7 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
                   <div className="bg-slate-50 dark:bg-slate-800/50 rounded-3xl p-6 border border-indigo-100 dark:border-indigo-900 animate-slideUp">
                      <h4 className="font-bold text-lg mb-4 flex justify-between items-center">
                         <span>Desfechos no dia {selectedDay}</span>
-                        <span className="text-[10px] font-black px-3 py-1 bg-white dark:bg-slate-700 rounded-lg shadow-sm border">{Object.keys(data.dailyStats[selectedDay].outcomes || {}).length} Ocorrências</span>
+                        <span className="text-[10px] font-black px-3 py-1 bg-white dark:bg-slate-700 rounded-lg shadow-sm border">{Object.keys(data.dailyStats[selectedDay].outcomes).length} Ocorrências</span>
                      </h4>
                      <div className="space-y-3">
                         {data.dailyStats[selectedDay].outcomeDetails.length > 0 ? data.dailyStats[selectedDay].outcomeDetails.map((o: any, i: number) => (
@@ -426,14 +375,14 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
                     </div>
                     <div className="p-8 bg-slate-900 text-white rounded-[2.5rem] shadow-xl">
                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Desfechos Registrados</p>
-                       <p className="text-5xl font-display font-black text-white">{(Object.values(data.general.outcomesTotal || {}) as number[]).reduce((a, b) => a + b, 0)}</p>
+                       <p className="text-5xl font-display font-black text-white">{(Object.values(data.general.outcomesTotal) as number[]).reduce((a, b) => a + b, 0)}</p>
                     </div>
                  </div>
 
                  <div className="bg-white dark:bg-slate-800 p-8 rounded-[3rem] border shadow-sm">
                     <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-8">Estatísticas por Categoria de Desfecho</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                       {Object.entries(data.general.outcomesTotal || {}).map(([type, count]: any) => (
+                       {Object.entries(data.general.outcomesTotal).map(([type, count]: any) => (
                          <div key={type} className="p-6 bg-slate-50 dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 text-center">
                             <p className="text-[9px] font-black text-slate-500 uppercase mb-1">{type}</p>
                             <p className="text-3xl font-black text-indigo-600">{count}</p>
@@ -450,13 +399,13 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
   );
 };
 
-const TreFailModal = ({ isOpen, onClose, breakdown, shiftData }: any) => {
+const TreFailModal = ({ isOpen, onClose, breakdown }: any) => {
     if (!isOpen) return null;
     const total = Object.values(breakdown || {}).reduce((acc: number, curr: any) => acc + curr, 0);
     
     return createPortal(
         <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-            <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10 overflow-y-auto max-h-[90vh]">
+            <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border border-white/10">
                 <div className="flex justify-between items-center mb-6">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shadow-sm">
@@ -466,36 +415,28 @@ const TreFailModal = ({ isOpen, onClose, breakdown, shiftData }: any) => {
                     </div>
                     <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition-all"><i className="fas fa-times"></i></button>
                 </div>
-                <div className="space-y-6">
+                <div className="space-y-4">
                     <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
                         <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total de Ocorrências</p>
                         <p className="text-4xl font-display font-black text-slate-800 dark:text-white">{total}</p>
                     </div>
-                    <div>
-                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Distribuição por Motivo</h4>
-                        <div className="space-y-3">
-                            {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown || {}).map(([key, val]: any) => {
-                                const percentage = total > 0 ? Math.round((val / total) * 100) : 0;
-                                return (
-                                    <div key={key} className="space-y-2 p-4 bg-white dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-800">
-                                        <div className="flex justify-between items-center">
-                                            <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
-                                            <span className="text-xs font-black text-indigo-600">{val} ({percentage}%)</span>
-                                        </div>
-                                        <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                            <div className="h-full bg-indigo-500 rounded-full transition-all duration-1000" style={{ width: `${percentage}%` }}></div>
-                                        </div>
+                    <div className="space-y-3 pt-2">
+                        {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown).map(([key, val]: any) => {
+                            const percentage = total > 0 ? Math.round((val / total) * 100) : 0;
+                            return (
+                                <div key={key} className="space-y-2 p-4 bg-white dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-800">
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{key}</span>
+                                        <span className="text-xs font-black text-indigo-600">{val} ({percentage}%)</span>
                                     </div>
-                                );
-                            }) : (
-                            <p className="text-center py-6 text-slate-400 italic text-sm">Nenhum motivo registrado.</p>
-                            )}
-                        </div>
-                    </div>
-
-                    <div>
-                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Detalhamento Diário e Turno</h4>
-                        <ShiftBreakdownTable data={shiftData} />
+                                    <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                        <div className="h-full bg-indigo-500 rounded-full transition-all duration-1000" style={{ width: `${percentage}%` }}></div>
+                                    </div>
+                                </div>
+                            );
+                        }) : (
+                          <p className="text-center py-6 text-slate-400 italic text-sm">Nenhum motivo registrado.</p>
+                        )}
                     </div>
                 </div>
                 <button onClick={onClose} className="w-full mt-8 py-4 bg-slate-900 text-white rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-800 transition-all">Fechar</button>
@@ -583,7 +524,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         title="O2 Suplementar"
         icon="fa-tint"
         color="bg-blue-100 text-blue-500"
-        total={Object.keys(data.respSupport.o2Interfaces || {}).length}
+        total={Object.keys(data.respSupport.o2Interfaces).length}
         shiftData={data.dailyShiftBreakdown?.o2}
         subTitle="Pacientes em O2"
       />
@@ -601,7 +542,6 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         isOpen={showTreFailModal} 
         onClose={() => setShowTreFailModal(false)} 
         breakdown={data.respSpec.treFailMotives}
-        shiftData={data.respSpec.dailyShiftBreakdown?.treFail}
       />
       
       {/* 1. Respiratórios Específicos */}
@@ -663,8 +603,8 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
               </div>
               <div className="space-y-4">
                 <p className="text-[9px] font-black text-slate-500 uppercase mb-2">Motivos de TRE não realizado (Gráfico):</p>
-                {Object.entries(data.respSpec.treFailMotives || {}).length > 0 ? Object.entries(data.respSpec.treFailMotives || {}).map(([m, v]: any) => {
-                  const total = Object.values(data.respSpec.treFailMotives || {}).reduce((a: any, b: any) => a + b, 0) as number;
+                {Object.entries(data.respSpec.treFailMotives).length > 0 ? Object.entries(data.respSpec.treFailMotives).map(([m, v]: any) => {
+                  const total = Object.values(data.respSpec.treFailMotives).reduce((a: any, b: any) => a + b, 0) as number;
                   const pct = total > 0 ? Math.round((v / total) * 100) : 0;
                   return (
                     <div key={m} className="space-y-1">
@@ -691,26 +631,26 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
           <i className="fas fa-chart-line"></i> Evolução Funcional e Força
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-center items-center text-center">
-            <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 flex items-center justify-center text-3xl mb-4 shadow-sm">
-              <i className="fas fa-running"></i>
-            </div>
-            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Média de Evolução Funcional (IMS)</h4>
-            <div className={`text-5xl font-display font-black mb-2 ${parseFloat(data.performance.avgImsChange || '0') >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-              {parseFloat(data.performance.avgImsChange || '0') > 0 ? '+' : ''}{data.performance.avgImsChange || '0'}
-            </div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-tighter">Pontos na escala IMS por paciente</p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-center items-center text-center">
-            <div className="w-16 h-16 rounded-2xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 flex items-center justify-center text-3xl mb-4 shadow-sm">
-              <i className="fas fa-dumbbell"></i>
-            </div>
-            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Média de Evolução de Força (MRC)</h4>
-            <div className={`text-5xl font-display font-black mb-2 ${parseFloat(data.performance.avgMrcChange || '0') >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-              {parseFloat(data.performance.avgMrcChange || '0') > 0 ? '+' : ''}{data.performance.avgMrcChange || '0'}
-            </div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-tighter">Pontos na escala MRC por paciente</p>
-          </div>
+           <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-center items-center text-center">
+              <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 flex items-center justify-center text-3xl mb-4 shadow-sm">
+                <i className="fas fa-running"></i>
+              </div>
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Média de Evolução Funcional (IMS)</h4>
+              <div className={`text-5xl font-display font-black mb-2 ${parseFloat(data.performance.avgImsChange) >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {parseFloat(data.performance.avgImsChange) > 0 ? '+' : ''}{data.performance.avgImsChange}
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-tighter">Pontos na escala IMS por paciente</p>
+           </div>
+           <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-center items-center text-center">
+              <div className="w-16 h-16 rounded-2xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 flex items-center justify-center text-3xl mb-4 shadow-sm">
+                <i className="fas fa-dumbbell"></i>
+              </div>
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Média de Evolução de Força (MRC)</h4>
+              <div className={`text-5xl font-display font-black mb-2 ${parseFloat(data.performance.avgMrcChange) >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {parseFloat(data.performance.avgMrcChange) > 0 ? '+' : ''}{data.performance.avgMrcChange}
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-tighter">Pontos na escala MRC por paciente</p>
+           </div>
         </div>
       </section>
 
@@ -895,7 +835,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
                <DataCard title="Uso de VNI" value={data.respSupport.vniTotalPatients} subValue={`Total Aplicado: ${data.respSupport.vniUsageCount}`} icon="fa-mask" color="bg-purple-50 text-purple-600" />
                <DataCard 
                 title="O2 Suplementar" 
-                value={Object.keys(data.respSupport.o2Interfaces || {}).length} 
+                value={Object.keys(data.respSupport.o2Interfaces).length} 
                 list={data.respSupport.o2Interfaces} 
                 icon="fa-tint" 
                 color="bg-blue-50 text-blue-500" 
@@ -915,7 +855,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
            <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
               <h4 className="text-[10px] font-black text-amber-600 uppercase mb-8">Metas Definidas na Admissão</h4>
               <div className="space-y-4">
-                 {Object.entries(data.performance.metasCounts || {}).map(([m, v]: any) => (
+                 {Object.entries(data.performance.metasCounts).map(([m, v]: any) => (
                    <div key={m} className="space-y-1">
                       <div className="flex justify-between text-[10px] font-bold uppercase">
                          <span className="text-slate-500 truncate pr-4">{m}</span>
@@ -931,7 +871,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
            <div className="bg-white dark:bg-slate-900 p-10 rounded-[3rem] border shadow-sm">
               <h4 className="text-[10px] font-black text-emerald-600 uppercase mb-8">Condutas Realizadas (Evoluções)</h4>
               <div className="space-y-4">
-                 {Object.entries(data.performance.condutasCounts || {}).map(([c, v]: any) => (
+                 {Object.entries(data.performance.condutasCounts).map(([c, v]: any) => (
                    <div key={c} className="space-y-1">
                       <div className="flex justify-between text-[10px] font-bold uppercase">
                          <span className="text-slate-500 truncate pr-4">{c}</span>
