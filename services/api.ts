@@ -371,8 +371,9 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     const uniqueMap = new Map<string, any>();
     evos.filter(condition).forEach(e => {
       const dateStr = new Date(e.created_at).toISOString().split('T')[0];
-      const key = `${e.admission_id}-${dateStr}`;
-      // Mantém a primeira evolução do dia que atende à condição
+      // Incluímos o posto na chave para que a soma dos postos individuais coincida com o total geral
+      const key = `${e.admission_id}-${dateStr}-${e.posto || 'sem-posto'}`;
+      // Mantém a primeira evolução do dia/posto que atende à condição
       if (!uniqueMap.has(key)) {
         uniqueMap.set(key, e);
       }
