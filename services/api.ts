@@ -201,17 +201,30 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   if (admError || evoError || !admissions || !evolutions) return null;
 
   // --- INÍCIO DA CORREÇÃO DE INCONSISTÊNCIAS DE LEITOS DUPLICADOS E STATUS ---
-  // 1. Busca TODAS as evoluções de desfecho para as admissões ativas ou sem data de desfecho
-  const admissionsToCheck = admissions.filter(a => a.is_active || !a.outcome_date);
-  const { data: allDesfechos } = admissionsToCheck.length > 0 
+  // 1. Busca TODAS as evoluções de desfecho para as admissões do período
+  const { data: allDesfechosRaw } = admissions.length > 0 
     ? await supabase
         .from('evolutions')
         .select('admission_id, desfecho_plantao, created_at')
-        .in('admission_id', admissionsToCheck.map(a => a.id))
+        .in('admission_id', admissions.map(a => a.id))
         .not('desfecho_plantao', 'is', null)
         .not('desfecho_plantao', 'in', '("CONTINUANTE", "Nenhum", "Em Unidade")')
         .limit(5000)
     : { data: [] };
+
+  const normalizeDesfecho = (d: string) => {
+    if (!d) return d;
+    const val = d.trim().toUpperCase();
+    if (val === 'OBITO' || val === 'ÓBITO') return 'Óbito';
+    if (val === 'ALTA') return 'Alta';
+    if (val === 'TRANSFERÊNCIA' || val === 'TRANSFERENCIA') return 'Transferência';
+    return d.trim();
+  };
+
+  const allDesfechos = (allDesfechosRaw || []).map(d => ({
+    ...d,
+    desfecho_plantao: normalizeDesfecho(d.desfecho_plantao)
+  }));
 
   const admissionsToFix: any[] = [];
   const activeAdmissions = admissions.filter(a => a.is_active);
@@ -321,38 +334,43 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   const sortedEvos = [...periodEvos].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   
   sortedEvos.forEach(e => {
-    if (e.desfecho_plantao && !['CONTINUANTE', 'Nenhum', 'Em Unidade'].includes(e.desfecho_plantao)) {
-      const adm = admissionsWithCorrectStatus.find(a => a.id === e.admission_id);
-      if (adm && adm.outcome_date) {
-        const oDate = new Date(adm.outcome_date);
-        if (oDate >= startDate && oDate <= endDate) {
-          if (!patientsWithOutcomeInPeriod.has(e.admission_id)) {
-            generalOutcomes[e.desfecho_plantao] = (generalOutcomes[e.desfecho_plantao] || 0) + 1;
-            patientsWithOutcomeInPeriod.add(e.admission_id);
-            officialOutcomeEvoMap.set(e.admission_id, e);
+    if (e.desfecho_plantao) {
+      const desfecho = normalizeDesfecho(e.desfecho_plantao);
+      e.desfecho_plantao = desfecho; // Atualiza na evolução para consistência
+
+      if (!['CONTINUANTE', 'Nenhum', 'Em Unidade'].includes(desfecho)) {
+        const adm = admissionsWithCorrectStatus.find(a => a.id === e.admission_id);
+        if (adm && adm.outcome_date) {
+          const oDate = new Date(adm.outcome_date);
+          if (oDate >= startDate && oDate <= endDate) {
+            if (!patientsWithOutcomeInPeriod.has(e.admission_id)) {
+              generalOutcomes[desfecho] = (generalOutcomes[desfecho] || 0) + 1;
+              patientsWithOutcomeInPeriod.add(e.admission_id);
+              officialOutcomeEvoMap.set(e.admission_id, e);
+            }
           }
         }
       }
     }
   });
 
-  // Depois as admissões que fecharam no período (caso não tenham evolução de desfecho)
+  // Depois as admissões que fecharam no período (caso não tenham evolução de desfecho no período atual)
   admissionsWithCorrectStatus.forEach(a => {
     if (!a.is_active && a.outcome_date) {
       const oDate = new Date(a.outcome_date);
       if (oDate >= startDate && oDate <= endDate) {
         if (!patientsWithOutcomeInPeriod.has(a.id)) {
-          // Se não tem evolução de desfecho, mas está inativo com data de desfecho,
-          // contamos como 'Alta' por padrão para não perder o indicador.
-          // O ideal é que sempre haja evolução, mas isso serve como fallback para dados legados ou falhas.
-          generalOutcomes['Alta'] = (generalOutcomes['Alta'] || 0) + 1;
+          // Tenta encontrar o desfecho real em allDesfechos (que buscou em todo o histórico)
+          const realDesfecho = allDesfechos?.find(d => d.admission_id === a.id)?.desfecho_plantao || 'Alta';
+          
+          generalOutcomes[realDesfecho] = (generalOutcomes[realDesfecho] || 0) + 1;
           patientsWithOutcomeInPeriod.add(a.id);
           
           const fallbackEvo = {
             id: `fallback-${a.id}`,
             admission_id: a.id,
             created_at: a.outcome_date,
-            desfecho_plantao: 'Alta',
+            desfecho_plantao: realDesfecho,
             posto: a.posto,
             turno: 'Extraordinário'
           } as any;
@@ -427,10 +445,11 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     reintubation: {},
     failure: {},
     treFail: {},
+    outcome: {},
   };
 
   const initDayShift = (day: number, shift: string) => {
-    const categories = ['intubated', 'o2', 'tqt', 'intubation', 'extubation', 'reintubation', 'failure', 'treFail'];
+    const categories = ['intubated', 'o2', 'tqt', 'intubation', 'extubation', 'reintubation', 'failure', 'treFail', 'outcome'];
     categories.forEach(cat => {
       if (!dailyShiftBreakdown[cat][day]) {
         const shifts = { 'Manhã': 0, 'Tarde': 0, 'Noite': 0, 'Extraordinário': 0 };
@@ -473,6 +492,10 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     if (e.tre_elegivel === false) {
       dailyShiftBreakdown.treFail[day][shift]++;
       dailyShiftBreakdown.treFail[day][`${shift}_details`].push(patientName);
+    }
+    if (e.desfecho_plantao && !['CONTINUANTE', 'Nenhum', 'Em Unidade'].includes(e.desfecho_plantao)) {
+      dailyShiftBreakdown.outcome[day][shift]++;
+      dailyShiftBreakdown.outcome[day][`${shift}_details`].push(`${patientName} (${e.desfecho_plantao})`);
     }
   });
 
@@ -728,7 +751,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       if (pd) pd.timeToTre = diff;
     }
   });
-  const avgTimeToTre = timeToTreList.length > 0 ? (timeToTreList.reduce((a, b) => a + b, 0) / timeToTreList.length).toFixed(1) : 0;
+  const avgTimeToTre = timeToTreList.length > 0 ? (timeToTreList.reduce((a, b) => a + b, 0) / timeToTreList.length).toFixed(1) : '-';
 
   return {
     periodLabel: `${new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(startDate)} ${year}`,

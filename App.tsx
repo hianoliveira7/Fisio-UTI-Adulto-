@@ -165,10 +165,11 @@ const App: React.FC = () => {
         if (error) {
           console.error("Auth error:", error.message);
           // Se houver erro de token inválido, limpamos tudo
-          if (error.message.includes('refresh_token') || error.message.includes('Refresh Token')) {
+          if (error.message.includes('refresh_token') || error.message.includes('Refresh Token') || error.message.includes('not found')) {
             await supabase.auth.signOut();
-            localStorage.clear(); // Limpa estado local para garantir
-            window.location.reload(); // Recarrega para limpar memória
+            localStorage.clear();
+            sessionStorage.clear(); // Limpa ambos para garantir
+            window.location.href = '/'; // Força retorno à raiz e limpa estado
             return;
           }
           setIsLoggedIn(false);
@@ -186,6 +187,18 @@ const App: React.FC = () => {
       }
     };
     handleInitialSession();
+
+    // Listener global para erros de refresh de token não capturados
+    const handleGlobalAuthError = (event: PromiseRejectionEvent) => {
+      const msg = event.reason?.message || '';
+      if (msg.includes('refresh_token') || msg.includes('Refresh Token') || msg.includes('not found')) {
+        console.error("Global Auth Error detected:", msg);
+        localStorage.clear();
+        sessionStorage.clear();
+        window.location.href = '/';
+      }
+    };
+    window.addEventListener('unhandledrejection', handleGlobalAuthError);
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event: AuthChangeEvent, session: Session | null) => {
       if (event === 'SIGNED_IN' && session) {
@@ -205,7 +218,10 @@ const App: React.FC = () => {
         setActiveView('home');
       }
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      subscription.unsubscribe();
+      window.removeEventListener('unhandledrejection', handleGlobalAuthError);
+    };
   }, []);
 
   const loadAnnouncements = useCallback(async (showLoading = true) => {

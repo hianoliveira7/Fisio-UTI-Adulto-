@@ -59,10 +59,10 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
         { category: 'ventilatorio', label: 'FiO2 %' },
         { category: 'ventilatorio', label: 'VC insp/ exp. ml' },
         { category: 'ventilatorio', label: 'VE (Vol.min)' },
-        { category: 'ventilatorio', label: 'Ppico - Pmédia' },
-        { category: 'desmame', label: 'VNI' },
-        { category: 'desmame', label: 'PCV → PSV' },
-        { category: 'desmame', label: 'PSV → TQT O2/AA' },
+        { category: 'ventilatorio', label: 'Ppico - Pplatô' },
+        { category: 'desmame', label: 'DP/ P01' },
+        { category: 'desmame', label: 'Pmusc e D. POCC' },
+        { category: 'desmame', label: 'O2 LT' },
         { category: 'hemograma', label: 'HB/HT' },
         { category: 'hemograma', label: 'LEUCOCITOS' },
         { category: 'hemograma', label: 'PLAQUETAS' },
@@ -84,18 +84,20 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
       const renderRows = (category: string, title: string, noVerticalTitle = false) => {
         const catItems = items.filter((i: any) => i.category === category);
         return catItems.map((item: any, index: number) => {
+          const isGrayField = (item.label.includes('FC') || item.label.includes('PA') || item.label.includes('SpO2'));
+          const bgClass = isGrayField ? 'bg-gray-light' : '';
+          
           let html = '<tr class="data-row">';
           if (!noVerticalTitle) {
             if (index === 0) {
-              html += `<td rowspan="${catItems.length}" class="vertical-text">${title}</td>`;
+              const sectionClass = category === 'sinais_vitais' ? 'bg-gray-section' : '';
+              html += `<td rowspan="${catItems.length}" class="vertical-text ${sectionClass}">${title}</td>`;
             }
-            html += `<td class="label-col ${item.label.includes('SpO2') ? 'bg-gray' : ''}">${item.label}</td>`;
-            for (let i = 0; i < 14; i++) html += `<td class="${item.label.includes('SpO2') ? 'bg-gray' : ''}"></td>`;
+            html += `<td class="label-col ${bgClass}">${item.label}</td>`;
+            for (let i = 0; i < 14; i++) html += `<td class="${bgClass}"></td>`;
           } else {
-            // Unifica as duas primeiras colunas em uma só
-            html += `<td colspan="2" class="label-col ${item.label.includes('SpO2') ? 'bg-gray' : ''}">${item.label}</td>`;
-            // Unifica as 14 colunas de dados em 7 com colspan 2
-            for (let i = 0; i < 7; i++) html += `<td colspan="2" class="${item.label.includes('SpO2') ? 'bg-gray' : ''}"></td>`;
+            html += `<td colspan="2" class="label-col ${bgClass}">${item.label}</td>`;
+            for (let i = 0; i < 7; i++) html += `<td colspan="2" class="${bgClass}"></td>`;
           }
           html += '</tr>';
           return html;
@@ -141,12 +143,11 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
               </tr>
               <tr class="data-row"><td colspan="2" class="label-col">TURNO</td>${Array(14).fill('<td></td>').join('')}</tr>
               <tr class="data-row"><td colspan="2" class="label-col">Glasgow/Rass</td>${Array(14).fill('<td></td>').join('')}</tr>
-              <tr class="data-row"><td colspan="2" class="label-col">SEDOANALGESIA<br/><small style="font-weight: normal">(MIDA/FNT/MORF/BLOQ)</small></td>${Array(14).fill('<td></td>').join('')}</tr>
-              <tr class="data-row"><td colspan="2" class="label-col">HEMODINAMICA<br/><small style="font-weight: normal">(NORA/VASO/DOBU/AMIO)</small></td>${Array(14).fill('<td></td>').join('')}</tr>
+              <tr class="data-row" style="height: 34.4px"><td colspan="2" class="label-col">SEDOANALGESIA<br/><small style="font-weight: normal">(MIDA/FNT/MORF/BLOQ)</small></td>${Array(14).fill('<td></td>').join('')}</tr>
+              <tr class="data-row" style="height: 34.4px"><td colspan="2" class="label-col">HEMODINAMICA<br/><small style="font-weight: normal">(NORA/VASO/DOBU/AMIO)</small></td>${Array(14).fill('<td></td>').join('')}</tr>
               ${renderRows('sinais_vitais', 'SINAIS VITAIS')}
               ${renderRows('ventilatorio', 'SUPORTE VENTILATÓRIO')}
               ${renderRows('desmame', 'DESMAME')}
-              <tr class="data-row"><td colspan="2" class="label-col bg-gray center">DATA</td>${Array(7).fill('<td colspan="2" class="bg-gray"></td>').join('')}</tr>
               ${renderRows('hemograma', 'HEMOGRAMA', true)}
               ${renderRows('gasometria', 'GASOMETRIA ARTERIAL')}
             </tbody>
@@ -158,17 +159,26 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
           @page { size: A4 landscape; margin: 0; } 
           .page-break { page-break-after: always; }
         }
-        body { font-family: Arial, sans-serif; font-size: 8.2px; color: black; margin: 0; padding: 4mm; background: white; }
-        .sheet-table { width: 100%; border-collapse: collapse; border: 1.5px solid black; table-layout: fixed; }
-        .sheet-table th, .sheet-table td { border: 1px solid black; padding: 1px 2px; vertical-align: middle; line-height: 1.0; overflow: hidden; white-space: nowrap; }
-        tr.data-row { height: 18.8px; }
+        body { font-family: Arial, sans-serif; font-size: 8px; color: black; margin: 0; padding: 4mm; background: white; }
+        .sheet-table { width: 100%; border-collapse: collapse; border: 1.2px solid black; table-layout: fixed; }
+        .sheet-table th, .sheet-table td { border: 1px solid black; padding: 0.5px 2px; vertical-align: middle; line-height: 1.0; overflow: hidden; white-space: nowrap; }
+        tr.data-row { height: 17.2px; }
         .bold { font-weight: bold; }
         .center { text-align: center; }
         .vertical-text { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; white-space: nowrap; width: 22px; padding: 2px 0; background-color: #f0f0f0; font-weight: bold; font-size: 7.2px; }
         .label-col { font-weight: bold; font-size: 7.8px; padding-left: 2px; white-space: normal; }
         .bg-gray { background-color: #e5e5e5 !important; -webkit-print-color-adjust: exact !important; }
+        .bg-gray-light { background-color: #f2f2f2 !important; -webkit-print-color-adjust: exact !important; }
+        .bg-gray-section { background-color: #d1d1d1 !important; -webkit-print-color-adjust: exact !important; }
         .text-red { color: red; }
         .uppercase { text-transform: uppercase; }
+        
+        @media print { 
+          @page { size: A4 landscape; margin: 5mm; } 
+          .page-break { page-break-after: always; }
+          .sheet-table { page-break-inside: auto; }
+          tr { page-break-inside: avoid; page-break-after: auto; }
+        }
       `;
 
       const fullHtml = `

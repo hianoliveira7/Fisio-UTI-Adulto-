@@ -20,11 +20,11 @@ const DEFAULT_SHEET = [
   { category: 'ventilatorio', label: 'FiO2 %' },
   { category: 'ventilatorio', label: 'VC insp/ exp. ml' },
   { category: 'ventilatorio', label: 'VE (Vol.min)' },
-  { category: 'ventilatorio', label: 'Ppico - Pmédia' },
+  { category: 'ventilatorio', label: 'Ppico - Pplatô' },
 
-  { category: 'desmame', label: 'VNI' },
-  { category: 'desmame', label: 'PCV → PSV' },
-  { category: 'desmame', label: 'PSV → TQT O2/AA' },
+  { category: 'desmame', label: 'DP/ P01' },
+  { category: 'desmame', label: 'Pmusc e D. POCC' },
+  { category: 'desmame', label: 'O2 LT' },
 
   { category: 'hemograma', label: 'HB/HT' },
   { category: 'hemograma', label: 'LEUCOCITOS' },
@@ -78,27 +78,32 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
 
     const numCols = noVerticalTitle ? 7 : 14;
 
-    return items.map((item, index) => (
-      <tr key={index} className="data-row">
-        {!noVerticalTitle ? (
-          <>
-            {index === 0 && (
-              <td rowSpan={items.length} className="vertical-text">{title}</td>
-            )}
-            <td className={`label-col ${item.label.includes('SpO2') ? 'bg-gray' : ''}`}>
+    return items.map((item, index) => {
+      const isGrayField = (item.label.includes('FC') || item.label.includes('PA') || item.label.includes('SpO2'));
+      const bgClass = isGrayField ? 'bg-gray-light' : '';
+      
+      return (
+        <tr key={index} className="data-row">
+          {!noVerticalTitle ? (
+            <>
+              {index === 0 && (
+                <td rowSpan={items.length} className={`vertical-text ${category === 'sinais_vitais' ? 'bg-gray-section' : ''}`}>{title}</td>
+              )}
+              <td className={`label-col ${bgClass}`}>
+                 {item.label}
+              </td>
+            </>
+          ) : (
+            <td colSpan={2} className={`label-col ${bgClass}`}>
                {item.label}
             </td>
-          </>
-        ) : (
-          <td colSpan={2} className={`label-col ${item.label.includes('SpO2') ? 'bg-gray' : ''}`}>
-             {item.label}
-          </td>
-        )}
-        {Array.from({ length: numCols }).map((_, i) => (
-          <td key={i} colSpan={noVerticalTitle ? 2 : 1} className={item.label.includes('SpO2') ? 'bg-gray' : ''}></td>
-        ))}
-      </tr>
-    ));
+          )}
+          {Array.from({ length: numCols }).map((_, i) => (
+            <td key={i} colSpan={noVerticalTitle ? 2 : 1} className={bgClass}></td>
+          ))}
+        </tr>
+      );
+    });
   };
 
   return (
@@ -106,7 +111,7 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
       <style>{`
         .monitoring-sheet-container {
             font-family: Arial, Helvetica, sans-serif;
-            font-size: 8.2px;
+            font-size: 8px;
             color: black;
             background: white;
             width: 100%; 
@@ -115,19 +120,19 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
         .sheet-table {
             width: 100%;
             border-collapse: collapse;
-            border: 1.5px solid black;
+            border: 1.2px solid black;
             table-layout: fixed;
         }
         .sheet-table th, .sheet-table td {
             border: 1px solid black;
-            padding: 1px 2px;
+            padding: 0.5px 2px;
             vertical-align: middle;
             line-height: 1.0;
             overflow: hidden;
             white-space: nowrap;
         }
         tr.data-row {
-            height: 18.8px; 
+            height: 17.2px; 
         }
         .bold { font-weight: bold; }
         .center { text-align: center; }
@@ -149,9 +154,29 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
             white-space: normal;
         }
         .bg-gray { background-color: #e5e5e5 !important; -webkit-print-color-adjust: exact !important; }
+        .bg-gray-light { background-color: #f2f2f2 !important; -webkit-print-color-adjust: exact !important; }
+        .bg-gray-section { background-color: #d1d1d1 !important; -webkit-print-color-adjust: exact !important; }
         .text-red { color: red; }
         .uppercase { text-transform: uppercase; }
         .patient-name-header { font-size: 13px !important; }
+        
+        @media print {
+            @page {
+                size: A4 landscape;
+                margin: 5mm;
+            }
+            .monitoring-sheet-container {
+                width: 100%;
+                margin: 0;
+            }
+            .sheet-table {
+                page-break-inside: auto;
+            }
+            tr {
+                page-break-inside: avoid;
+                page-break-after: auto;
+            }
+        }
       `}</style>
 
       <table className="sheet-table">
@@ -212,12 +237,12 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
                 {Array.from({ length: 14 }).map((_, i) => <td key={i}></td>)}
             </tr>
 
-            <tr className="data-row">
+            <tr className="data-row" style={{height: '34.4px'}}>
                 <td colSpan={2} className="label-col">SEDOANALGESIA<br/><small style={{fontWeight: 'normal'}}>(MIDA/FNT/MORF/BLOQ)</small></td>
                 {Array.from({ length: 14 }).map((_, i) => <td key={i}></td>)}
             </tr>
 
-            <tr className="data-row">
+            <tr className="data-row" style={{height: '34.4px'}}>
                 <td colSpan={2} className="label-col">HEMODINAMICA<br/><small style={{fontWeight: 'normal'}}>(NORA/VASO/DOBU/AMIO)</small></td>
                 {Array.from({ length: 14 }).map((_, i) => <td key={i}></td>)}
             </tr>
@@ -225,11 +250,6 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
             {renderSection('sinais_vitais', 'SINAIS VITAIS')}
             {renderSection('ventilatorio', 'SUPORTE VENTILATÓRIO')}
             {renderSection('desmame', 'DESMAME')}
-
-            <tr className="data-row">
-                <td colSpan={2} className="label-col bg-gray center">DATA</td>
-                {Array.from({ length: 7 }).map((_, i) => <td key={i} colSpan={2} className="bg-gray"></td>)}
-            </tr>
 
             {renderSection('hemograma', 'HEMOGRAMA', true)}
             {renderSection('gasometria', 'GASOMETRIA ARTERIAL')}

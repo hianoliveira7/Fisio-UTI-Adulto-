@@ -718,7 +718,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
               </h4>
               <div className="mb-6 flex items-center gap-4 p-4 bg-white/5 rounded-2xl">
                  <p className="text-[10px] font-bold opacity-60">TEMPO MÉDIO VM ATÉ 1º TRE</p>
-                 <p className="text-2xl font-black">{data.respSpec.avgTimeToTre} dias</p>
+                 <p className="text-2xl font-black">{data.respSpec.avgTimeToTre}{data.respSpec.avgTimeToTre !== '-' ? ' dias' : ''}</p>
               </div>
               <div className="space-y-4">
                 <p className="text-[9px] font-black text-slate-500 uppercase mb-2">Motivos de TRE não realizado (Gráfico):</p>
