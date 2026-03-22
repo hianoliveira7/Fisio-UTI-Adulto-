@@ -181,41 +181,62 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   
   const startDateIso = startDate.toISOString();
   const endDateIso = endDate.toISOString();
+
+  // Função auxiliar para buscar todos os registros paginando
+  const fetchAll = async (queryBuilder: any) => {
+    let allData: any[] = [];
+    let from = 0;
+    const step = 1000;
+    while (true) {
+      const { data, error } = await queryBuilder.range(from, from + step - 1);
+      if (error || !data) break;
+      allData = allData.concat(data);
+      if (data.length < step) break;
+      from += step;
+    }
+    return allData;
+  };
   
   let admQuery = supabase.from('admissions')
     .select('*')
     .lte('created_at', endDateIso)
-    .order('created_at', { ascending: false })
-    .limit(10000);
+    .order('created_at', { ascending: false });
 
   let evoQuery = supabase.from('evolutions')
     .select('*')
     .gte('created_at', startDateIso)
     .lte('created_at', endDateIso)
-    .order('created_at', { ascending: true })
-    .limit(30000);
+    .order('created_at', { ascending: true });
 
   if (posto && posto !== 'todos') {
     admQuery = admQuery.eq('posto', posto);
     evoQuery = evoQuery.eq('posto', posto);
   }
 
-  const { data: admissions, error: admError } = await admQuery;
-  const { data: evolutions, error: evoError } = await evoQuery;
+  const admissions = await fetchAll(admQuery);
+  const evolutions = await fetchAll(evoQuery);
 
-  if (admError || evoError || !admissions || !evolutions) return null;
+  if (!admissions || !evolutions) return null;
 
   // --- INÍCIO DA CORREÇÃO DE INCONSISTÊNCIAS DE LEITOS DUPLICADOS E STATUS ---
   // 1. Busca TODAS as evoluções de desfecho para as admissões do período
-  const { data: allDesfechosRaw } = admissions.length > 0 
-    ? await supabase
+  let allDesfechosRaw: any[] = [];
+  if (admissions.length > 0) {
+    const batchSize = 100;
+    for (let i = 0; i < admissions.length; i += batchSize) {
+      const batchIds = admissions.slice(i, i + batchSize).map(a => a.id);
+      const batchQuery = supabase
         .from('evolutions')
         .select('admission_id, desfecho_plantao, created_at')
-        .in('admission_id', admissions.map(a => a.id))
+        .in('admission_id', batchIds)
         .not('desfecho_plantao', 'is', null)
         .not('desfecho_plantao', 'in', '("CONTINUANTE", "Nenhum", "Em Unidade")')
-        .limit(5000)
-    : { data: [] };
+        .order('created_at', { ascending: false });
+      
+      const batchData = await fetchAll(batchQuery);
+      allDesfechosRaw = allDesfechosRaw.concat(batchData);
+    }
+  }
 
   const normalizeDesfecho = (d: string) => {
     if (!d) return d;
@@ -403,12 +424,28 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
         currentPosto = (adm?.posto || 'SEM-POSTO').toString().trim().toUpperCase();
       }
 
-      // A chave de unicidade agora é apenas Paciente + Dia. 
-      // Isso garante que o Global seja o número real de eventos.
-      const key = `${e.admission_id}-${dateStr}`;
+      // A chave de unicidade agora é Paciente + Dia + Posto. 
+      // Isso garante que eventos no mesmo dia em postos diferentes não sejam perdidos,
+      // alinhando a soma dos filtros por posto com o total global.
+      const key = `${e.admission_id}-${dateStr}-${currentPosto}`;
       if (!uniqueMap.has(key)) {
         // Guardamos o posto atribuído dentro do próprio objeto para uso posterior
         uniqueMap.set(key, { ...e, assignedPosto: currentPosto });
+      } else {
+        // Se já existe um evento no mesmo dia, mas o atual tem um motivo e o anterior não, atualizamos o motivo
+        const existing = uniqueMap.get(key);
+        if (!existing.motivo_nova_intubacao && e.motivo_nova_intubacao) {
+          existing.motivo_nova_intubacao = e.motivo_nova_intubacao;
+        }
+        if (!existing.motivo_reintubacao && e.motivo_reintubacao) {
+          existing.motivo_reintubacao = e.motivo_reintubacao;
+        }
+        if (!existing.motivo_fim_vm && e.motivo_fim_vm) {
+          existing.motivo_fim_vm = e.motivo_fim_vm;
+        }
+        if (!existing.motivo_falha_ext && e.motivo_falha_ext) {
+          existing.motivo_falha_ext = e.motivo_falha_ext;
+        }
       }
     });
     return Array.from(uniqueMap.values());
@@ -1029,25 +1066,43 @@ export const findExistingPatient = async (name: string, birthDate: string) => {
   return data && data.length > 0 ? data[0] : null;
 };
 export const fetchAdmissions = async (s?: string, posto?: string, onlyActive: boolean = false, leito?: string) => {
+  const fetchAll = async (queryBuilder: any) => {
+    let allData: any[] = [];
+    let from = 0;
+    const step = 1000;
+    while (true) {
+      const { data, error } = await queryBuilder.range(from, from + step - 1);
+      if (error || !data) break;
+      allData = allData.concat(data);
+      if (data.length < step) break;
+      from += step;
+    }
+    return allData;
+  };
+
   let q = supabase.from('admissions').select('*').order('created_at', { ascending: false });
   if (s) q = q.ilike('patient_name', `%${s}%`);
   if (posto && posto !== 'todos') q = q.eq('posto', posto);
   if (leito && leito !== 'todos') q = q.eq('leito', leito);
   
-  // Se onlyActive for true, buscamos todos os ativos no banco.
-  // Se houver inconsistências (ex: paciente com desfecho mas is_active=true), 
-  // nós vamos corrigir e filtrar localmente antes de retornar.
   if (onlyActive) q = q.eq('is_active', true);
   
-  const { data: admissions } = await q;
-  if (!admissions) return [];
+  const admissions = await fetchAll(q);
+  if (!admissions || admissions.length === 0) return [];
 
-  // Busca a última evolução de cada paciente para determinar o status
-  const { data: evolutions } = await supabase
-    .from('evolutions')
-    .select('admission_id, desfecho_plantao, created_at')
-    .in('admission_id', admissions.map(a => a.id))
-    .order('created_at', { ascending: false });
+  let evolutions: any[] = [];
+  const batchSize = 100;
+  for (let i = 0; i < admissions.length; i += batchSize) {
+    const batchIds = admissions.slice(i, i + batchSize).map(a => a.id);
+    const batchQuery = supabase
+      .from('evolutions')
+      .select('admission_id, desfecho_plantao, created_at')
+      .in('admission_id', batchIds)
+      .order('created_at', { ascending: false });
+    
+    const batchData = await fetchAll(batchQuery);
+    evolutions = evolutions.concat(batchData);
+  }
 
   const admissionsToFix: any[] = [];
   const bedMap = new Map<string, any>();
@@ -1143,22 +1198,45 @@ export const fetchAdmissions = async (s?: string, posto?: string, onlyActive: bo
 
 // AUDITORIA REFINADA: Agora usa select('*') para evitar erros de colunas faltantes e busca TODOS os pacientes.
 export const fetchAuditedAdmissions = async () => {
-  const { data: admissions, error } = await supabase
+  const fetchAll = async (queryBuilder: any) => {
+    let allData: any[] = [];
+    let from = 0;
+    const step = 1000;
+    while (true) {
+      const { data, error } = await queryBuilder.range(from, from + step - 1);
+      if (error || !data) break;
+      allData = allData.concat(data);
+      if (data.length < step) break;
+      from += step;
+    }
+    return allData;
+  };
+
+  const admQuery = supabase
     .from('admissions')
     .select('*')
     .order('created_at', { ascending: false });
   
-  if (error || !admissions) {
-    console.error("Erro ao buscar auditoria:", error);
+  const admissions = await fetchAll(admQuery);
+  
+  if (!admissions || admissions.length === 0) {
     return [];
   }
 
   // Busca a última evolução de cada paciente para determinar o status
-  const { data: evolutions } = await supabase
-    .from('evolutions')
-    .select('admission_id, desfecho_plantao, created_at')
-    .in('admission_id', admissions.map(a => a.id))
-    .order('created_at', { ascending: false });
+  let evolutions: any[] = [];
+  const batchSize = 100;
+  for (let i = 0; i < admissions.length; i += batchSize) {
+    const batchIds = admissions.slice(i, i + batchSize).map(a => a.id);
+    const batchQuery = supabase
+      .from('evolutions')
+      .select('admission_id, desfecho_plantao, created_at')
+      .in('admission_id', batchIds)
+      .order('created_at', { ascending: false });
+    
+    const batchData = await fetchAll(batchQuery);
+    evolutions = evolutions.concat(batchData);
+  }
 
   const criticalFields = ['birth_date', 'height_cm', 'diagnostico', 'ims_score', 'mrc_score', 'gender'];
   return admissions.map((adm: any) => {
