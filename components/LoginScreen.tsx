@@ -94,7 +94,11 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
         });
 
         if (signUpError) throw signUpError;
-        await supabase.auth.signOut();
+        try {
+          await supabase.auth.signOut({ scope: 'local' });
+        } catch (e) {
+          // Ignore sign out error
+        }
         
         setMessage('Solicitação enviada. Aguarde a validação do administrador do hospital.');
         setFullName('');
@@ -139,7 +143,11 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
           .single();
 
         if (profileError) {
-          await supabase.auth.signOut();
+          try {
+            await supabase.auth.signOut({ scope: 'local' });
+          } catch (e) {
+            // Ignore sign out error
+          }
           throw new Error('Perfil não encontrado no banco de dados.');
         }
 
@@ -147,13 +155,24 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
         const isApproved = profile.is_approved === true || role === 'admin';
 
         if (!isApproved) {
-            await supabase.auth.signOut();
+            try {
+              await supabase.auth.signOut({ scope: 'local' });
+            } catch (e) {
+              // Ignore sign out error
+            }
             throw new Error('Acesso pendente de aprovação.');
         }
 
         onLogin(role as any, profile.full_name, user.email);
       }
     } catch (err: any) {
+      const msg = (err?.message || '').toLowerCase();
+      if (msg.includes('refresh_token') || msg.includes('refresh token') || msg.includes('not found') || msg.includes('invalid refresh token')) {
+        localStorage.clear();
+        sessionStorage.clear();
+        window.location.reload();
+        return;
+      }
       setError(err.message || 'Falha na autenticação.');
     } finally {
       setLoading(false);

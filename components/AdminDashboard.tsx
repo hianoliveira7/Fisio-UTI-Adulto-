@@ -44,7 +44,9 @@ interface Props {
 }
 
 const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
-  const [currentTab, setCurrentTab] = useState<'dashboard' | 'auditoria' | 'mural' | 'roster' | 'usuarios' | 'biblioteca' | 'ajustes'>('dashboard');
+  const [currentTab, setCurrentTab] = useState<'indicators' | 'auditoria' | 'mural' | 'roster' | 'usuarios' | 'biblioteca' | 'ajustes'>('indicators');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [indicatorType, setIndicatorType] = useState<'posto' | 'global'>('posto');
   const [loading, setLoading] = useState(true);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -85,7 +87,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
   const [dashMonth, setDashMonth] = useState(new Date().getMonth());
   const [dashYear, setDashYear] = useState(new Date().getFullYear());
-  const [dashPosto, setDashPosto] = useState('todos');
+  const [dashPosto, setDashPosto] = useState('1');
 
   const [newCondName, setNewCondName] = useState('');
   const [newCondType, setNewCondType] = useState<'motora' | 'respiratoria'>('motora');
@@ -104,6 +106,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const loadData = async () => {
     setLoading(true);
     try {
+      const activePosto = indicatorType === 'global' ? 'todos' : dashPosto;
       const [
         analyticsRes,
         announcementsRes,
@@ -116,7 +119,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         goalsRes,
         passwordRes
       ] = await Promise.all([
-        fetchRealAnalytics(dashMonth, dashYear, dashPosto),
+        fetchRealAnalytics(dashMonth, dashYear, activePosto),
         fetchAnnouncements(),
         fetchProfiles(),
         fetchGlobalRoster(monthYearRoster),
@@ -146,7 +149,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     }
   };
 
-  useEffect(() => { loadData(); }, [monthYearRoster, dashMonth, dashYear, dashPosto, currentTab]);
+  useEffect(() => { loadData(); }, [monthYearRoster, dashMonth, dashYear, dashPosto, currentTab, indicatorType]);
 
   // Lógica de Auditoria Estendida
   const enrichedAuditedAdmissions = useMemo(() => {
@@ -394,17 +397,26 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
   return (
     <div className="flex h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 overflow-hidden font-sans">
-      <aside className="w-72 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col p-6 shrink-0 shadow-sm no-print">
-         <div className="flex items-center gap-3 mb-10 px-2">
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg"><i className="fas fa-user-shield"></i></div>
-            <div>
-              <h1 className="font-bold text-slate-800 dark:text-white leading-tight text-lg">Admin</h1>
-              <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold uppercase tracking-widest">Painel de Gestão</p>
-            </div>
+      <aside className={`${isSidebarCollapsed ? 'w-20' : 'w-72'} bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col p-6 shrink-0 shadow-sm no-print transition-all duration-300 relative`}>
+         <div className={`flex items-center ${isSidebarCollapsed ? 'justify-center' : 'gap-3'} mb-10 px-2`}>
+            <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shrink-0"><i className="fas fa-user-shield"></i></div>
+            {!isSidebarCollapsed && (
+              <div className="overflow-hidden whitespace-nowrap">
+                <h1 className="font-bold text-slate-800 dark:text-white leading-tight text-lg">Admin</h1>
+                <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold uppercase tracking-widest">Painel de Gestão</p>
+              </div>
+            )}
          </div>
+         <button 
+            onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+            className="absolute -right-3 top-12 w-6 h-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full flex items-center justify-center text-[10px] text-slate-400 hover:text-indigo-600 shadow-sm z-50 transition-transform"
+            style={{ transform: `rotate(${isSidebarCollapsed ? '180deg' : '0deg'})` }}
+          >
+            <i className="fas fa-chevron-left"></i>
+          </button>
          <nav className="flex-1 space-y-2">
             {[
-              { id: 'dashboard', label: 'Indicadores', icon: 'fas fa-chart-bar' },
+              { id: 'indicators', label: 'Indicadores', icon: 'fas fa-chart-line' },
               { id: 'auditoria', label: 'Auditoria de Dados', icon: 'fas fa-tasks' },
               { id: 'roster', label: 'Escala Mensal', icon: 'fas fa-calendar-alt' },
               { id: 'usuarios', label: 'Controle de Equipe', icon: 'fas fa-users-cog' },
@@ -415,57 +427,79 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
               <button 
                 key={item.id} 
                 onClick={() => setCurrentTab(item.id as any)} 
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all ${currentTab === item.id ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+                title={isSidebarCollapsed ? item.label : ''}
+                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center' : 'gap-3 px-4'} py-3 rounded-xl font-bold text-sm transition-all ${currentTab === item.id ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
               >
-                <i className={`${item.icon} w-5`}></i> {item.label}
+                <i className={`${item.icon} w-5`}></i> {!isSidebarCollapsed && item.label}
               </button>
             ))}
          </nav>
          <div className="mt-auto pt-6 border-t border-slate-100 dark:border-slate-800">
-            <button onClick={onBack} className="w-full py-3 mb-2 rounded-xl border border-slate-200 dark:border-slate-800 font-bold text-xs uppercase tracking-widest text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center justify-center gap-2 font-sans">
-              <i className="fas fa-desktop text-indigo-500"></i> Portal Público
+            <button onClick={onBack} className="w-full py-3 mb-2 rounded-xl border border-slate-200 dark:border-slate-800 font-bold text-xs uppercase tracking-widest text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center justify-center gap-2 font-sans" title={isSidebarCollapsed ? 'Portal Público' : ''}>
+              <i className="fas fa-desktop text-indigo-500"></i> {!isSidebarCollapsed && 'Portal Público'}
             </button>
-            <button onClick={onLogout} className="w-full py-3 rounded-xl bg-rose-600 text-white font-bold text-xs uppercase hover:bg-rose-700 transition-all font-sans tracking-widest">Sair</button>
+            <button onClick={onLogout} className="w-full py-3 rounded-xl bg-rose-600 text-white font-bold text-xs uppercase hover:bg-rose-700 transition-all font-sans tracking-widest" title={isSidebarCollapsed ? 'Sair' : ''}>
+              {!isSidebarCollapsed ? 'Sair' : <i className="fas fa-sign-out-alt"></i>}
+            </button>
          </div>
       </aside>
 
       <main className="flex-1 p-8 overflow-y-auto bg-slate-50 dark:bg-slate-950">
-        {currentTab === 'dashboard' && (
+        <div className="mb-8 flex items-center justify-between no-print">
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={() => { setCurrentTab('indicators'); setIndicatorType('posto'); }}
+              className="px-6 py-2.5 bg-brand-600 text-white rounded-xl font-bold text-[10px] uppercase tracking-widest shadow-lg shadow-brand-500/20 hover:bg-brand-700 transition-all flex items-center gap-2"
+            >
+              <i className="fas fa-hospital"></i> Indicadores Locais
+            </button>
+          </div>
+        </div>
+
+        {currentTab === 'indicators' && (
           <div className="animate-fadeIn">
             <header className="mb-10 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
               <div>
-                <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white">Indicadores</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">Performance Clínica da Unidade</p>
+                <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white">Indicadores {indicatorType === 'global' ? 'Globais' : 'por Posto'}</h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">
+                  {indicatorType === 'global' ? 'Performance Clínica Consolidada (Todos os Postos)' : 'Performance Clínica Individualizada'}
+                </p>
               </div>
-              <div className="flex flex-wrap items-center gap-4 bg-white dark:bg-slate-900 p-3 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                 <div className="flex items-center gap-2 px-4 border-r dark:border-slate-700">
-                    <i className="fas fa-hospital-user text-indigo-500 text-xs"></i>
-                    <select 
-                      value={dashPosto} 
-                      onChange={e => setDashPosto(e.target.value)}
-                      className="bg-transparent text-xs font-black uppercase tracking-widest outline-none border-none text-slate-700 dark:text-slate-200"
+              
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                  {['1', '2', '3', '4', '5'].map((p) => (
+                    <button 
+                      key={p}
+                      onClick={() => { setIndicatorType('posto'); setDashPosto(p); }}
+                      className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${indicatorType === 'posto' && dashPosto === p ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                     >
-                      <option value="todos">Todos os Postos</option>
-                      <option value="1">Posto 1</option>
-                      <option value="2">Posto 2</option>
-                      <option value="3">Posto 3</option>
-                      <option value="4">Posto 4</option>
-                      <option value="5">Posto 5</option>
-                    </select>
-                 </div>
-                 <div className="flex items-center gap-2">
+                      Posto {p}
+                    </button>
+                  ))}
+                  <button 
+                    onClick={() => setIndicatorType('global')}
+                    className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${indicatorType === 'global' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+                  >
+                    Global
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-4 bg-white dark:bg-slate-900 p-3 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                  <div className="flex items-center gap-2">
                     <button onClick={() => setDashMonth(prev => prev === 0 ? 11 : prev - 1)} className="w-8 h-8 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-400 transition-colors"><i className="fas fa-chevron-left"></i></button>
                     <span className="text-[10px] font-black uppercase tracking-widest min-w-[100px] text-center text-slate-800 dark:text-slate-200">{monthName(dashMonth)}</span>
                     <button onClick={() => setDashMonth(prev => prev === 11 ? 0 : prev + 1)} className="w-8 h-8 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-400 transition-colors"><i className="fas fa-chevron-right"></i></button>
-                 </div>
-                 <div className="h-6 w-px bg-slate-100 dark:bg-slate-700"></div>
-                 <select 
+                  </div>
+                  <div className="h-6 w-px bg-slate-100 dark:bg-slate-700"></div>
+                  <select 
                     value={dashYear} 
                     onChange={e => setDashYear(parseInt(e.target.value))}
                     className="bg-transparent text-[10px] font-black outline-none border-none text-slate-500"
-                 >
+                  >
                     {[2023, 2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
-                 </select>
+                  </select>
+                </div>
               </div>
             </header>
             <ClinicalDashboard data={realAnalytics} periodLabel={`${monthName(dashMonth)} ${dashYear}`} />

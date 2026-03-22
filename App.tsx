@@ -38,6 +38,7 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [greeting, setGreeting] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [currentDate, setCurrentDate] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [activeView, setActiveView] = useState<ViewType>('home');
@@ -152,7 +153,14 @@ const App: React.FC = () => {
       setIsLoggedIn(true);
 
       loadMyTasks(userId);
-    } catch (err) { 
+    } catch (err: any) { 
+      const msg = (err?.message || '').toLowerCase();
+      if (msg.includes('refresh_token') || msg.includes('refresh token') || msg.includes('not found') || msg.includes('invalid refresh token')) {
+        localStorage.clear();
+        sessionStorage.clear();
+        window.location.href = '/';
+        return;
+      }
       setIsLoggedIn(false); 
     }
   };
@@ -164,12 +172,17 @@ const App: React.FC = () => {
         
         if (error) {
           console.error("Auth error:", error.message);
+          const msg = error.message.toLowerCase();
           // Se houver erro de token inválido, limpamos tudo
-          if (error.message.includes('refresh_token') || error.message.includes('Refresh Token') || error.message.includes('not found')) {
-            await supabase.auth.signOut();
+          if (msg.includes('refresh_token') || msg.includes('refresh token') || msg.includes('not found') || msg.includes('invalid refresh token')) {
+            try {
+              await supabase.auth.signOut({ scope: 'local' });
+            } catch (e) {
+              console.error("Error during sign out:", e);
+            }
             localStorage.clear();
-            sessionStorage.clear(); // Limpa ambos para garantir
-            window.location.href = '/'; // Força retorno à raiz e limpa estado
+            sessionStorage.clear();
+            window.location.href = '/';
             return;
           }
           setIsLoggedIn(false);
@@ -181,8 +194,15 @@ const App: React.FC = () => {
         } else {
           setIsLoggedIn(false);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("Session catch error:", err);
+        const msg = (err?.message || '').toLowerCase();
+        if (msg.includes('refresh_token') || msg.includes('refresh token') || msg.includes('not found') || msg.includes('invalid refresh token')) {
+          localStorage.clear();
+          sessionStorage.clear();
+          window.location.href = '/';
+          return;
+        }
         setIsLoggedIn(false);
       }
     };
@@ -190,8 +210,8 @@ const App: React.FC = () => {
 
     // Listener global para erros de refresh de token não capturados
     const handleGlobalAuthError = (event: PromiseRejectionEvent) => {
-      const msg = event.reason?.message || '';
-      if (msg.includes('refresh_token') || msg.includes('Refresh Token') || msg.includes('not found')) {
+      const msg = (event.reason?.message || '').toLowerCase();
+      if (msg.includes('refresh_token') || msg.includes('refresh token') || msg.includes('not found') || msg.includes('invalid refresh token')) {
         console.error("Global Auth Error detected:", msg);
         localStorage.clear();
         sessionStorage.clear();
@@ -564,59 +584,82 @@ const App: React.FC = () => {
   };
 
   if (!isLoggedIn) return <LoginScreen onLogin={() => {}} />;
-  if (activeView === 'admin' && userRole === 'admin') return <AdminDashboard currentUser={currentUser} onBack={() => setActiveView('home')} onLogout={() => supabase.auth.signOut()} darkMode={darkMode} setDarkMode={setDarkMode} />;
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch (e) {
+      console.error('Sign out error:', e);
+    }
+    localStorage.clear();
+    sessionStorage.clear();
+    window.location.reload();
+  };
 
-  const navItemClass = (view: ViewType) => `w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all font-bold text-sm ${activeView === view ? 'bg-brand-600 text-white shadow-lg' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-400'}`;
+  if (activeView === 'admin' && userRole === 'admin') return <AdminDashboard currentUser={currentUser} onBack={() => setActiveView('home')} onLogout={handleLogout} darkMode={darkMode} setDarkMode={setDarkMode} />;
+
+  const navItemClass = (view: ViewType) => `w-full flex items-center ${isSidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-4'} py-3 rounded-xl transition-all font-bold text-sm ${activeView === view ? 'bg-brand-600 text-white shadow-lg' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-400'}`;
 
   return (
     <div className="h-screen bg-slate-50 dark:bg-[#020617] transition-colors duration-300 flex overflow-hidden font-sans">
       {sidebarOpen && <div className="fixed inset-0 bg-slate-900/60 z-40 lg:hidden backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />}
       
-      <aside className={`fixed lg:relative z-50 h-full w-72 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-xl lg:shadow-none transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} flex flex-col`}>
-        <div className="h-24 flex items-center px-8 border-b border-slate-50 dark:border-slate-800/50 cursor-pointer" onClick={() => { setActiveView('home'); setSidebarOpen(false); }}>
-            <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center text-lg shadow-lg"><i className="fas fa-stethoscope"></i></div>
-            <div className="ml-3">
-              <h1 className="font-display font-bold text-lg text-slate-900 dark:white leading-none">Portal UTI</h1>
-              <p className="text-[10px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest mt-1">Adulto • Gestão Clinica</p>
+      <aside className={`fixed lg:relative z-50 h-full ${isSidebarCollapsed ? 'w-20' : 'w-72'} bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-xl lg:shadow-none transition-all duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} flex flex-col`}>
+        <div className={`h-24 flex items-center ${isSidebarCollapsed ? 'justify-center px-0' : 'px-8'} border-b border-slate-50 dark:border-slate-800/50 relative`}>
+            <div className="flex items-center cursor-pointer" onClick={() => { setActiveView('home'); setSidebarOpen(false); }}>
+                <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center text-lg shadow-lg shrink-0"><i className="fas fa-stethoscope"></i></div>
+                {!isSidebarCollapsed && (
+                  <div className="ml-3 overflow-hidden whitespace-nowrap">
+                    <h1 className="font-display font-bold text-lg text-slate-900 dark:white leading-none">Portal UTI</h1>
+                    <p className="text-[10px] text-brand-600 dark:text-brand-400 font-black uppercase tracking-widest mt-1">Adulto • Gestão Clinica</p>
+                  </div>
+                )}
             </div>
+            <button 
+              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+              className="hidden lg:flex absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full items-center justify-center text-[10px] text-slate-400 hover:text-brand-600 shadow-sm z-50 transition-transform"
+              style={{ transform: `translateY(-50%) rotate(${isSidebarCollapsed ? '180deg' : '0deg'})` }}
+            >
+              <i className="fas fa-chevron-left"></i>
+            </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto py-6 px-4 space-y-8">
+        <div className={`flex-1 overflow-y-auto py-6 ${isSidebarCollapsed ? 'px-2' : 'px-4'} space-y-8`}>
           <div className="space-y-1">
-             <button onClick={() => { setActiveView('home'); setSidebarOpen(false); }} className={navItemClass('home')}><i className="fas fa-home w-5 opacity-70"></i> Início</button>
-             <button onClick={() => setActiveView('admissions')} className={navItemClass('admissions')}><i className="fas fa-procedures w-5 opacity-70"></i> Admissão</button>
-             <button onClick={() => setActiveView('evolution')} className={navItemClass('evolution')}><i className="fas fa-file-medical-alt w-5 opacity-70"></i> Evolução</button>
-             <button onClick={() => setActiveView('passagem')} className={navItemClass('passagem')}><i className="fas fa-print w-5 opacity-70"></i> Passagem de Plantão</button>
-             <button onClick={() => setActiveView('monitoring')} className={navItemClass('monitoring')}><i className="fas fa-wave-square w-5 opacity-70"></i> Monitorização</button>
-             <button onClick={() => setActiveView('calculators')} className={navItemClass('calculators')}><i className="fas fa-calculator w-5 opacity-70"></i> Calculadoras</button>
-             <button onClick={() => setActiveView('hacor')} className={navItemClass('hacor')}><i className="fas fa-lungs w-5 opacity-70"></i> HACOR</button>
-             <button onClick={() => setActiveView('roster')} className={navItemClass('roster')}><i className="fas fa-calendar-alt w-5 opacity-70"></i> Escala</button>
+             <button onClick={() => { setActiveView('home'); setSidebarOpen(false); }} className={navItemClass('home')} title={isSidebarCollapsed ? 'Início' : ''}><i className="fas fa-home w-5 opacity-70"></i> {!isSidebarCollapsed && 'Início'}</button>
+             <button onClick={() => setActiveView('admissions')} className={navItemClass('admissions')} title={isSidebarCollapsed ? 'Admissão' : ''}><i className="fas fa-procedures w-5 opacity-70"></i> {!isSidebarCollapsed && 'Admissão'}</button>
+             <button onClick={() => setActiveView('evolution')} className={navItemClass('evolution')} title={isSidebarCollapsed ? 'Evolução' : ''}><i className="fas fa-file-medical-alt w-5 opacity-70"></i> {!isSidebarCollapsed && 'Evolução'}</button>
+             <button onClick={() => setActiveView('passagem')} className={navItemClass('passagem')} title={isSidebarCollapsed ? 'Passagem de Plantão' : ''}><i className="fas fa-print w-5 opacity-70"></i> {!isSidebarCollapsed && 'Passagem de Plantão'}</button>
+             <button onClick={() => setActiveView('monitoring')} className={navItemClass('monitoring')} title={isSidebarCollapsed ? 'Monitorização' : ''}><i className="fas fa-wave-square w-5 opacity-70"></i> {!isSidebarCollapsed && 'Monitorização'}</button>
+             <button onClick={() => setActiveView('calculators')} className={navItemClass('calculators')} title={isSidebarCollapsed ? 'Calculadoras' : ''}><i className="fas fa-calculator w-5 opacity-70"></i> {!isSidebarCollapsed && 'Calculadoras'}</button>
+             <button onClick={() => setActiveView('hacor')} className={navItemClass('hacor')} title={isSidebarCollapsed ? 'HACOR' : ''}><i className="fas fa-lungs w-5 opacity-70"></i> {!isSidebarCollapsed && 'HACOR'}</button>
+             <button onClick={() => setActiveView('roster')} className={navItemClass('roster')} title={isSidebarCollapsed ? 'Escala' : ''}><i className="fas fa-calendar-alt w-5 opacity-70"></i> {!isSidebarCollapsed && 'Escala'}</button>
           </div>
 
           <div className="space-y-1">
-            <h3 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-4 mb-2">Biblioteca</h3>
-            <button onClick={() => setActiveView('protocols')} className={navItemClass('protocols')}><i className="fas fa-file-medical w-5 opacity-70"></i> Protocolos</button>
-            <button onClick={() => setActiveView('studies')} className={navItemClass('studies')}><i className="fas fa-graduation-cap w-5 opacity-70"></i> Estudos</button>
+            {!isSidebarCollapsed && <h3 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-4 mb-2">Biblioteca</h3>}
+            <button onClick={() => setActiveView('protocols')} className={navItemClass('protocols')} title={isSidebarCollapsed ? 'Protocolos' : ''}><i className="fas fa-file-medical w-5 opacity-70"></i> {!isSidebarCollapsed && 'Protocolos'}</button>
+            <button onClick={() => setActiveView('studies')} className={navItemClass('studies')} title={isSidebarCollapsed ? 'Estudos' : ''}><i className="fas fa-graduation-cap w-5 opacity-70"></i> {!isSidebarCollapsed && 'Estudos'}</button>
           </div>
 
           {userRole === 'admin' && (
             <div className="space-y-1">
-              <h3 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-4 mb-2">Administração</h3>
-              <button onClick={() => setActiveView('admin')} className={navItemClass('admin')}><i className="fas fa-user-shield w-5 opacity-70"></i> Gestão do Portal</button>
+              {!isSidebarCollapsed && <h3 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-4 mb-2">Administração</h3>}
+              <button onClick={() => setActiveView('admin')} className={navItemClass('admin')} title={isSidebarCollapsed ? 'Gestão do Portal' : ''}><i className="fas fa-user-shield w-5 opacity-70"></i> {!isSidebarCollapsed && 'Gestão do Portal'}</button>
             </div>
           )}
         </div>
 
-        <div className="p-4 border-t border-slate-50 dark:border-slate-800">
+        <div className={`p-4 border-t border-slate-50 dark:border-slate-800 ${isSidebarCollapsed ? 'flex flex-col items-center' : ''}`}>
             {userRole === 'user' && (
               <button 
                 onClick={() => setIsTutorialOpen(true)}
-                className="w-full py-3 mb-2 rounded-xl bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-400 font-bold text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2"
+                className={`w-full py-3 mb-2 rounded-xl bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-400 font-bold text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2`}
+                title={isSidebarCollapsed ? 'Ajuda / Guia' : ''}
               >
-                <i className="fas fa-question-circle"></i> Ajuda / Guia
+                <i className="fas fa-question-circle"></i> {!isSidebarCollapsed && 'Ajuda / Guia'}
               </button>
             )}
-            <button onClick={() => supabase.auth.signOut()} className="w-full py-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2"><i className="fas fa-sign-out-alt"></i> Sair</button>
+            <button onClick={handleLogout} className={`w-full py-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2`} title={isSidebarCollapsed ? 'Sair' : ''}><i className="fas fa-sign-out-alt"></i> {!isSidebarCollapsed && 'Sair'}</button>
         </div>
       </aside>
 
