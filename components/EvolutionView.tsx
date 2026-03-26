@@ -8,7 +8,7 @@ import { UserProfile } from '../types';
 interface Props {
   onBack: () => void;
   userRole?: 'admin' | 'user';
-  posto?: 'A' | 'B'; 
+  posto?: string; 
   currentUser?: UserProfile | null;
   initialPrintModalOpen?: boolean;
 }
@@ -42,11 +42,12 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
   const [printPosto, setPrintPosto] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<'name' | 'active'>('name');
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
   const [turnos, setTurnos] = useState<string[]>([]);
-  const [internalPosto, setInternalPosto] = useState<'A' | 'B'>(propPosto || 'A');
+  const [internalPosto, setInternalPosto] = useState<string>(propPosto || '1');
 
   const [doctorsList, setDoctorsList] = useState<any[]>([]);
   const [nursesList, setNursesList] = useState<any[]>([]);
@@ -185,9 +186,18 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
 
   useEffect(() => {
     const handler = setTimeout(async () => {
-      if (searchQuery.length > 2 && !selectedPatient) {
+      if (searchMode === 'name' && searchQuery.length > 2 && !selectedPatient) {
         const data = await fetchAdmissions(searchQuery);
         setSuggestions(data || []);
+        setShowSuggestions(true);
+      } else if (searchMode === 'active' && !selectedPatient) {
+        const data = await fetchAdmissions(undefined, internalPosto, true);
+        const sortedData = (data || []).sort((a: any, b: any) => {
+          const leitoA = parseInt(a.leito) || 0;
+          const leitoB = parseInt(b.leito) || 0;
+          return leitoA - leitoB;
+        });
+        setSuggestions(sortedData);
         setShowSuggestions(true);
       } else {
         setSuggestions([]);
@@ -195,7 +205,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       }
     }, 300);
     return () => clearTimeout(handler);
-  }, [searchQuery, selectedPatient]);
+  }, [searchQuery, selectedPatient, searchMode, internalPosto]);
 
   // AUTO-FILL LOGIC: Carrega dados ao selecionar o paciente
   useEffect(() => {
@@ -882,9 +892,26 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
                     <div className="relative">
                       <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest mb-2 block">Buscar Paciente</label>
+                      <div className="flex gap-4 mb-2 items-center">
+                        <button type="button" onClick={() => { setSearchMode('name'); setSearchQuery(''); }} className={`text-[10px] font-bold uppercase tracking-widest ${searchMode === 'name' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`}>Por Nome</button>
+                        <button type="button" onClick={() => { setSearchMode('active'); setSearchQuery(''); }} className={`text-[10px] font-bold uppercase tracking-widest ${searchMode === 'active' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`}>Ativos no Posto</button>
+                        {searchMode === 'active' && (
+                          <select 
+                            value={internalPosto} 
+                            onChange={(e) => setInternalPosto(e.target.value)}
+                            className="ml-auto text-[10px] font-bold uppercase tracking-widest bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700 dark:text-slate-300"
+                          >
+                            <option value="1">Posto 1</option>
+                            <option value="2">Posto 2</option>
+                            <option value="3">Posto 3</option>
+                            <option value="4">Posto 4</option>
+                            <option value="5">Posto 5</option>
+                          </select>
+                        )}
+                      </div>
                       {!selectedPatient ? (
                         <div className="relative">
-                          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 font-bold" placeholder="Nome do paciente..." />
+                          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 font-bold" placeholder={searchMode === 'name' ? "Nome do paciente..." : "Listando ativos no posto..."} disabled={searchMode === 'active'} />
                           {showSuggestions && suggestions.length > 0 && (
                             <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl shadow-2xl z-50 overflow-hidden">
                               {suggestions.map(p => (
@@ -1191,7 +1218,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                  <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-10 border border-slate-200 dark:border-slate-700 shadow-sm">
                     <h3 className="text-xl font-display font-bold text-rose-600 dark:text-rose-500 mb-10">Ocorrências e Desfechos</h3>
                     <div className="space-y-6">
-                        {isVM && (
+                        {isVM && desfechoPlantao !== 'Óbito' && (
                           <>
                             <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-700 animate-fadeIn">
                                 <p className="font-bold text-xs uppercase mb-4 text-slate-700 dark:text-slate-200">TRE Realizado?</p>
@@ -1340,41 +1367,46 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                             </div>
                           </>
                         )}
-                        {motivoFimVM !== 'Óbito' && (
-                          <div className="p-6 bg-slate-100 dark:bg-slate-950 rounded-3xl mt-6 animate-fadeIn shadow-inner">
-                              <p className="font-bold text-sm uppercase tracking-widest text-slate-700 dark:text-slate-200 mb-4">Desfecho Geral do Plantão</p>
-                              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                  {(['Nenhum', 'Alta', 'Evasão', 'Óbito'] as const).map(d => (
-                                  <button key={d} type="button" onClick={() => {
-                                    setDesfechoPlantao(d); 
-                                    setDataDesfecho(d === 'Nenhum' ? '' : new Date().toISOString());
-                                  }} className={`py-4 rounded-2xl font-black text-[10px] uppercase border-2 transition-all ${desfechoPlantao === d ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>{d === 'Nenhum' ? 'CONTINUANTE' : d}</button>
-                                  ))}
+                        <div className="p-6 bg-slate-100 dark:bg-slate-950 rounded-3xl mt-6 animate-fadeIn shadow-inner">
+                            <p className="font-bold text-sm uppercase tracking-widest text-slate-700 dark:text-slate-200 mb-4">Desfecho Geral do Plantão</p>
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                {(['Nenhum', 'Alta', 'Evasão', 'Óbito'] as const).map(d => (
+                                <button key={d} type="button" onClick={() => {
+                                  setDesfechoPlantao(d); 
+                                  setDataDesfecho(d === 'Nenhum' ? '' : new Date().toISOString());
+                                  if (d === 'Óbito') {
+                                    setFimVM(true);
+                                    setMotivoFimVM('Óbito');
+                                  } else if (motivoFimVM === 'Óbito') {
+                                    setFimVM(false);
+                                    setMotivoFimVM('');
+                                  }
+                                }} className={`py-4 rounded-2xl font-black text-[10px] uppercase border-2 transition-all ${desfechoPlantao === d ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'}`}>{d === 'Nenhum' ? 'CONTINUANTE' : d}</button>
+                                ))}
+                            </div>
+                            {desfechoPlantao !== 'Nenhum' && (
+                              <div className="mt-6 p-6 bg-white dark:bg-slate-900 rounded-3xl border border-indigo-100 dark:border-indigo-800 animate-fadeIn shadow-sm">
+                                  <div className="flex items-center gap-3 mb-4">
+                                      <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-sm">
+                                          <i className="fas fa-calendar-check"></i>
+                                      </div>
+                                      <label className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Data e Hora do Desfecho</label>
+                                  </div>
+                                  <input 
+                                      type="datetime-local" 
+                                      value={dataDesfecho ? (dataDesfecho.includes('T') ? new Date(new Date(dataDesfecho).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '') : ''} 
+                                      onChange={e => {
+                                          const val = e.target.value;
+                                          if (val) {
+                                              setDataDesfecho(new Date(val).toISOString());
+                                          }
+                                      }}
+                                      className="w-full p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                                  />
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-3 font-medium italic">A data foi preenchida automaticamente com o horário atual, mas você pode ajustá-la se necessário.</p>
                               </div>
-                              {desfechoPlantao !== 'Nenhum' && (
-                                <div className="mt-6 p-6 bg-white dark:bg-slate-900 rounded-3xl border border-indigo-100 dark:border-indigo-800 animate-fadeIn shadow-sm">
-                                    <div className="flex items-center gap-3 mb-4">
-                                        <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-sm">
-                                            <i className="fas fa-calendar-check"></i>
-                                        </div>
-                                        <label className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Data e Hora do Desfecho</label>
-                                    </div>
-                                    <input 
-                                        type="datetime-local" 
-                                        value={dataDesfecho ? (dataDesfecho.includes('T') ? new Date(new Date(dataDesfecho).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '') : ''} 
-                                        onChange={e => {
-                                            const val = e.target.value;
-                                            if (val) {
-                                                setDataDesfecho(new Date(val).toISOString());
-                                            }
-                                        }}
-                                        className="w-full p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-                                    />
-                                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-3 font-medium italic">A data foi preenchida automaticamente com o horário atual, mas você pode ajustá-la se necessário.</p>
-                                </div>
-                              )}
-                          </div>
-                        )}
+                            )}
+                        </div>
                     </div>
                     <button type="button" onClick={() => setActiveSection('periodo')} className="mt-12 w-full py-4 bg-rose-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-rose-700 transition-all tracking-widest">Próxima Etapa</button>
                  </div>

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { toast } from 'sonner';
 import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient, deleteAdmission, saveEvolution, fetchActivePatientByBed } from '../services/api';
 import { UserProfile } from '../types';
 
@@ -89,8 +90,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
         updatePayload.outcome_date = null;
       }
 
-      // Finaliza VM se o desfecho for Óbito
-      if (outcome === 'Óbito') {
+      // Finaliza VM se o desfecho for Óbito ou Alta
+      if (!isActive) {
         updatePayload.is_vm = false;
       }
 
@@ -103,11 +104,11 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
         posto: outcomePatient.posto,
         turno: 'Extraordinário',
         desfecho_plantao: outcome,
-        created_at: evolutionDate,
-        medico: 'SISTEMA',
+        created_at: updatePayload.outcome_date || evolutionDate,
+        medico: currentUser?.full_name || 'SISTEMA',
         enfermeiro: 'SISTEMA',
-        is_vm: outcomePatient.is_vm,
-        modo_vm: outcomePatient.modo_ventilatorio,
+        is_vm: isActive ? outcomePatient.is_vm : false,
+        modo_vm: isActive ? outcomePatient.modo_ventilatorio : null,
         nivel_independencia: 'N/I',
         ritmo_cardiaco: 'N/I',
         hemodinamica: 'N/I',
@@ -117,8 +118,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
         forca_muscular: 0,
         fss_score: 0,
         is_sedated: false,
-        tipo_via_aerea: outcomePatient.is_vm ? 'TOT' : null,
-        outro_disp: outcomePatient.is_vm ? null : 'Ar Ambiente',
+        tipo_via_aerea: (isActive && outcomePatient.is_vm) ? 'TOT' : null,
+        outro_disp: (isActive && outcomePatient.is_vm) ? null : 'Ar Ambiente',
         tqt_ar_ambiente: false,
         metas_motoras: [],
         metas_resp: [],
@@ -126,8 +127,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
         condutas_resp: []
       });
 
-      setSuccess(true);
-      setTimeout(() => setSuccess(false), 3000);
+      toast.success(isActive ? 'Paciente reativado!' : 'Desfecho registrado com sucesso!');
       setIsOutcomeModalOpen(false);
       setOutcomePatient(null);
       setSelectedOutcome(null);
@@ -135,7 +135,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       loadAdmissions(); // Refresh list
     } catch (err) {
       console.error(err);
-      setErrorMsg("Erro ao atualizar desfecho.");
+      toast.error("Erro ao atualizar desfecho.");
     }
   };
   const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
@@ -408,6 +408,46 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
     };
 
     try {
+      // 1. Verificar se o leito já está ocupado por um paciente ATIVO (apenas para novas admissões)
+      if (!editingId) {
+        const existingActive = await fetchActivePatientByBed(posto, leito);
+        
+        if (existingActive) {
+          // Se já existe alguém no leito, precisamos dar "Alta Administrativa" automática
+          // para manter a lógica do censo correta.
+          await updateAdmission(existingActive.id, {
+            is_active: false,
+            outcome_date: new Date().toISOString(),
+            is_vm: false
+          });
+          
+          // Cria uma evolução de fechamento para o paciente anterior
+          await saveEvolution({
+            admission_id: existingActive.id,
+            posto: existingActive.posto,
+            leito: existingActive.leito,
+            turno: 'Extraordinário',
+            desfecho_plantao: 'Alta',
+            created_at: new Date().toISOString(),
+            medico: 'SISTEMA',
+            enfermeiro: 'SISTEMA (Troca de Leito)',
+            is_vm: false,
+            ims_score: existingActive.ims_score || 0,
+            forca_muscular: existingActive.mrc_score || 0,
+            fss_score: 0,
+            is_sedated: false,
+            tipo_via_aerea: null,
+            outro_disp: 'Ar Ambiente',
+            metas_motoras: [],
+            metas_resp: [],
+            condutas_motoras: [],
+            condutas_resp: []
+          });
+          
+          toast.info(`O paciente ${existingActive.patient_name} que ocupava o leito ${leito} recebeu alta administrativa.`);
+        }
+      }
+
       if (editingId) {
           await updateAdmission(editingId, admissionPayload);
       } else {

@@ -31,6 +31,7 @@ const DEFAULT_SHEET = [
   { category: 'hemograma', label: 'PLAQUETAS' },
   { category: 'hemograma', label: 'LACTATO/PCR' },
   { category: 'hemograma', label: 'CREA/URÉIA' },
+  { category: 'hemograma', label: 'K+ / Na' },
 
   { category: 'gasometria', label: 'pH' },
   { category: 'gasometria', label: 'PaCO2' },
@@ -80,7 +81,7 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
 
     return items.map((item, index) => {
       const isGrayField = (item.label.includes('FC') || item.label.includes('PA') || item.label.includes('SpO2'));
-      const bgClass = isGrayField ? 'bg-gray-light' : '';
+      const bgClass = isGrayField ? 'bg-gray-dark' : '';
       
       return (
         <tr key={index} className="data-row">
@@ -155,6 +156,7 @@ const MonitoringSheet: React.FC<Props> = ({ patient }) => {
         }
         .bg-gray { background-color: #e5e5e5 !important; -webkit-print-color-adjust: exact !important; }
         .bg-gray-light { background-color: #f2f2f2 !important; -webkit-print-color-adjust: exact !important; }
+        .bg-gray-dark { background-color: #d4d4d8 !important; -webkit-print-color-adjust: exact !important; }
         .bg-gray-section { background-color: #d1d1d1 !important; -webkit-print-color-adjust: exact !important; }
         .text-red { color: red; }
         .uppercase { text-transform: uppercase; }

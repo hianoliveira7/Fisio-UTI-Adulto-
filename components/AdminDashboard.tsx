@@ -30,6 +30,8 @@ import {
   approvePasswordReset,
   rejectPasswordReset
 } from '../services/api';
+import { parseSchedulePDF } from '../services/scheduleParser';
+import { toast } from 'sonner';
 import { Announcement, DutyShift, DocumentItem, UserProfile, PasswordResetRequest } from '../types';
 import { METAS_MOTORAS, METAS_RESPIRATORIAS, CONDUTAS_MOTORAS, CONDUTAS_RESPIRATORIAS } from '../constants';
 import ClinicalDashboard from './ClinicalDashboard';
@@ -82,6 +84,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [rosterViewMode, setRosterViewMode] = useState<'lista' | 'calendario' | 'semana'>('lista');
   const [weekOffset, setWeekOffset] = useState(0); 
   const [isSavingRoster, setIsSavingRoster] = useState(false);
+  const [isUploadingRoster, setIsUploadingRoster] = useState(false);
+  const rosterFileInputRef = useRef<HTMLInputElement>(null);
   const [activeSlot, setActiveSlot] = useState<{date: string, period: 'Manhã'|'Tarde'|'Noite'} | null>(null);
   const [modalSearch, setModalSearch] = useState('');
 
@@ -308,9 +312,36 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     setIsSavingRoster(true);
     try {
       await saveGlobalRoster(monthYearRoster, roster);
-      alert("Escala do mês salva com sucesso!");
-    } catch (err) { alert("Erro ao salvar escala"); }
-    finally { setIsSavingRoster(false); }
+      toast.success("Escala do mês salva com sucesso!");
+    } catch (err) { 
+      toast.error("Erro ao salvar escala"); 
+    } finally { 
+      setIsSavingRoster(false); 
+    }
+  };
+
+  const handleUploadRoster = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingRoster(true);
+    const toastId = toast.loading("Processando PDF da escala...");
+    
+    try {
+      const parsedShifts = await parseSchedulePDF(file, currentMonth, currentYear);
+      if (parsedShifts.length > 0) {
+        setRoster(parsedShifts);
+        toast.success(`Escala importada com sucesso! (${parsedShifts.length} plantões identificados)`, { id: toastId });
+      } else {
+        toast.error("Não foi possível identificar plantões no PDF.", { id: toastId });
+      }
+    } catch (error) {
+      console.error("Erro ao processar PDF:", error);
+      toast.error("Erro ao processar PDF. Verifique o formato do arquivo.", { id: toastId });
+    } finally {
+      setIsUploadingRoster(false);
+      if (rosterFileInputRef.current) rosterFileInputRef.current.value = '';
+    }
   };
 
   const updateSlot = (name: string) => {
@@ -903,6 +934,20 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                     </button>
                   </div>
 
+                  <input 
+                    type="file" 
+                    ref={rosterFileInputRef} 
+                    onChange={handleUploadRoster} 
+                    accept=".pdf" 
+                    className="hidden" 
+                  />
+                  <button 
+                    onClick={() => rosterFileInputRef.current?.click()} 
+                    disabled={isUploadingRoster} 
+                    className="px-6 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-2xl font-bold text-xs uppercase shadow-sm hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center gap-2 disabled:opacity-50 font-sans tracking-widest border border-slate-200 dark:border-slate-700"
+                  >
+                     {isUploadingRoster ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-file-pdf"></i>} Upload Escala (PDF)
+                  </button>
                   <button onClick={handleSaveRoster} disabled={isSavingRoster} className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase shadow-lg hover:bg-indigo-700 transition-all flex items-center gap-2 disabled:opacity-50 font-sans tracking-widest">
                      {isSavingRoster ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-save"></i>} Salvar
                   </button>
@@ -938,8 +983,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                       return (
                                         <td key={p} onClick={() => setActiveSlot({ date: dateStr, period: p })} className="p-4 border-r last:border-r-0 dark:border-slate-800 min-w-[250px] cursor-pointer relative">
                                           <div className="flex flex-wrap gap-2 items-center">
-                                              {shift?.staff.map(name => (
-                                                <span key={name} className="inline-flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 rounded-xl text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-sm animate-fadeIn group/tag hover:border-indigo-400 transition-all">
+                                              {shift?.staff.map((name, idx) => (
+                                                <span key={`${name}-${idx}`} className="inline-flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 rounded-xl text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-sm animate-fadeIn group/tag hover:border-indigo-400 transition-all">
                                                   {name.split(' ')[0]}
                                                   <button onClick={(e) => removeStaffFromSlot(e, dateStr, p, name)} className="opacity-0 group-hover/tag:opacity-100 text-slate-400 hover:text-rose-500 transition-all"><i className="fas fa-times-circle"></i></button>
                                                 </span>
@@ -999,8 +1044,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                               <span className="uppercase text-[6px] font-black truncate">{p}</span>
                                            </div>
                                            <div className="flex flex-wrap gap-0.5">
-                                              {s?.staff.map(name => (
-                                                <div key={name} className="w-4 h-4 rounded bg-white dark:bg-slate-800 text-[7px] flex items-center justify-center border border-slate-200 dark:border-slate-700 font-bold shadow-xs truncate text-slate-800 dark:text-white" title={name}>
+                                              {s?.staff.map((name, idx) => (
+                                                <div key={`${name}-${idx}`} className="w-4 h-4 rounded bg-white dark:bg-slate-800 text-[7px] flex items-center justify-center border border-slate-200 dark:border-slate-700 font-bold shadow-xs truncate text-slate-800 dark:text-white" title={name}>
                                                    {name.substring(0, 1)}
                                                 </div>
                                               ))}
@@ -1051,8 +1096,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                        <span className="text-[8px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-tighter">{p}</span>
                                     </div>
                                     <div className="space-y-1">
-                                       {s?.staff.map(name => (
-                                         <div key={name} className="text-[9px] font-bold bg-white dark:bg-slate-800 p-1 rounded-lg shadow-sm border border-slate-100 dark:border-slate-700 truncate text-slate-800 dark:text-white" title={name}>
+                                       {s?.staff.map((name, idx) => (
+                                         <div key={`${name}-${idx}`} className="text-[9px] font-bold bg-white dark:bg-slate-800 p-1 rounded-lg shadow-sm border border-slate-100 dark:border-slate-700 truncate text-slate-800 dark:text-white" title={name}>
                                             {name.split(' ')[0]}
                                          </div>
                                        ))}

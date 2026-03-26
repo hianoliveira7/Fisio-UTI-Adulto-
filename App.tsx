@@ -3,6 +3,7 @@ import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks, fetchProfiles, updateUserStatus } from './services/api';
 import { Announcement, UserProfile, UserTask, ChatMessage, PrivateMessage } from './types';
 import { supabase } from './lib/supabase';
+import { Toaster } from 'sonner';
 import QuickActionCard from './components/QuickActionCard';
 import AnnouncementsModal from './components/AnnouncementsModal';
 import UserProfileModal from './components/UserProfileModal';
@@ -601,6 +602,7 @@ const App: React.FC = () => {
 
   return (
     <div className="h-screen bg-slate-50 dark:bg-[#020617] transition-colors duration-300 flex overflow-hidden font-sans">
+      <Toaster position="top-right" richColors />
       {sidebarOpen && <div className="fixed inset-0 bg-slate-900/60 z-40 lg:hidden backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />}
       
       <aside className={`fixed lg:relative z-50 h-full ${isSidebarCollapsed ? 'w-20' : 'w-72'} bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-xl lg:shadow-none transition-all duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} flex flex-col`}>

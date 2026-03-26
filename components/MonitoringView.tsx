@@ -68,6 +68,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
         { category: 'hemograma', label: 'PLAQUETAS' },
         { category: 'hemograma', label: 'LACTATO/PCR' },
         { category: 'hemograma', label: 'CREA/URÉIA' },
+        { category: 'hemograma', label: 'K+ / Na' },
         { category: 'gasometria', label: 'pH' },
         { category: 'gasometria', label: 'PaCO2' },
         { category: 'gasometria', label: 'PaO2' },
@@ -85,7 +86,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
         const catItems = items.filter((i: any) => i.category === category);
         return catItems.map((item: any, index: number) => {
           const isGrayField = (item.label.includes('FC') || item.label.includes('PA') || item.label.includes('SpO2'));
-          const bgClass = isGrayField ? 'bg-gray-light' : '';
+          const bgClass = isGrayField ? 'bg-gray-dark' : '';
           
           let html = '<tr class="data-row">';
           if (!noVerticalTitle) {
@@ -169,6 +170,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
         .label-col { font-weight: bold; font-size: 7.8px; padding-left: 2px; white-space: normal; }
         .bg-gray { background-color: #e5e5e5 !important; -webkit-print-color-adjust: exact !important; }
         .bg-gray-light { background-color: #f2f2f2 !important; -webkit-print-color-adjust: exact !important; }
+        .bg-gray-dark { background-color: #d4d4d8 !important; -webkit-print-color-adjust: exact !important; }
         .bg-gray-section { background-color: #d1d1d1 !important; -webkit-print-color-adjust: exact !important; }
         .text-red { color: red; }
         .uppercase { text-transform: uppercase; }
