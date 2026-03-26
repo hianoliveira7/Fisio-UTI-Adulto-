@@ -2,8 +2,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   fetchAnnouncements, 
-  fetchProfiles, 
-  fetchGlobalRoster, 
+  fetchProfiles,
+  fetchGlobalRoster,
   saveGlobalRoster,
   createAnnouncement, 
   deleteAnnouncement,
@@ -330,8 +330,27 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     try {
       const parsedShifts = await parseSchedulePDF(file, currentMonth, currentYear);
       if (parsedShifts.length > 0) {
-        setRoster(parsedShifts);
-        toast.success(`Escala importada com sucesso! (${parsedShifts.length} plantões identificados)`, { id: toastId });
+        // Correlacionar nomes do PDF com perfis de usuários existentes
+        const normalizedProfiles = profiles.map(p => ({
+          original: p.full_name,
+          normalized: p.full_name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()
+        }));
+
+        const matchedShifts = parsedShifts.map(shift => ({
+          ...shift,
+          staff: shift.staff.map(name => {
+            const normName = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+            // Tenta encontrar um match exato ou parcial
+            const match = normalizedProfiles.find(p => 
+              p.normalized === normName || 
+              (p.normalized.length > 5 && normName.length > 5 && (p.normalized.includes(normName) || normName.includes(p.normalized)))
+            );
+            return match ? match.original : name;
+          })
+        }));
+
+        setRoster(matchedShifts);
+        toast.success(`Escala importada com sucesso! (${matchedShifts.length} plantões identificados)`, { id: toastId });
       } else {
         toast.error("Não foi possível identificar plantões no PDF.", { id: toastId });
       }
@@ -1362,7 +1381,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 <i className="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
                 <input value={modalSearch} onChange={e => setModalSearch(e.target.value)} placeholder="Pesquisar profissional..." className="w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-950 rounded-2xl text-sm font-bold border-none ring-2 ring-transparent focus:ring-indigo-500 text-slate-800 dark:text-white shadow-inner" />
               </div>
-              <div className="space-y-2 max-h-[350px] overflow-y-auto pr-2 custom-scrollbar">
+               <div className="space-y-2 max-h-[350px] overflow-y-auto pr-2 custom-scrollbar">
                  {staffCatalog
                    .filter(s => s.name.toLowerCase().includes(modalSearch.toLowerCase()))
                    .map(s => {
