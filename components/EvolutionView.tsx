@@ -382,23 +382,43 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       
       const fullPostoData = Array.from({ length: 10 }, (_, i) => {
         const bedNum = String(startBed + i);
-        const existing = results.find(r => String(r.admission.leito) === bedNum);
+        // Filtra todos os pacientes que passaram por este leito
+        const bedPatients = results.filter(r => String(r.admission.leito) === bedNum);
+        
+        // Ordena: Ativos primeiro, depois por data de criação decrescente (mais recente)
+        const sorted = bedPatients.sort((a, b) => {
+          if (a.admission.is_active && !b.admission.is_active) return -1;
+          if (!a.admission.is_active && b.admission.is_active) return 1;
+          return new Date(b.admission.created_at).getTime() - new Date(a.admission.created_at).getTime();
+        });
+
+        const existing = sorted[0];
+
         return existing || { 
           admission: { leito: bedNum, patient_name: 'LEITO VAGO', diagnostico: '--', comorbidades: '--' }, 
           evolution: null 
         };
       });
 
-      const doctors = Array.from(new Set(results.map(d => d.evolution?.medico).filter(Boolean)));
-      const nurses = Array.from(new Set(results.map(d => d.evolution?.enfermeiro).filter(Boolean)));
+      const doctors = Array.from(new Set(fullPostoData.map(d => d.evolution?.medico).filter(Boolean)));
+      const nurses = Array.from(new Set(fullPostoData.map(d => d.evolution?.enfermeiro).filter(Boolean)));
       
-      const activeCount = results.filter(r => 
-        r.admission.id && 
-        (!r.evolution?.desfecho_plantao || ['CONTINUANTE', 'Nenhum'].includes(r.evolution.desfecho_plantao))
+      const today = new Date().toLocaleDateString('pt-BR');
+      
+      // Contagens baseadas nos 10 leitos selecionados
+      const activeCount = fullPostoData.filter(r => 
+        r.admission.id && r.admission.is_active
       ).length;
 
-      const altaCount = results.filter(r => r.evolution?.desfecho_plantao === 'Alta').length;
-      const obitoCount = results.filter(r => r.evolution?.desfecho_plantao === 'Óbito').length;
+      const altaCount = fullPostoData.filter(r => 
+        r.evolution?.desfecho_plantao === 'Alta' && 
+        new Date(r.evolution.created_at).toLocaleDateString('pt-BR') === today
+      ).length;
+
+      const obitoCount = fullPostoData.filter(r => 
+        r.evolution?.desfecho_plantao === 'Óbito' && 
+        new Date(r.evolution.created_at).toLocaleDateString('pt-BR') === today
+      ).length;
 
       const userCrefito = currentUser?.professional_register ? `CREFITO ${currentUser.professional_register} - ` : '';
       const userFullName = currentUser?.full_name?.toUpperCase() || '--';
@@ -733,7 +753,15 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
     sbar += `FORÇA MUSCULAR (MRC): ${mrcScore}/60\n`;
     sbar += `\n${divider}OCORRÊNCIAS\n${divider}`;
     if (treElegivel !== null) {
-      sbar += `TRE: ${treElegivel ? 'Realizado em ' + formattedDataTre : 'Não realizado'} ${motivoNaoTre ? `(${motivoNaoTre})` : ''}\n`;
+      if (treElegivel) {
+        sbar += `TRE: Realizado com Sucesso em ${formattedDataTre}\n`;
+      } else {
+        if (motivoNaoTre === 'Falha no TRE') {
+          sbar += `TRE: Realizado com FALHA\n`;
+        } else {
+          sbar += `TRE: Não realizado ${motivoNaoTre ? `(${motivoNaoTre})` : ''}\n`;
+        }
+      }
     }
     if (fimVM) sbar += `EXTUBAÇÃO/FIM VM: Sim - ${motivoFimVM}\n`;
     if (falhaExtubacao || isFalhaExtubacaoReint) sbar += `FALHA DE EXTUBAÇÃO: Sim - ${motivoFalhaExt}\n`;
@@ -1229,6 +1257,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                                 {treElegivel === false && (
                                     <select value={motivoNaoTre} onChange={e => { setMotivoNaoTre(e.target.value); appendOccurrenceToObs(`- TRE NÃO realizado. Motivo: ${e.target.value}`); }} className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-rose-500">
                                         <option value="">Selecione o motivo da não realização...</option>
+                                        <option value="Falha no TRE">Falha no TRE (Teste Realizado e Falhou)</option>
                                         <option value="Instabilidade Hemodinâmica">Instabilidade Hemodinâmica</option>
                                         <option value="Sedação Profunda (RASS < -3)">Sedação Profunda (RASS &lt; -3)</option>
                                         <option value="Ausência de Drive Respiratório">Ausência de Drive Respiratório</option>

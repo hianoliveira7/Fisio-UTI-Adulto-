@@ -16,13 +16,14 @@ export async function parseSchedulePDF(file: File, month: number, year: number):
   
   console.log(`Iniciando processamento de PDF com ${pdf.numPages} páginas...`);
 
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
-    const viewport = page.getViewport({ scale: 2.0 }); // Escala maior para melhor legibilidade
+  // Processar páginas em paralelo para maior velocidade
+  const pagePromises = Array.from({ length: pdf.numPages }, (_, i) => i + 1).map(async (pageNum) => {
+    const page = await pdf.getPage(pageNum);
+    const viewport = page.getViewport({ scale: 1.5 }); // Reduzido de 2.0 para 1.5 para maior velocidade mantendo legibilidade
     
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
-    if (!context) continue;
+    if (!context) return null;
     
     canvas.height = viewport.height;
     canvas.width = viewport.width;
@@ -30,13 +31,18 @@ export async function parseSchedulePDF(file: File, month: number, year: number):
     await page.render({ 
       canvasContext: context, 
       viewport,
-      // @ts-ignore - pdfjs-dist v5+ might require the canvas element itself
+      // @ts-ignore
       canvas: canvas
     }).promise;
-    // Converte para base64 sem o prefixo data:image/png;base64,
-    const base64 = canvas.toDataURL('image/png').split(',')[1];
-    images.push(base64);
-  }
+    
+    // Converte para JPEG com qualidade 0.8 para ser muito mais rápido e leve que PNG
+    return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+  });
+
+  const results = await Promise.all(pagePromises);
+  results.forEach(img => {
+    if (img) images.push(img);
+  });
 
   return await interpretScheduleWithAI(images, month, year);
 }
@@ -78,7 +84,7 @@ async function interpretScheduleWithAI(images: string[], month: number, year: nu
     const imageParts = images.map(data => ({
       inlineData: {
         data,
-        mimeType: "image/png"
+        mimeType: "image/jpeg"
       }
     }));
 

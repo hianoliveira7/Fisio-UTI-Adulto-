@@ -68,7 +68,7 @@ const RespSupportCalendarModal = ({ isOpen, onClose, data }: any) => {
                 <span>Pacientes no dia {selectedDay}</span>
               </h4>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
                 {/* Intubados */}
                 <div className="space-y-4">
                   <h5 className="text-[10px] font-black text-rose-600 uppercase tracking-widest flex items-center gap-2">
@@ -89,15 +89,15 @@ const RespSupportCalendarModal = ({ isOpen, onClose, data }: any) => {
                   </div>
                 </div>
 
-                {/* TQT */}
+                {/* TQT em VM */}
                 <div className="space-y-4">
-                  <h5 className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-2">
-                    <i className="fas fa-hospital-user"></i> TQT ({data.dailyStats[selectedDay].tqtDetails?.length || 0})
+                  <h5 className="text-[10px] font-black text-amber-600 uppercase tracking-widest flex items-center gap-2">
+                    <i className="fas fa-lungs"></i> TQT em VM ({data.dailyStats[selectedDay].tqtVmDetails?.length || 0})
                   </h5>
                   <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-slate-200">
-                    {data.dailyStats[selectedDay].tqtDetails?.length > 0 ? data.dailyStats[selectedDay].tqtDetails.map((p: any, i: number) => (
+                    {data.dailyStats[selectedDay].tqtVmDetails?.length > 0 ? data.dailyStats[selectedDay].tqtVmDetails.map((p: any, i: number) => (
                       <div key={i} className="flex items-center gap-3 p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800">
-                        <div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">
+                        <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center text-xs font-bold">
                           <i className="fas fa-user"></i>
                         </div>
                         <div>
@@ -105,7 +105,27 @@ const RespSupportCalendarModal = ({ isOpen, onClose, data }: any) => {
                           <p className="text-[9px] font-black uppercase text-slate-400">Posto {p.posto}</p>
                         </div>
                       </div>
-                    )) : <p className="text-[10px] text-slate-400 italic py-2">Nenhum paciente com TQT.</p>}
+                    )) : <p className="text-[10px] text-slate-400 italic py-2">Nenhum paciente.</p>}
+                  </div>
+                </div>
+
+                {/* TQT fora da VM */}
+                <div className="space-y-4">
+                  <h5 className="text-[10px] font-black text-orange-600 uppercase tracking-widest flex items-center gap-2">
+                    <i className="fas fa-user-minus"></i> TQT fora VM ({data.dailyStats[selectedDay].tqtOutsideVmDetails?.length || 0})
+                  </h5>
+                  <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-slate-200">
+                    {data.dailyStats[selectedDay].tqtOutsideVmDetails?.length > 0 ? data.dailyStats[selectedDay].tqtOutsideVmDetails.map((p: any, i: number) => (
+                      <div key={i} className="flex items-center gap-3 p-3 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800">
+                        <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center text-xs font-bold">
+                          <i className="fas fa-user"></i>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold">{p.patient}</p>
+                          <p className="text-[9px] font-black uppercase text-slate-400">Posto {p.posto}</p>
+                        </div>
+                      </div>
+                    )) : <p className="text-[10px] text-slate-400 italic py-2">Nenhum paciente.</p>}
                   </div>
                 </div>
 

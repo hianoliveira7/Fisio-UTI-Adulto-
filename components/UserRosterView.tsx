@@ -17,6 +17,7 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'calendario' | 'lista'>('calendario');
   const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
+  const [filterOnlyMine, setFilterOnlyMine] = useState(true);
 
   const monthYear = useMemo(() => `${(currentMonth + 1).toString().padStart(2, '0')}/${currentYear}`, [currentMonth, currentYear]);
 
@@ -85,6 +86,15 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-3 bg-white dark:bg-slate-800 px-4 py-2 rounded-xl border shadow-sm">
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Somente meus plantões</span>
+                <button 
+                  onClick={() => setFilterOnlyMine(!filterOnlyMine)}
+                  className={`w-10 h-5 rounded-full transition-all relative ${filterOnlyMine ? 'bg-indigo-600' : 'bg-slate-200 dark:bg-slate-700'}`}
+                >
+                  <div className={`absolute top-1 w-3 h-3 rounded-full bg-white transition-all ${filterOnlyMine ? 'left-6' : 'left-1'}`}></div>
+                </button>
+            </div>
             <div className="flex bg-white dark:bg-slate-800 p-1 rounded-xl shadow-sm border">
                 <button onClick={() => setViewMode('calendario')} className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'calendario' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400'}`}>Grade</button>
                 <button onClick={() => setViewMode('lista')} className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'lista' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400'}`}>Lista</button>
@@ -130,9 +140,13 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
                 const day = i + 1;
                 const dateStr = `${day.toString().padStart(2, '0')}/${(currentMonth + 1).toString().padStart(2, '0')}`;
                 const dayAllShifts = getDayDetails(dateStr);
-                const isMyDay = dayAllShifts.some(s => s.staff.some(n => n.toLowerCase().includes(userName.toLowerCase())));
+                const myShiftsOnDay = dayAllShifts.filter(s => s.staff.some(n => n.toLowerCase().includes(userName.toLowerCase())));
+                const isMyDay = myShiftsOnDay.length > 0;
                 const isToday = dateStr === todayStr && currentMonth === new Date().getMonth();
                 const isSelected = selectedDay === dateStr;
+                
+                // Se o filtro estiver ativo, só mostra os turnos do usuário
+                const shiftsToShow = filterOnlyMine ? myShiftsOnDay : dayAllShifts;
                 
                 return (
                     <button 
@@ -147,7 +161,7 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
                     >
                     <span className={`text-xs font-black ${isMyDay ? 'text-white' : 'text-slate-500'}`}>{day}</span>
                     <div className="flex gap-0.5 mt-1">
-                        {dayAllShifts.map((s, idx) => {
+                        {shiftsToShow.map((s, idx) => {
                           const isMe = s.staff.some(n => n.toLowerCase().includes(userName.toLowerCase()));
                           const getDotColor = () => {
                               if(isMe) return 'bg-white';
@@ -177,8 +191,22 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
                     </div>
                     <div className="flex-1 space-y-3 overflow-y-auto pr-2 custom-scrollbar">
                         {selectedDay ? (
-                            getDayDetails(selectedDay).length > 0 ? (
-                                getDayDetails(selectedDay).sort((a,b) => {
+                            (() => {
+                                const dayShifts = getDayDetails(selectedDay);
+                                const filteredDayShifts = filterOnlyMine 
+                                    ? dayShifts.filter(s => s.staff.some(n => n.toLowerCase().includes(userName.toLowerCase())))
+                                    : dayShifts;
+
+                                if (filteredDayShifts.length === 0) {
+                                    return (
+                                        <div className="flex flex-col items-center justify-center py-10 opacity-30 text-center">
+                                            <i className="fas fa-calendar-minus text-4xl mb-4"></i>
+                                            <p className="font-bold text-sm">Nenhum plantão {filterOnlyMine ? 'seu' : ''}<br/>neste dia.</p>
+                                        </div>
+                                    );
+                                }
+
+                                return filteredDayShifts.sort((a,b) => {
                                     const order = { 'Manhã': 1, 'Tarde': 2, 'Noite': 3 };
                                     return order[a.period] - order[b.period];
                                 }).map((s, idx) => {
@@ -212,13 +240,8 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
                                             </div>
                                         </div>
                                     )
-                                })
-                            ) : (
-                                <div className="flex flex-col items-center justify-center py-10 opacity-30 text-center">
-                                    <i className="fas fa-calendar-minus text-4xl mb-4"></i>
-                                    <p className="font-bold text-sm">Escala não definida<br/>para este dia.</p>
-                                </div>
-                            )
+                                });
+                            })()
                         ) : (
                             <div className="flex flex-col items-center justify-center py-20 opacity-20 text-center">
                                 <i className="fas fa-hand-pointer text-5xl mb-4"></i>

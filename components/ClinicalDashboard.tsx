@@ -168,7 +168,20 @@ const ShiftBreakdownTable = ({ data }: any) => {
         <tbody className="divide-y dark:divide-slate-800">
           {Object.entries(data).sort((a, b) => parseInt(a[0]) - parseInt(b[0])).map(([dayStr, shifts]: any) => {
             const day = parseInt(dayStr);
-            const total = (shifts['Manhã'] || 0) + (shifts['Tarde'] || 0) + (shifts['Noite'] || 0) + (shifts['Extraordinário'] || 0);
+            // Para indicadores de estado (VM, O2, TQT), o total diário deve ser o número único de pacientes no dia
+            const allDetails = [
+              ...(shifts['Manhã_details'] || []),
+              ...(shifts['Tarde_details'] || []),
+              ...(shifts['Noite_details'] || []),
+              ...(shifts['Extraordinário_details'] || [])
+            ];
+            const uniqueTotal = new Set(allDetails).size;
+            const sumTotal = (shifts['Manhã'] || 0) + (shifts['Tarde'] || 0) + (shifts['Noite'] || 0) + (shifts['Extraordinário'] || 0);
+            
+            // Se temos detalhes, usamos o total único (um por dia por paciente)
+            // Caso contrário (ex: eventos como intubação), usamos a soma
+            const total = allDetails.length > 0 ? uniqueTotal : sumTotal;
+
             if (total === 0) return null;
             const isToday = day === currentDay;
 
@@ -605,7 +618,13 @@ const CensusModal = ({ isOpen, onClose, data }: any) => {
 
 const TreFailModal = ({ isOpen, onClose, breakdown, shiftData }: any) => {
     if (!isOpen) return null;
-    const total = Object.values(breakdown || {}).reduce((acc: number, curr: any) => acc + curr, 0);
+    
+    // Filter out "Falha no TRE" from breakdown
+    const filteredBreakdown = Object.fromEntries(
+        Object.entries(breakdown || {}).filter(([m]) => m !== 'Falha no TRE')
+    );
+    
+    const total = Object.values(filteredBreakdown || {}).reduce((acc: number, curr: any) => acc + curr, 0);
     
     return createPortal(
         <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
@@ -627,7 +646,7 @@ const TreFailModal = ({ isOpen, onClose, breakdown, shiftData }: any) => {
                     <div>
                         <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Distribuição por Motivo</h4>
                         <div className="space-y-3">
-                            {Object.entries(breakdown || {}).length > 0 ? Object.entries(breakdown || {}).map(([key, val]: any) => {
+                            {Object.entries(filteredBreakdown || {}).length > 0 ? Object.entries(filteredBreakdown || {}).map(([key, val]: any) => {
                                 const percentage = total > 0 ? Math.round((val / total) * 100) : 0;
                                 return (
                                     <div key={key} className="space-y-2 p-4 bg-white dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-800">
@@ -701,36 +720,45 @@ const PrintReport = ({ data, periodLabel }: any) => {
   
   const days = data.dailyStats ? Object.keys(data.dailyStats).map(Number).sort((a, b) => a - b) : [];
 
-  // Cálculos dos novos indicadores
-  let totalPatientDays = 0;
-  let totalVmDays = 0;
-  let totalVniDays = 0;
+  const { monthlyMetrics } = data;
+  const totalPatientDays = monthlyMetrics?.totalPatientDays || 0;
+  const totalVmDays = monthlyMetrics?.totalVmDays || 0;
+  const totalO2Days = monthlyMetrics?.totalO2Days || 0;
+  const totalVniDays = monthlyMetrics?.totalVniDays || 0;
+  const totalTqtOutsideVmDays = monthlyMetrics?.totalTqtOutsideVmDays || 0;
+
   let totalTrePerformed = 0;
   let totalTreFail = 0;
+  let totalTreNotPerformed = 0;
   let totalExtubations = 0;
   let totalExtubationsMedical = 0;
   let totalExtubationsAccidental = 0;
-  let totalReintubations = data.respSpec.reintubations || 0;
+  const totalReintubations = data.respSpec.reintubations || 0;
 
   if (data.dailyStats) {
     days.forEach(day => {
       const stats = data.dailyStats[day];
-      totalPatientDays += stats.patients || 0;
-      totalVmDays += stats.intubatedDetails?.length || 0;
-      totalVniDays += stats.vniDetails?.length || 0;
       totalTrePerformed += stats.trePerformedCount || 0;
       totalTreFail += stats.treFailCount || 0;
+      totalTreNotPerformed += stats.treNotPerformedCount || 0;
       totalExtubations += stats.extubationsCount || 0;
       totalExtubationsMedical += stats.extubationsMedicalCount || 0;
       totalExtubationsAccidental += stats.extubationsAccidentalCount || 0;
     });
   }
 
-  const taxaUtilizacaoVM = totalPatientDays > 0 ? ((totalVmDays / totalPatientDays) * 100).toFixed(1) : '0.0';
-  const taxaSucessoExtubacaoProgramada = totalExtubationsMedical > 0 ? (((totalExtubationsMedical - (data.respSpec.failures || 0)) / totalExtubationsMedical) * 100).toFixed(1) : '0.0';
+  const avgOccupancy = monthlyMetrics?.avgOccupancy?.toFixed(1) || '0.0';
+  const avgVm = monthlyMetrics?.avgVm?.toFixed(1) || '0.0';
+  const avgO2 = monthlyMetrics?.avgO2?.toFixed(1) || '0.0';
+  
+  const taxaUtilizacaoVM = monthlyMetrics?.vmUtilizationRate?.toFixed(1) || '0.0';
+  const taxaUtilizacaoO2 = monthlyMetrics?.o2UtilizationRate?.toFixed(1) || '0.0';
+  const incidenciaTqtForaVm = monthlyMetrics?.tqtOutsideVmIncidence?.toFixed(1) || '0.0';
+  const taxaSucessoExtubacaoProgramada = data.respSpec.extubationSuccessRate || '0.0';
   const taxaReintubacao = totalExtubations > 0 ? ((totalReintubations / totalExtubations) * 100).toFixed(1) : '0.0';
-  const taxaFalhaTre = totalTrePerformed > 0 ? ((totalTreFail / totalTrePerformed) * 100).toFixed(1) : '0.0';
-  const taxaUtilizacaoVni = totalPatientDays > 0 ? ((totalVniDays / totalPatientDays) * 100).toFixed(1) : '0.0';
+  const totalEvaluatedTre = totalTrePerformed + totalTreNotPerformed;
+  const taxaTreNaoRealizado = totalEvaluatedTre > 0 ? ((totalTreNotPerformed / totalEvaluatedTre) * 100).toFixed(1) : '0.0';
+  const taxaUtilizacaoVni = monthlyMetrics?.vniUtilizationRate?.toFixed(1) || '0.0';
   const incidenciaExtubacaoNaoPlanejada = totalVmDays > 0 ? ((totalExtubationsAccidental / totalVmDays) * 1000).toFixed(1) : '0.0'; // Por 1000 dias de VM
 
   return (
@@ -753,30 +781,63 @@ const PrintReport = ({ data, periodLabel }: any) => {
         <h2 className="text-xs font-black uppercase tracking-widest border-b-2 border-slate-200 pb-2 flex items-center gap-2">
           <i className="fas fa-star text-amber-500"></i> Indicadores de Qualidade e Desempenho
         </h2>
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-4 gap-4">
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Utilização de VM</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Uso de VM no Mês</p>
             <p className="text-2xl font-black text-indigo-600">{taxaUtilizacaoVM}%</p>
           </div>
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-            <p className="text-[9px] font-black text-slate-400 uppercase">Sucesso Extubação Programada</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Uso de O2 no Mês</p>
+            <p className="text-2xl font-black text-emerald-600">{taxaUtilizacaoO2}%</p>
+          </div>
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
+            <p className="text-[9px] font-black text-slate-400 uppercase">Incidência de TQT Fora VM</p>
+            <p className="text-2xl font-black text-orange-600">{incidenciaTqtForaVm}%</p>
+          </div>
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
+            <p className="text-[9px] font-black text-slate-400 uppercase">Sucesso na Extubação Programada</p>
             <p className="text-2xl font-black text-emerald-600">{taxaSucessoExtubacaoProgramada}%</p>
           </div>
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Re-intubação</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Reintubação (48h)</p>
             <p className="text-2xl font-black text-rose-600">{taxaReintubacao}%</p>
           </div>
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Falha de TRE</p>
-            <p className="text-2xl font-black text-rose-600">{taxaFalhaTre}%</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de TRE não realizado</p>
+            <p className="text-2xl font-black text-rose-600">{taxaTreNaoRealizado}%</p>
           </div>
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Utilização de VNI</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Uso de VNI no Mês</p>
             <p className="text-2xl font-black text-blue-600">{taxaUtilizacaoVni}%</p>
           </div>
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-            <p className="text-[9px] font-black text-slate-400 uppercase">Incidência Extubação Não Planejada</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase">Incidência de Extubação Acidental</p>
             <p className="text-2xl font-black text-amber-600">{incidenciaExtubacaoNaoPlanejada} <span className="text-[10px] text-slate-400">/1000 dias VM</span></p>
+          </div>
+        </div>
+      </div>
+
+      {/* Grid de Médias Mensais */}
+      <div className="space-y-4">
+        <h2 className="text-xs font-black uppercase tracking-widest border-b-2 border-slate-200 pb-2 flex items-center gap-2">
+          <i className="fas fa-chart-line text-blue-600"></i> Médias Mensais (Diárias)
+        </h2>
+        <div className="grid grid-cols-4 gap-4">
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
+            <p className="text-[9px] font-black text-slate-400 uppercase">Média de Pacientes por Dia</p>
+            <p className="text-2xl font-black text-slate-800">{avgOccupancy}</p>
+          </div>
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
+            <p className="text-[9px] font-black text-slate-400 uppercase">Média de Pacientes em VM</p>
+            <p className="text-2xl font-black text-rose-600">{avgVm}</p>
+          </div>
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
+            <p className="text-[9px] font-black text-slate-400 uppercase">Média de Pacientes em O2</p>
+            <p className="text-2xl font-black text-emerald-600">{avgO2}</p>
+          </div>
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
+            <p className="text-[9px] font-black text-slate-400 uppercase">Média Pacientes TQT fora da VM</p>
+            <p className="text-2xl font-black text-amber-600">{monthlyMetrics?.avgTqtOutsideVm?.toFixed(1) || '0.0'}</p>
           </div>
         </div>
       </div>
@@ -790,20 +851,20 @@ const PrintReport = ({ data, periodLabel }: any) => {
           </h2>
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Ocupação Atual</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Pacientes Internados Hoje</p>
               <p className="text-2xl font-black">{data.general.currentlyActive}</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Em Ventilação (VM)</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Uso de VM (Dias)</p>
               <p className="text-2xl font-black text-rose-600">{data.respSupport.totalIntubated}</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Oxigenoterapia</p>
-              <p className="text-2xl font-black text-emerald-600">{data.respSupport.totalO2}</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Uso de TQT (Dias)</p>
+              <p className="text-2xl font-black text-amber-600">{data.respSupport.totalTqt}</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Traqueostomia (TQT)</p>
-              <p className="text-2xl font-black text-amber-600">{data.respSupport.totalTqt}</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">TQT fora da VM (Dias)</p>
+              <p className="text-2xl font-black text-emerald-600">{data.respSpec.tqtOutsideVmCount}</p>
             </div>
           </div>
         </div>
@@ -815,19 +876,19 @@ const PrintReport = ({ data, periodLabel }: any) => {
           </h2>
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Intubações</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Total de Intubações</p>
               <p className="text-2xl font-black">{data.respSpec.intubations}</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Extubações</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Total de Extubações</p>
               <p className="text-2xl font-black">{data.respSpec.extubations}</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Sucesso Extubação</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Sucesso na Extubação</p>
               <p className="text-2xl font-black text-emerald-600">{data.respSpec.successRate}%</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Reintubação 48h</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Total de Reintubações (48h)</p>
               <p className="text-2xl font-black text-rose-600">{data.respSpec.reintubations}</p>
             </div>
           </div>
@@ -843,19 +904,19 @@ const PrintReport = ({ data, periodLabel }: any) => {
           </h2>
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Mortalidade Geral</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Mortalidade Geral (Mês)</p>
               <p className="text-2xl font-black">{data.general.mortalityRate}%</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Mortalidade VM</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Taxa de Mortalidade em VM</p>
               <p className="text-2xl font-black">{data.general.mortalityVM}%</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Permanência (Alta)</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Média de Dias de Internação (Altas)</p>
               <p className="text-2xl font-black">{data.general.avgStayAlta}d</p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Permanência (Óbito)</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Média de Dias de Internação (Óbitos)</p>
               <p className="text-2xl font-black">{data.general.avgStayObito}d</p>
             </div>
           </div>
@@ -868,13 +929,13 @@ const PrintReport = ({ data, periodLabel }: any) => {
           </h2>
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Evolução IMS (Média)</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Ganho Médio de Mobilidade (Escala IMS)</p>
               <p className="text-2xl font-black text-indigo-600">
                 {parseFloat(data.performance.avgImsChange) > 0 ? `+${data.performance.avgImsChange}` : data.performance.avgImsChange}
               </p>
             </div>
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <p className="text-[9px] font-black text-slate-400 uppercase">Evolução MRC (Média)</p>
+              <p className="text-[9px] font-black text-slate-400 uppercase">Ganho Médio de Força (Escala MRC)</p>
               <p className="text-2xl font-black text-purple-600">
                 {parseFloat(data.performance.avgMrcChange) > 0 ? `+${data.performance.avgMrcChange}` : data.performance.avgMrcChange}
               </p>
@@ -896,6 +957,11 @@ const PrintReport = ({ data, periodLabel }: any) => {
               <th className="p-3 text-[10px] font-black uppercase text-center border border-slate-700">Óbitos</th>
               <th className="p-3 text-[10px] font-black uppercase text-center border border-slate-700">Intub.</th>
               <th className="p-3 text-[10px] font-black uppercase text-center border border-slate-700">Extub.</th>
+              <th className="p-3 text-[10px] font-black uppercase text-center border border-slate-700">Uso O2</th>
+              <th className="p-3 text-[10px] font-black uppercase text-center border border-slate-700">TQT em VM</th>
+              <th className="p-3 text-[10px] font-black uppercase text-center border border-slate-700">TQT fora VM</th>
+              <th className="p-3 text-[10px] font-black uppercase text-center border border-slate-700">VNI (Dias)</th>
+              <th className="p-3 text-[10px] font-black uppercase text-center border border-slate-700">VM (Pac)</th>
             </tr>
           </thead>
           <tbody className="divide-y border-b">
@@ -908,6 +974,11 @@ const PrintReport = ({ data, periodLabel }: any) => {
                 <td className="p-3 text-xs font-bold text-center text-rose-600 border border-slate-200">{stats.deaths}</td>
                 <td className="p-3 text-xs font-bold text-center border border-slate-200">{stats.intubations}</td>
                 <td className="p-3 text-xs font-bold text-center border border-slate-200">{stats.extubations}</td>
+                <td className="p-3 text-xs font-bold text-center border border-slate-200">{stats.o2Days}</td>
+                <td className="p-3 text-xs font-bold text-center border border-slate-200">{stats.tqtVmDays}</td>
+                <td className="p-3 text-xs font-bold text-center border border-slate-200">{stats.tqtOutsideVmDays}</td>
+                <td className="p-3 text-xs font-bold text-center border border-slate-200">{stats.vniDays}</td>
+                <td className="p-3 text-xs font-bold text-center border border-slate-200">{stats.vmPatients}</td>
               </tr>
             ))}
           </tbody>
@@ -923,20 +994,19 @@ const PrintReport = ({ data, periodLabel }: any) => {
               <thead>
                 <tr className="bg-slate-900 text-white">
                   <th className="p-2 text-[8px] font-black uppercase border border-slate-700 sticky left-0 bg-slate-900 z-10">Dia</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Pac. Internados</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Pac. em VM</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Pac. Intubados</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Pac. TQT</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Oxigeno.</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">VNI</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">TRE Realiz.</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Falha TRE</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Extubações</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Extub. Médica</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Extub. Acid.</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Falha Extub.</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Censo</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">VM Total</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">TOT</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">TQT Total</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">TQT em VM</th>
                   <th className="p-2 text-[8px] font-black uppercase border border-slate-700">TQT fora VM</th>
-                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Admissões</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">O2</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">VNI</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Sucesso TRE</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">TRE não realizado</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Extub.</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Falha Extub.</th>
+                  <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Adm.</th>
                   <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Altas</th>
                   <th className="p-2 text-[8px] font-black uppercase border border-slate-700">Óbitos</th>
                 </tr>
@@ -951,15 +1021,14 @@ const PrintReport = ({ data, periodLabel }: any) => {
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.intubatedDetails?.length || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.totDetails?.length || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.tqtDetails?.length || 0}</td>
+                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.tqtVmCount || 0}</td>
+                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.tqtOutsideVmCount || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.o2Details?.length || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.vniDetails?.length || 0}</td>
-                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.trePerformedCount || 0}</td>
-                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200 text-rose-600">{stats.treFailCount || 0}</td>
+                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.treSuccessCount || 0}</td>
+                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200 text-rose-600">{stats.treNotPerformedCount || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.extubationsCount || 0}</td>
-                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.extubationsMedicalCount || 0}</td>
-                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200 text-rose-600">{stats.extubationsAccidentalCount || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200 text-rose-600">{stats.extubationsFailureCount || 0}</td>
-                      <td className="p-2 text-[10px] font-bold text-center border border-slate-200">{stats.tqtOutsideVmCount || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200 text-indigo-600">{stats.admissionsCount || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200 text-emerald-600">{stats.outcomes?.['Alta'] || 0}</td>
                       <td className="p-2 text-[10px] font-bold text-center border border-slate-200 text-rose-600">{stats.outcomes?.['Óbito'] || 0}</td>
@@ -1101,6 +1170,15 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
 
   const totalReintubations = Object.values(data.respSpec.reintMotives || {}).reduce((acc: any, curr: any) => acc + curr, 0);
   
+  // Usando os indicadores mensais calculados com precisão no backend
+  const { monthlyMetrics } = data;
+  const avgOccupancy = monthlyMetrics?.avgOccupancy?.toFixed(1) || '0';
+  const avgVentilation = monthlyMetrics?.avgVm?.toFixed(1) || '0';
+  const avgO2 = monthlyMetrics?.avgO2?.toFixed(1) || '0';
+  const avgTqtOutsideVm = monthlyMetrics?.avgTqtOutsideVm?.toFixed(1) || '0';
+  const o2UtilizationRate = monthlyMetrics?.o2UtilizationRate?.toFixed(1) || '0';
+  const tqtOutsideVmIncidence = monthlyMetrics?.tqtOutsideVmIncidence?.toFixed(1) || '0';
+
   const filteredPatientDetails = (data.performance.patientDetails || []).filter((p: any) => {
     const matchesOutcome = filterOutcome === 'todos' || 
       (filterOutcome === 'Em Unidade' && p.isActive) || 
@@ -1145,47 +1223,108 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
 
         <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
           <DataCard 
-            title="Ocupação Atual" 
+            title="Pacientes Internados Hoje" 
             value={data.general.currentlyActive} 
             icon="fa-hospital-user" 
             color="bg-indigo-600" 
-            description="Total de pacientes atualmente internados na unidade."
-            purpose="Monitorar a taxa de ocupação e giro de leitos."
+            description="Número total de pacientes que ocupam um leito na UTI no exato momento da consulta."
+            purpose="Monitorar a lotação da unidade e a disponibilidade de leitos para novas admissões."
           />
           <DataCard 
-            title="Em Ventilação" 
+            title="Uso de VM (Dias)" 
             value={data.respSupport.totalIntubated} 
             icon="fa-lungs" 
             color="bg-rose-500" 
-            description="Pacientes em ventilação mecânica invasiva (TOT ou TQT)."
-            purpose="Avaliar a carga de trabalho respiratória e criticidade."
+            description="Total de dias em que os pacientes dependeram de respiradores artificiais (seja por tubo ou traqueostomia)."
+            purpose="Identificar a carga de pacientes críticos que exigem monitoramento respiratório intensivo."
             onClick={() => setShowIntubatedModal(true)}
           />
           <DataCard 
-            title="Oxigenoterapia" 
+            title="Uso de O2 (Dias)" 
             value={data.respSupport.totalO2} 
             icon="fa-wind" 
             color="bg-emerald-500" 
-            description="Pacientes em uso de oxigênio (Cateter, Máscara, etc)."
-            purpose="Monitorar pacientes em desmame ou suporte leve."
+            description="Total de dias em que os pacientes precisaram de suporte de oxigênio (cateter, máscara, etc)."
+            purpose="Monitorar o consumo e a necessidade de suporte respiratório leve."
             onClick={() => setShowO2Modal(true)}
           />
           <DataCard 
-            title="Traqueostomia" 
+            title="Uso de TQT (Dias)" 
             value={data.respSupport.totalTqt} 
             icon="fa-stethoscopes" 
             color="bg-amber-500" 
-            description="Pacientes com via aérea cirúrgica (TQT)."
-            purpose="Identificar pacientes com via aérea definitiva ou desmame prolongado."
+            description="Total de dias em que os pacientes possuíram uma traqueostomia, independentemente de estarem no ventilador ou não."
+            purpose="Acompanhar pacientes com via aérea cirúrgica, geralmente associados a internações mais longas."
             onClick={() => setShowTqtModal(true)}
           />
           <DataCard 
-            title="TQT Ar Ambiente" 
+            title="TQT em Ar Ambiente (Dias)" 
             value={data.respSupport.tqtArAmbiente} 
             icon="fa-leaf" 
             color="bg-teal-500" 
-            description="Pacientes com TQT respirando ar ambiente (sem O2)."
-            purpose="Monitorar sucesso na decanulação e reabilitação."
+            description="Total de dias em que pacientes traqueostomizados conseguiram respirar o ar do ambiente sem ajuda de oxigênio suplementar."
+            purpose="Indicar sucesso no processo de desmame de oxigênio e proximidade da decanulação (retirada da TQT)."
+          />
+        </div>
+      </section>
+
+      {/* Nova Seção: Médias e Indicadores Mensais */}
+      <section className="space-y-6">
+        <div className="flex items-center gap-4 px-2">
+          <div className="w-2 h-8 bg-blue-500 rounded-full shadow-lg shadow-blue-500/20"></div>
+          <div>
+            <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Médias e Indicadores Mensais</h3>
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Consolidado de médias diárias e taxas de utilização do mês</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
+          <DataCard 
+            title="Média de Pacientes por Dia" 
+            value={avgOccupancy} 
+            icon="fa-chart-line" 
+            color="bg-blue-600" 
+            description="Média de quantos pacientes ocuparam a UTI diariamente ao longo deste mês."
+            purpose="Analisar a demanda histórica de leitos e planejar a necessidade de equipe."
+          />
+          <DataCard 
+            title="Média de Pacientes em VM" 
+            value={avgVentilation} 
+            icon="fa-lungs" 
+            color="bg-rose-400" 
+            description="Média diária de pacientes que precisaram de ventilação mecânica invasiva no mês."
+            purpose="Dimensionar a necessidade de ventiladores mecânicos e fisioterapeutas respiratórios."
+          />
+          <DataCard 
+            title="Média de Pacientes em O2" 
+            value={avgO2} 
+            icon="fa-wind" 
+            color="bg-emerald-400" 
+            description="Média diária de pacientes que utilizaram algum tipo de oxigenoterapia no mês."
+            purpose="Monitorar o consumo de gases medicinais e o perfil de suporte leve da unidade."
+          />
+          <DataCard 
+            title="Taxa de Uso de O2 no Mês" 
+            value={`${o2UtilizationRate}%`} 
+            icon="fa-percentage" 
+            color="bg-teal-600" 
+            description="Percentual do tempo total de internação (paciente-dia) em que houve uso de oxigênio."
+            purpose="Medir a dependência de oxigênio da população atendida no período."
+          />
+          <DataCard 
+            title="Média Pacientes TQT fora da VM" 
+            value={avgTqtOutsideVm} 
+            icon="fa-user-minus" 
+            color="bg-amber-600" 
+            description="Média diária de pacientes traqueostomizados que ficaram sem ventilador mecânico no mês."
+            purpose="Quantificar o volume de cuidados voltados para reabilitação e decanulação."
+          />
+          <DataCard 
+            title="Incidência de TQT fora da VM" 
+            value={`${tqtOutsideVmIncidence}%`} 
+            icon="fa-bullseye" 
+            color="bg-orange-600" 
+            description="Proporção de dias de TQT em respiração espontânea em relação ao total de dias de internação."
+            purpose="Avaliar a eficiência do desmame ventilatório em pacientes traqueostomizados."
           />
         </div>
       </section>
@@ -1246,53 +1385,71 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
           <DataCard 
-            title="Intubações" 
+            title="Total de Procedimentos de Intubação" 
             value={data.respSpec.intubations} 
             icon="fa-plus-circle" 
             color="bg-rose-500" 
             subValue={`${data.respSpec.patientsIntubated} pac.`}
             onClick={() => setShowIntubationModal(true)}
-            description="Total de procedimentos de intubação realizados no período."
-            purpose="Monitorar a carga de trabalho e necessidade de suporte ventilatório invasivo."
+            description="Contagem total de vezes que pacientes precisaram ser intubados (TOT) neste mês."
+            purpose="Monitorar a incidência de insuficiência respiratória aguda e procedimentos de emergência."
           />
           <DataCard 
-            title="Extubações" 
+            title="Total de Retiradas do Tubo (Extubações)" 
             value={data.respSpec.extubations} 
             icon="fa-check-circle" 
             color="bg-emerald-500" 
             subValue={`${data.respSpec.patientsExtubated} pac.`}
             onClick={() => setShowExtubationModal(true)}
-            description="Total de retiradas planejadas do suporte ventilatório."
-            purpose="Avaliar a taxa de sucesso no desmame e liberação do ventilador."
+            description="Contagem total de retiradas do tubo orotraqueal (planejadas ou não) no mês."
+            purpose="Acompanhar o fluxo de saída da ventilação mecânica invasiva."
           />
           <DataCard 
-            title="Reintubações" 
+            title="Total de Reintubações em até 48h" 
             value={data.respSpec.reintubations} 
             icon="fa-redo" 
             color="bg-orange-500" 
             subValue={`${data.respSpec.patientsReintubated} pac.`}
             onClick={() => setShowReintubationModal(true)}
-            description="Retorno à VM após tentativa de extubação."
-            purpose="Identificar falhas no processo de desmame e riscos à segurança do paciente."
+            description="Pacientes que precisaram ser intubados novamente em até 48 horas após uma extubação."
+            purpose="Identificar falhas precoces no desmame e possíveis riscos à segurança."
           />
           <DataCard 
-            title="Falhas Extubação" 
+            title="Total de Falhas no Desmame (Reintubados)" 
             value={data.respSpec.failures} 
             icon="fa-times-circle" 
             color="bg-amber-500" 
             subValue={`${data.respSpec.patientsWithFailure} pac.`}
             onClick={() => setShowFailureModal(true)}
-            description="Incapacidade de manter respiração espontânea pós-extubação."
-            purpose="Analisar a qualidade da avaliação pré-extubação e preparo do paciente."
+            description="Número de pacientes que não toleraram ficar sem o tubo e precisaram retornar à VM."
+            purpose="Analisar a qualidade dos critérios usados para decidir pela extubação."
           />
           <DataCard 
-            title="Tempo Médio VM" 
+            title="Média de Dias em Ventilação Mecânica" 
             value={`${data.respSpec.avgVmDays}d`} 
             icon="fa-clock" 
             color="bg-indigo-500" 
             subValue="Média/Pac." 
-            description="Média de dias em ventilação mecânica por paciente."
-            purpose="Medir a eficiência do tratamento e tempo de exposição aos riscos da VM."
+            description="Tempo médio que cada paciente passou conectado ao ventilador mecânico."
+            purpose="Medir a eficiência do tratamento respiratório e o tempo de exposição a riscos da VM."
+          />
+          <DataCard 
+            title="Uso de TQT em VM (Dias)" 
+            value={data.respSpec.tqtVmCount || 0} 
+            icon="fa-user-nurse" 
+            color="bg-slate-600" 
+            subValue="TQT + VM"
+            description="Total de dias em que pacientes com traqueostomia dependeram de ventilação mecânica."
+            purpose="Monitorar a carga de trabalho e o progresso do desmame em pacientes traqueostomizados."
+          />
+          <DataCard 
+            title="Uso de TQT fora da VM (Dias)" 
+            value={data.respSpec.tqtOutsideVmCount || 0} 
+            icon="fa-user-check" 
+            color="bg-emerald-600" 
+            subValue="TQT em Ar/O2"
+            description="Total de dias em que pacientes com traqueostomia respiraram sem auxílio do ventilador."
+            purpose="Identificar pacientes em fase avançada de desmame e prontos para decanulação."
           />
         </div>
       </section>
@@ -1308,42 +1465,42 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <DataCard 
-            title="Taxa Reintubação (48h)" 
+            title="Taxa de Reintubação em 48h" 
             value={`${data.respSpec.reintubationRate48h}%`} 
             icon="fa-percentage" 
             color="bg-indigo-500" 
             goal="< 10%"
             status={parseFloat(data.respSpec.reintubationRate48h) <= 10 ? 'success' : 'danger'}
-            description="Percentual de reintubações em 48h. Meta internacional de segurança."
-            purpose="Principal indicador de qualidade do desmame ventilatório."
+            description="Percentual de pacientes que precisaram ser reintubados em até 48 horas após a extubação."
+            purpose="Principal indicador de qualidade e segurança do processo de desmame."
           />
           <DataCard 
-            title="Sucesso Extubação" 
+            title="Taxa de Sucesso no Desmame (Extubação)" 
             value={`${data.respSpec.extubationSuccessRate}%`} 
             icon="fa-check-double" 
             color="bg-emerald-500" 
             goal="> 90%"
             status={parseFloat(data.respSpec.extubationSuccessRate) >= 90 ? 'success' : 'warning'}
-            description="Percentual de extubações bem-sucedidas."
-            purpose="Avaliar a assertividade da equipe na retirada do suporte."
+            description="Percentual de extubações que não resultaram em reintubação nas 48 horas seguintes."
+            purpose="Avaliar a assertividade da equipe multiprofissional na retirada do suporte respiratório."
           />
           <DataCard 
-            title="Extubação Acidental" 
+            title="Total de Extubações Acidentais" 
             value={data.respSpec.accidentalExtubations} 
             icon="fa-exclamation-triangle" 
             color="bg-rose-700" 
             goal="Zero"
             status={data.respSpec.accidentalExtubations === 0 ? 'success' : 'danger'}
-            description="Eventos adversos de retirada não planejada do tubo."
-            purpose="Monitorar a segurança do paciente e fixação de dispositivos."
+            description="Número de vezes que o tubo foi retirado de forma não planejada (pelo paciente ou durante manuseio)."
+            purpose="Monitorar a segurança do paciente e a eficácia da fixação e sedação."
           />
           <DataCard 
-            title="Densidade de VM" 
+            title="Densidade de Uso de Ventilação Mecânica" 
             value={`${data.respSpec.vmDensity}%`} 
             icon="fa-chart-pie" 
             color="bg-slate-600" 
-            description="Ocupação de leitos com VM em relação ao total."
-            purpose="Analisar o perfil de gravidade e complexidade da unidade."
+            description="Proporção de pacientes em ventilação mecânica em relação ao total de pacientes internados."
+            purpose="Analisar o perfil de gravidade da UTI (quanto maior, mais críticos são os pacientes)."
           />
         </div>
       </section>
@@ -1368,28 +1525,28 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
             
             <div className="relative z-10">
               <div className="flex justify-between items-center mb-8">
-                <h4 className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.2em]">Análise de Desmame (TRE)</h4>
+                <h4 className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.2em]">Eficiência do Desmame e Teste de Respiração Espontânea (TRE)</h4>
                 <div className="flex items-center gap-3">
-                  <span className="text-[9px] font-black uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity bg-white/10 px-3 py-1 rounded-full">Clique para detalhar</span>
+                  <span className="text-[9px] font-black uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity bg-white/10 px-3 py-1 rounded-full">Clique para ver motivos de não realização</span>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-12 mb-10">
                 <div className="space-y-2">
-                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Tempo até 1º TRE</p>
+                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Média de Dias até o 1º Teste (TRE)</p>
                   <p className="text-5xl font-black tracking-tighter">{data.respSpec.avgTimeToTre} <span className="text-sm font-normal opacity-50 tracking-normal">dias</span></p>
                 </div>
                 <div className="space-y-2">
-                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Tempo de Desmame</p>
+                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Tempo Médio de Desmame</p>
                   <p className="text-5xl font-black tracking-tighter">{data.respSpec.avgWeaningTime} <span className="text-sm font-normal opacity-50 tracking-normal">dias</span></p>
                 </div>
               </div>
               <div className="space-y-4">
-                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Principais Causas de Falha no TRE</p>
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Principais Causas de TRE não realizado</p>
                 <div className="flex flex-wrap gap-2.5">
-                  {Object.entries(data.respSpec.treFailMotives || {}).length > 0 ? Object.entries(data.respSpec.treFailMotives || {}).map(([m, v]: any) => (
+                  {Object.entries(data.respSpec.treFailMotives || {}).length > 0 ? Object.entries(data.respSpec.treFailMotives || {}).filter(([m]) => m !== 'Falha no TRE').map(([m, v]: any) => (
                     <span key={m} className="px-4 py-2 bg-white/5 rounded-2xl text-[10px] font-bold border border-white/10 hover:bg-white/10 transition-colors">{m}: {v}</span>
                   )) : (
-                    <span className="text-xs text-slate-500 italic">Nenhum registro de falha.</span>
+                    <span className="text-xs text-slate-500 italic">Nenhum registro de TRE não realizado.</span>
                   )}
                 </div>
               </div>
@@ -1397,13 +1554,13 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
           </div>
 
           <DataCard 
-            title="Moradores (VM > 14d)" 
+            title="Pacientes Crônicos (VM > 14d)" 
             value={data.respSpec.moradores.length} 
             icon="fa-user-clock" 
             color="bg-slate-700" 
-            subValue="Pacientes Crônicos"
-            description="Pacientes com tempo de ventilação superior a 14 dias."
-            purpose="Identificar pacientes com desmame prolongado e necessidade de estratégias diferenciadas."
+            subValue="VM Prolongada"
+            description="Lista de pacientes que estão conectados ao ventilador mecânico há mais de 14 dias seguidos."
+            purpose="Identificar casos de desmame difícil ou prolongado que exigem revisão da estratégia terapêutica."
             list={data.respSpec.moradores.reduce((acc: any, m: any) => {
               acc[m.name] = `${m.days}d`;
               return acc;
@@ -1423,36 +1580,36 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <DataCard 
-            title="Óbitos com VM" 
+            title="Total de Óbitos de Pacientes em VM" 
             value={data.general.deathsVm} 
             icon="fa-skull-crossbones" 
             color="bg-rose-600" 
-            description="Total de óbitos ocorridos em pacientes que utilizaram ventilação mecânica."
-            purpose="Analisar a gravidade e desfechos críticos associados ao suporte ventilatório."
+            description="Número total de pacientes que faleceram enquanto estavam ou após terem usado ventilação mecânica."
+            purpose="Analisar a mortalidade associada à falência respiratória e suporte invasivo."
           />
           <DataCard 
-            title="Óbitos sem VM" 
+            title="Total de Óbitos de Pacientes sem VM" 
             value={data.general.deathsNonVm} 
             icon="fa-user-minus" 
             color="bg-slate-500" 
-            description="Total de óbitos ocorridos em pacientes que não utilizaram ventilação mecânica."
-            purpose="Comparar a mortalidade entre diferentes perfis de pacientes na unidade."
+            description="Número total de pacientes que faleceram sem nunca terem precisado de ventilação mecânica invasiva."
+            purpose="Comparar o desfecho de pacientes com diferentes níveis de gravidade respiratória."
           />
           <DataCard 
-            title="Permanência (Alta)" 
+            title="Média de Dias de Internação (Pacientes com Alta)" 
             value={`${data.general.avgStayAlta}d`} 
             icon="fa-home" 
             color="bg-blue-500" 
-            description="Média de dias de internação dos pacientes que receberam alta."
-            purpose="Medir o tempo necessário para estabilização e recuperação do paciente."
+            description="Tempo médio (em dias) que os pacientes que receberam alta ficaram internados na UTI."
+            purpose="Medir a eficiência do giro de leitos e o tempo médio de recuperação."
           />
           <DataCard 
-            title="Permanência (Óbito)" 
+            title="Média de Dias de Internação (Pacientes com Óbito)" 
             value={`${data.general.avgStayObito}d`} 
             icon="fa-clock" 
             color="bg-slate-400" 
-            description="Média de dias de internação dos pacientes que evoluíram para óbito."
-            purpose="Avaliar o tempo de permanência em casos de alta complexidade e terminalidade."
+            description="Tempo médio (em dias) que os pacientes que faleceram ficaram internados na UTI."
+            purpose="Avaliar o tempo de assistência em casos de alta complexidade e terminalidade."
           />
         </div>
       </section>
@@ -1468,23 +1625,23 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <DataCard 
-            title="Evolução IMS" 
+            title="Ganho Médio de Mobilidade (IMS)" 
             value={parseFloat(data.performance.avgImsChange || '0') > 0 ? `+${data.performance.avgImsChange}` : data.performance.avgImsChange || '0'} 
             icon="fa-running" 
             color="bg-indigo-600" 
             subValue="Pontos / Paciente"
-            description="Variação média da escala IMS (ICU Mobility Scale) durante a internação."
-            purpose="Quantificar o ganho de funcionalidade e mobilidade do paciente na UTI."
+            description="Média de pontos ganhos na escala ICU Mobility Scale. Mede o quanto o paciente melhorou sua capacidade de se mover."
+            purpose="Avaliar a eficácia dos protocolos de mobilização precoce da fisioterapia."
             status={parseFloat(data.performance.avgImsChange || '0') >= 1 ? 'success' : 'warning'}
           />
           <DataCard 
-            title="Evolução MRC" 
+            title="Ganho Médio de Força (MRC)" 
             value={parseFloat(data.performance.avgMrcChange || '0') > 0 ? `+${data.performance.avgMrcChange}` : data.performance.avgMrcChange || '0'} 
             icon="fa-dumbbell" 
             color="bg-purple-600" 
             subValue="Pontos / Paciente"
-            description="Variação média da força muscular periférica (escala MRC) durante a internação."
-            purpose="Monitorar a eficácia da reabilitação motora e prevenção de fraqueza adquirida."
+            description="Média de pontos ganhos na escala MRC. Mede o quanto o paciente recuperou de força muscular nos braços e pernas."
+            purpose="Monitorar a recuperação da força física e prevenir a fraqueza adquirida na UTI."
             status={parseFloat(data.performance.avgMrcChange || '0') >= 5 ? 'success' : 'warning'}
           />
         </div>
@@ -1536,6 +1693,26 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
                   <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
                     <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Extubações</p>
                     <p className="text-xl font-black text-indigo-600">{stats.extubations}</p>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Uso O2 (Dias)</p>
+                    <p className="text-xl font-black text-emerald-600">{stats.o2Days}</p>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Uso VNI (Dias)</p>
+                    <p className="text-xl font-black text-blue-600">{stats.vniDays}</p>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">TQT em VM (Dias)</p>
+                    <p className="text-xl font-black text-rose-600">{stats.tqtVmDays}</p>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">TQT fora VM (Dias)</p>
+                    <p className="text-xl font-black text-amber-600">{stats.tqtOutsideVmDays}</p>
+                  </div>
+                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50 col-span-2">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Pacientes em VM (Mês)</p>
+                    <p className="text-xl font-black text-rose-600">{stats.vmPatients}</p>
                   </div>
                 </div>
               </div>

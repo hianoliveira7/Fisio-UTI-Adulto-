@@ -58,6 +58,7 @@ const App: React.FC = () => {
   const [unreadPrivateMessages, setUnreadPrivateMessages] = useState<Record<string, number>>({});
   const [lastNotification, setLastNotification] = useState<{ sender: string, message: string } | null>(null);
   const [intrusiveNotification, setIntrusiveNotification] = useState<{ sender: string, message: string, isPrivate: boolean } | null>(null);
+  const [nextShift, setNextShift] = useState<any>(null);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -266,6 +267,41 @@ const App: React.FC = () => {
     }
   }, []);
 
+  const loadNextShift = useCallback(async (userId: string, userName: string) => {
+    try {
+      const now = new Date();
+      const monthYear = `${(now.getMonth() + 1).toString().padStart(2, '0')}/${now.getFullYear()}`;
+      const { fetchGlobalRoster } = await import('./services/api');
+      const roster = await fetchGlobalRoster(monthYear);
+      
+      const myShifts = roster.filter(s => 
+        s.staff.some(n => n.toLowerCase().trim().includes(userName.toLowerCase().trim()))
+      ).sort((a, b) => {
+        const dayA = parseInt(a.date.split('/')[0]);
+        const dayB = parseInt(b.date.split('/')[0]);
+        return dayA - dayB;
+      });
+
+      const today = now.getDate();
+      const currentHour = now.getHours();
+      
+      const next = myShifts.find(s => {
+        const shiftDay = parseInt(s.date.split('/')[0]);
+        if (shiftDay > today) return true;
+        if (shiftDay === today) {
+          if (s.period === 'Manhã' && currentHour < 13) return true;
+          if (s.period === 'Tarde' && currentHour < 19) return true;
+          if (s.period === 'Noite' && currentHour < 24) return true;
+        }
+        return false;
+      });
+
+      setNextShift(next || null);
+    } catch (err) {
+      console.error("Erro ao carregar próximo plantão:", err);
+    }
+  }, []);
+
   const loadChatMessages = useCallback(async () => {
     try {
       const { data, error } = await supabase
@@ -356,7 +392,10 @@ const App: React.FC = () => {
     loadAnnouncements();
     loadProfiles();
     loadChatMessages();
-  }, [isLoggedIn, currentUser?.id, loadAnnouncements, loadProfiles, loadChatMessages]);
+    if (currentUser?.full_name) {
+      loadNextShift(currentUser.id, currentUser.full_name);
+    }
+  }, [isLoggedIn, currentUser?.id, currentUser?.full_name, loadAnnouncements, loadProfiles, loadChatMessages, loadNextShift]);
 
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.id) return;
