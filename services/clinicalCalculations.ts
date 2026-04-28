@@ -82,35 +82,26 @@ export const calculatePatientDays = (
       // Find the state of the patient on this day.
       // We look for the last evolution BEFORE or ON this day.
       const evosBeforeOrOnDay = pEvos.filter(e => new Date(e.created_at) <= dayEnd);
-      const lastEvo = evosBeforeOrOnDay[evosBeforeOrOnDay.length - 1];
+      const lastEvoBeforeDay = evosBeforeOrOnDay[evosBeforeOrOnDay.length - 1];
       
-      // If no evolution yet, use admission data as baseline
-      const state = lastEvo || adm;
+      // Baseline state
+      const baselineState = lastEvoBeforeDay || adm;
 
-      // Logic to infer VM/O2/TQT even if evolution is missing for one day
-      // If the last evolution was VM and it's less than 48h old, we assume still VM
-      // unless there's a newer evolution saying otherwise or an extubation event.
-      let isVm = !!state.is_vm;
-      let isTqt = state.tipo_via_aerea === 'TQT' || !!state.tqt_ar_ambiente;
-      let isVni = !!state.is_vni || (state.outro_disp && state.outro_disp.includes('VNI'));
-      let isO2 = state.outro_disp && state.outro_disp !== 'Ar Ambiente' && !isVni;
-      let o2Interface = isO2 ? state.outro_disp : undefined;
-
-      // Refinement: If the patient was in VM in the morning and extubated in the afternoon,
-      // they count as a VM-day (standard clinical practice: any part of the day in VM = VM day).
+      // Standard clinical practice: if any part of the day was in VM/TQT/VNI, it counts for the whole day.
       const evosOnDay = pEvos.filter(e => 
         isWithinInterval(new Date(e.created_at), { start: dayStart, end: dayEnd })
       );
+
+      let isVm = !!baselineState.is_vm || evosOnDay.some(e => !!e.is_vm);
+      let isTqt = baselineState.tipo_via_aerea === 'TQT' || !!baselineState.tqt_ar_ambiente || 
+                  evosOnDay.some(e => e.tipo_via_aerea === 'TQT' || !!e.tqt_ar_ambiente);
+      let isVni = !!baselineState.is_vni || (baselineState.outro_disp && baselineState.outro_disp.includes('VNI')) ||
+                  evosOnDay.some(e => !!e.is_vni || (e.outro_disp && e.outro_disp.includes('VNI')));
       
-      if (evosOnDay.some(e => e.is_vm)) isVm = true;
-      if (evosOnDay.some(e => e.tipo_via_aerea === 'TQT' || e.tqt_ar_ambiente)) isTqt = true;
-      if (evosOnDay.some(e => e.is_vni || (e.outro_disp && e.outro_disp.includes('VNI')))) isVni = true;
+      let isO2 = (baselineState.outro_disp && baselineState.outro_disp !== 'Ar Ambiente' && !isVni && !isVm) ||
+                 evosOnDay.some(e => e.outro_disp && e.outro_disp !== 'Ar Ambiente' && !e.is_vni && !e.is_vm);
       
-      const o2Evo = evosOnDay.find(e => e.outro_disp && e.outro_disp !== 'Ar Ambiente' && !(e.is_vni || (e.outro_disp && e.outro_disp.includes('VNI'))));
-      if (o2Evo) {
-        isO2 = true;
-        o2Interface = o2Evo.outro_disp;
-      }
+      let o2Interface = isO2 ? (evosOnDay.find(e => e.outro_disp && e.outro_disp !== 'Ar Ambiente')?.outro_disp || baselineState.outro_disp) : undefined;
 
       // Calculate fraction of the day present
       const overlapStart = Math.max(start.getTime(), dayStart.getTime());
@@ -121,13 +112,13 @@ export const calculatePatientDays = (
         date: day,
         admissionId: adm.id,
         patientName: adm.patient_name,
-        bed: state.leito || adm.leito,
+        bed: baselineState.leito || adm.leito,
         isVm,
         isTqt,
         isO2,
         isVni,
         o2Interface,
-        posto: state.posto || adm.posto,
+        posto: baselineState.posto || adm.posto,
         fraction
       });
     });
@@ -188,16 +179,16 @@ export const aggregateMonthlyMetrics = (patientDays: PatientDay[]): MonthlyMetri
  */
 export const calculateExtubationSuccess = (
   extubations: any[],
-  failures: any[]
+  reintubations: any[]
 ) => {
   const totalPlanned = extubations.filter(e => 
     ['Extubação a critério médico', 'Extubação', 'Fim de desmame ventilatório'].includes(e.motivo_fim_vm)
   ).length;
   
-  const totalFailures = failures.length;
+  // Reintubations are considered failures if they happen within 48h of a planned extubation.
+  // For simplicity in the dashboard, we use the count of reintubations in the period.
+  const totalFailures = reintubations.length;
   
-  // Note: In a perfect world, we'd link failures to specific extubations via ID.
-  // Since we don't have that yet, we use the period totals but cap at 0.
   const successRate = totalPlanned > 0 
     ? Math.max(0, ((totalPlanned - totalFailures) / totalPlanned) * 100)
     : 0;

@@ -113,6 +113,11 @@ export const rejectUser = async (userId: string) => {
   if (error) throw error;
 };
 
+export const deleteUser = async (userId: string) => {
+  const { error } = await supabase.from('profiles').delete().eq('id', userId);
+  if (error) throw error;
+};
+
 export const updateUserRole = async (userId: string, newRole: 'admin' | 'user') => {
   const { data, error } = await supabase.from('profiles').update({ role: newRole, is_approved: true }).eq('id', userId).select();
   if (error) throw error;
@@ -836,6 +841,8 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       vniDetails,
       tqtVmCount: tqtVmDetails.length,
       tqtOutsideVmCount: tqtOutsideVmDetails.length,
+      tqtArAmbienteDetails: dayPatientDays.filter(pd => pd.isTqt && !pd.isVm && !pd.isO2 && !pd.isVni).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto })),
+      tqtArAmbienteCount: dayPatientDays.filter(pd => pd.isTqt && !pd.isVm && !pd.isO2 && !pd.isVni).length,
       treSuccessCount: treSuccessOnDay.length,
       treFailCount: treFailOnDay.length,
       treNotPerformedCount: treActuallyNotPerformedOnDay.length,
@@ -897,12 +904,18 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     const evoMrc = lastValidMrcEvo ? parseInt(lastValidMrcEvo.forca_muscular) : baseMrc;
     const mrcVar = evoMrc - baseMrc;
 
-    const diffMs = (adm.is_active ? new Date() : new Date(adm.outcome_date!)).getTime() - new Date(adm.created_at).getTime();
-    const stayDays = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+    const admitDate = new Date(adm.created_at);
+    const outcomeDate = adm.is_active ? new Date() : new Date(adm.outcome_date!);
+    const stayDays = Math.max(1, differenceInDays(outcomeDate, admitDate));
     
     // Dias de VM baseados na lógica de Patient-Days (mais robusto que contar evoluções)
     // Se houver filtro de posto, contamos apenas os dias de VM naquele posto
-    const vmDays = filteredPatientDays.filter(pd => pd.admissionId === adm.id && pd.isVm).length;
+    const vmDaysInMonth = filteredPatientDays.filter(pd => pd.admissionId === adm.id && pd.isVm).length;
+    
+    // Para moradores, precisamos saber o total de dias de VM desde a admissão.
+    // Como não temos todas as evoluções históricas aqui, usamos uma estimativa baseada na data de admissão
+    // ou assumimos que se ele está em VM no mês, ele estava em VM desde a admissão se is_vm era true na admissão.
+    const totalVmDaysEstimate = adm.is_vm ? stayDays : vmDaysInMonth;
 
     let respiratoryStatus = 'Ar Ambiente';
     if (lastEvo.is_vm) {
@@ -917,7 +930,8 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       posto: adm.posto,
       leito: adm.leito,
       stayDays,
-      vmDays,
+      vmDays: vmDaysInMonth,
+      totalVmDays: totalVmDaysEstimate,
       imsVar,
       mrcVar,
       isActive: adm.is_active,
@@ -948,30 +962,31 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   admissionsWithCorrectStatus.forEach(adm => {
     const pEvos = evolutions.filter(e => e.admission_id === adm.id).sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
     
-    // Data inicial de ventilação no mês
-    let ventStartInMonth: Date | null = null;
+    // Data inicial de ventilação real (estimada se começou antes do mês)
+    let actualVentStart: Date | null = null;
     const firstVmEvo = pEvos.find(e => e.is_vm || e.nova_intubacao);
     
     if (firstVmEvo) {
       const evoDate = new Date(firstVmEvo.created_at);
-      // Se a primeira evolução do mês já é VM, e o paciente já estava admitido antes, consideramos o início do mês
-      if (evoDate.getTime() <= startDate.getTime() + 86400000) { // Margem de 1 dia
-        ventStartInMonth = startDate;
+      // Se a primeira evolução do mês já é VM, e o paciente já estava admitido antes,
+      // e ele já entrou em VM (adm.is_vm), usamos a data de admissão.
+      if (evoDate.getTime() <= startDate.getTime() + 86400000 && adm.is_vm) {
+        actualVentStart = new Date(adm.created_at);
       } else {
-        ventStartInMonth = evoDate;
+        actualVentStart = evoDate;
       }
     }
 
-    if (ventStartInMonth) {
-      const firstSuccessTre = pEvos.find(e => e.tre_elegivel === true && new Date(e.created_at) >= ventStartInMonth!);
+    if (actualVentStart) {
+      const firstSuccessTre = pEvos.find(e => e.tre_elegivel === true && new Date(e.created_at) >= actualVentStart!);
       if (firstSuccessTre) {
-        const diff = Math.ceil((new Date(firstSuccessTre.created_at).getTime() - ventStartInMonth.getTime()) / (1000 * 60 * 60 * 24));
+        const diff = differenceInDays(new Date(firstSuccessTre.created_at), actualVentStart);
         timeToTreList.push(Math.max(0, diff));
         
         // Weaning Time: Do primeiro TRE até a extubação
         const actualExtubation = pEvos.find(e => e.fim_vm === true && e.motivo_fim_vm !== 'Óbito' && new Date(e.created_at) >= new Date(firstSuccessTre.created_at));
         if (actualExtubation) {
-          const weaningDiff = Math.ceil((new Date(actualExtubation.created_at).getTime() - new Date(firstSuccessTre.created_at).getTime()) / (1000 * 60 * 60 * 24));
+          const weaningDiff = differenceInDays(new Date(actualExtubation.created_at), new Date(firstSuccessTre.created_at));
           weaningTimeList.push(Math.max(0, weaningDiff));
         }
       }
@@ -999,10 +1014,10 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   const avgStayAlta = stayAlta.length > 0 ? (stayAlta.reduce((acc, p) => acc + p.stayDays, 0) / stayAlta.length).toFixed(1) : '-';
   const avgStayObito = stayObito.length > 0 ? (stayObito.reduce((acc, p) => acc + p.stayDays, 0) / stayObito.length).toFixed(1) : '-';
 
-  // Densidade de VM
-  const totalStayDays = patientDetails.reduce((acc, p) => acc + p.stayDays, 0);
-  const totalVmDays = patientDetails.reduce((acc, p) => acc + p.vmDays, 0);
-  const vmDensity = totalStayDays > 0 ? ((totalVmDays / totalStayDays) * 100).toFixed(1) : '0';
+  // Densidade de VM (VM-Days / Patient-Days)
+  const totalPatientDaysInMonth = filteredPatientDays.length;
+  const totalVmDaysInMonth = filteredPatientDays.filter(pd => pd.isVm).length;
+  const vmDensity = totalPatientDaysInMonth > 0 ? ((totalVmDaysInMonth / totalPatientDaysInMonth) * 100).toFixed(1) : '0';
 
   // Breakdown por Posto (para visão global)
   const breakdownByPosto: Record<string, any> = {};
@@ -1125,6 +1140,11 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     });
   }
 
+  const today = new Date();
+  const isCurrentMonth = today.getMonth() === month && today.getFullYear() === year;
+  const currentDay = isCurrentMonth ? today.getDate() : 0;
+  const todayStats = currentDay > 0 ? dailyStats[currentDay] : null;
+
   return {
     isGlobal: posto === 'todos',
     breakdownByPosto,
@@ -1132,6 +1152,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     month,
     year,
     dailyStats,
+    todayStats,
     monthlyMetrics,
     general: { 
       totalAdmitted, 
@@ -1171,7 +1192,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
         vmDensity,
         accidentalExtubations,
         dailyShiftBreakdown,
-        moradores: patientDetails.filter(p => p.vmDays > 14).map(p => ({ name: p.name, days: p.vmDays })),
+        moradores: patientDetails.filter(p => p.totalVmDays > 14).map(p => ({ name: p.name, days: p.totalVmDays })),
         tqtVmCount: filteredPatientDays.filter(pd => pd.isTqt && pd.isVm).length,
         tqtOutsideVmCount: filteredPatientDays.filter(pd => pd.isTqt && !pd.isVm).length
     },

@@ -11,6 +11,7 @@ import {
   updateUserRole, 
   approveUser,
   rejectUser,
+  deleteUser,
   fetchStaffCatalog,
   addStaffToCatalog,
   removeStaffFromCatalog,
@@ -518,6 +519,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
               
               <div className="flex flex-wrap items-center gap-4">
                 <div className="flex bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                  <button 
+                    onClick={() => setIndicatorType('global')}
+                    className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${indicatorType === 'global' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+                  >
+                    Global
+                  </button>
                   {['1', '2', '3', '4', '5'].map((p) => (
                     <button 
                       key={p}
@@ -527,12 +534,6 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                       Posto {p}
                     </button>
                   ))}
-                  <button 
-                    onClick={() => setIndicatorType('global')}
-                    className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${indicatorType === 'global' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
-                  >
-                    Global
-                  </button>
                 </div>
 
                 <div className="flex items-center gap-4 bg-white dark:bg-slate-900 p-3 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -809,6 +810,16 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                   loadData(); 
                 } catch (err: any) {
                   alert("Erro ao recusar usuário: " + (err.message || "Erro desconhecido"));
+                }
+              }}
+              onDeleteUser={async (id) => {
+                if (!confirm("Tem certeza que deseja excluir este usuário permanentemente? Esta ação não pode ser desfeita.")) return;
+                try {
+                  await deleteUser(id);
+                  toast.success("Usuário excluído com sucesso!");
+                  loadData();
+                } catch (err: any) {
+                  alert("Erro ao excluir usuário: " + (err.message || "Erro desconhecido"));
                 }
               }}
               onApproveReset={async (requestId) => { 

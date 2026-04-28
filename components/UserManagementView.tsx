@@ -9,6 +9,7 @@ interface Props {
   onUpdateRole: (userId: string, newRole: 'admin' | 'user') => void;
   onApprove: (userId: string) => void;
   onReject: (userId: string) => void;
+  onDeleteUser: (userId: string) => void;
   onApproveReset?: (requestId: string) => void;
   onRejectReset?: (requestId: string) => void;
 }
@@ -19,6 +20,7 @@ const UserManagementView: React.FC<Props> = ({
   onUpdateRole, 
   onApprove, 
   onReject,
+  onDeleteUser,
   onApproveReset,
   onRejectReset
 }) => {
@@ -202,6 +204,13 @@ const UserManagementView: React.FC<Props> = ({
                             }`}
                         >
                             {user.role === 'admin' ? 'Tornar Usuário' : 'Tornar Admin'}
+                        </button>
+                        <button 
+                            onClick={() => onDeleteUser(user.id)}
+                            className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30 transition-all flex items-center justify-center shadow-sm"
+                            title="Excluir Usuário"
+                        >
+                            <i className="fas fa-trash-alt"></i>
                         </button>
                     </div>
                   </td>

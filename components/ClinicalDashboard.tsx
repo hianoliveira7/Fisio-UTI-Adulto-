@@ -1160,6 +1160,8 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
     const [showReportModal, setShowReportModal] = useState(false);
   
   const [filterOutcome, setFilterOutcome] = useState('todos');
+  const [viewMode, setViewMode] = useState<'atuais' | 'mensais'>('atuais');
+  const [currentPostoFilter, setCurrentPostoFilter] = useState('todos');
 
   if (!data) return (
     <div className="p-20 text-center bg-white dark:bg-slate-900 rounded-[3rem] border-2 border-dashed border-slate-200">
@@ -1186,6 +1188,21 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
     return matchesOutcome;
   });
 
+  // Filtros para Dados Atuais
+  const getTodayStatCount = (details: any[]) => {
+    if (currentPostoFilter === 'todos') return details?.length || 0;
+    return details?.filter((d: any) => String(d.posto) === currentPostoFilter).length || 0;
+  };
+
+  const todayStats = data.todayStats || {};
+  const todayVmCount = getTodayStatCount(todayStats.intubatedDetails);
+  const todayO2Count = getTodayStatCount(todayStats.o2Details);
+  const todayTqtVmCount = getTodayStatCount(todayStats.tqtVmDetails);
+  const todayTqtArCount = getTodayStatCount(todayStats.tqtArAmbienteDetails);
+  const todayCensoCount = currentPostoFilter === 'todos' 
+    ? data.general.currentlyActive 
+    : (data.breakdownByPosto?.[currentPostoFilter]?.activePatients || 0);
+
   return (
     <>
       <div className="space-y-12 animate-fadeIn pb-24">
@@ -1193,141 +1210,373 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
         <ReportModal isOpen={showReportModal} onClose={() => setShowReportModal(false)} data={data} periodLabel={periodLabel} />
         <StayDetailsModal isOpen={!!showStayDetailsModal} onClose={() => setShowStayDetailsModal(null)} patient={showStayDetailsModal} />
         
-        {/* Seção 0: Censo e Ocupação */}
-        <section className="space-y-6">
-          <div className="flex items-center justify-between px-2">
-            <div className="flex items-center gap-4">
-              <div className="w-2 h-8 bg-indigo-600 rounded-full shadow-lg shadow-indigo-600/20"></div>
-              <div>
-                <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Censo e Ocupação</h3>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Status atual da unidade em tempo real</p>
+        {/* Seletor de Modo de Visualização */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 px-2">
+          <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-1.5 rounded-3xl border-2 border-slate-100 dark:border-slate-700 shadow-xl">
+            <button
+              onClick={() => setViewMode('atuais')}
+              className={`px-8 py-3 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] transition-all flex items-center gap-3 ${
+                viewMode === 'atuais' 
+                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' 
+                  : 'text-slate-400 hover:text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <i className="fas fa-clock text-sm"></i>
+              Dados Atuais
+            </button>
+            <button
+              onClick={() => setViewMode('mensais')}
+              className={`px-8 py-3 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] transition-all flex items-center gap-3 ${
+                viewMode === 'mensais' 
+                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' 
+                  : 'text-slate-400 hover:text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <i className="fas fa-calendar-alt text-sm"></i>
+              Dados do Mês
+            </button>
+          </div>
+
+          {viewMode === 'atuais' && (
+             <div className="flex items-center gap-2 bg-indigo-50 dark:bg-indigo-900/20 p-1.5 rounded-2xl shadow-inner overflow-x-auto max-w-full no-scrollbar">
+                <button
+                  onClick={() => setCurrentPostoFilter('todos')}
+                  className={`px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${
+                    currentPostoFilter === 'todos' ? 'bg-white dark:bg-slate-800 text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-indigo-600'
+                  }`}
+                >
+                  Global
+                </button>
+                {['1', '2', '3', '4', '5'].map(p => (
+                  <button
+                    key={p}
+                    onClick={() => setCurrentPostoFilter(p)}
+                    className={`px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${
+                      currentPostoFilter === p ? 'bg-white dark:bg-slate-800 text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-indigo-600'
+                    }`}
+                  >
+                    Posto {p}
+                  </button>
+                ))}
+             </div>
+          )}
+        </div>
+
+        {viewMode === 'atuais' ? (
+          <div className="space-y-12">
+            {/* Seção Dados Atuais */}
+            <section className="space-y-6">
+              <div className="flex items-center gap-4 px-2">
+                <div className="w-2 h-8 bg-indigo-600 rounded-full"></div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Censo e Suporte Respiratório (Hoje)</h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores em tempo real das últimas 24h</p>
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <button 
-                onClick={() => setShowReportModal(true)}
-                className="px-6 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg shadow-slate-800/20 flex items-center gap-2 group"
-              >
-                <i className="fas fa-print group-hover:scale-110 transition-transform"></i>
-                Imprimir Relatório
-              </button>
-              <button 
-                onClick={() => setShowCensusModal(true)}
-                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg shadow-indigo-600/20 flex items-center gap-2 group"
-              >
-                <i className="fas fa-users group-hover:scale-110 transition-transform"></i>
-                Ver Detalhes do Censo
-              </button>
-            </div>
-          </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
-          <DataCard 
-            title="Pacientes Internados Hoje" 
-            value={data.general.currentlyActive} 
-            icon="fa-hospital-user" 
-            color="bg-indigo-600" 
-            description="Número total de pacientes que ocupam um leito na UTI no exato momento da consulta."
-            purpose="Monitorar a lotação da unidade e a disponibilidade de leitos para novas admissões."
-          />
-          <DataCard 
-            title="Uso de VM (Dias)" 
-            value={data.respSupport.totalIntubated} 
-            icon="fa-lungs" 
-            color="bg-rose-500" 
-            description="Total de dias em que os pacientes dependeram de respiradores artificiais (seja por tubo ou traqueostomia)."
-            purpose="Identificar a carga de pacientes críticos que exigem monitoramento respiratório intensivo."
-            onClick={() => setShowIntubatedModal(true)}
-          />
-          <DataCard 
-            title="Uso de O2 (Dias)" 
-            value={data.respSupport.totalO2} 
-            icon="fa-wind" 
-            color="bg-emerald-500" 
-            description="Total de dias em que os pacientes precisaram de suporte de oxigênio (cateter, máscara, etc)."
-            purpose="Monitorar o consumo e a necessidade de suporte respiratório leve."
-            onClick={() => setShowO2Modal(true)}
-          />
-          <DataCard 
-            title="Uso de TQT (Dias)" 
-            value={data.respSupport.totalTqt} 
-            icon="fa-stethoscopes" 
-            color="bg-amber-500" 
-            description="Total de dias em que os pacientes possuíram uma traqueostomia, independentemente de estarem no ventilador ou não."
-            purpose="Acompanhar pacientes com via aérea cirúrgica, geralmente associados a internações mais longas."
-            onClick={() => setShowTqtModal(true)}
-          />
-          <DataCard 
-            title="TQT em Ar Ambiente (Dias)" 
-            value={data.respSupport.tqtArAmbiente} 
-            icon="fa-leaf" 
-            color="bg-teal-500" 
-            description="Total de dias em que pacientes traqueostomizados conseguiram respirar o ar do ambiente sem ajuda de oxigênio suplementar."
-            purpose="Indicar sucesso no processo de desmame de oxigênio e proximidade da decanulação (retirada da TQT)."
-          />
-        </div>
-      </section>
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
+                <DataCard 
+                  title="Censo Atual" 
+                  value={todayCensoCount} 
+                  icon="fa-hospital-user" 
+                  color="bg-indigo-600" 
+                  description="Número de pacientes ocupando leitos no momento."
+                  purpose="Monitorar ocupação."
+                />
+                <DataCard 
+                  title="Pacientes em VM (Hoje)" 
+                  value={todayVmCount} 
+                  icon="fa-lungs" 
+                  color="bg-rose-500" 
+                  description="Paciente em ventilação mecânica hoje."
+                  onClick={() => setShowIntubatedModal(true)}
+                />
+                <DataCard 
+                  title="Pacientes em O2 (Hoje)" 
+                  value={todayO2Count} 
+                  icon="fa-wind" 
+                  color="bg-emerald-500" 
+                  description="Pacientes em uso de oxigenoterapia hoje."
+                  onClick={() => setShowO2Modal(true)}
+                />
+                <DataCard 
+                  title="TQT em VM (Hoje)" 
+                  value={todayTqtVmCount} 
+                  icon="fa-stethoscopes" 
+                  color="bg-amber-500" 
+                  description="Pacientes traqueostomizados em VM hoje."
+                  onClick={() => setShowTqtModal(true)}
+                />
+                <DataCard 
+                  title="TQT em Ar Ambiente (Hoje)" 
+                  value={todayTqtArCount} 
+                  icon="fa-leaf" 
+                  color="bg-teal-500" 
+                  description="Pacientes traqueostomizados em ar ambiente hoje."
+                />
+              </div>
+            </section>
 
-      {/* Nova Seção: Médias e Indicadores Mensais */}
-      <section className="space-y-6">
-        <div className="flex items-center gap-4 px-2">
-          <div className="w-2 h-8 bg-blue-500 rounded-full shadow-lg shadow-blue-500/20"></div>
-          <div>
-            <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Médias e Indicadores Mensais</h3>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Consolidado de médias diárias e taxas de utilização do mês</p>
+            {/* Seção Volume e Fluxo para Hoje - Adaptada */}
+            <section className="space-y-6">
+              <div className="flex items-center gap-4 px-2">
+                <div className="w-2 h-8 bg-slate-500 rounded-full"></div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Volume e Fluxo (Mês)</h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores acumulados no período selecionado</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
+                <DataCard 
+                  title="Intubações" 
+                  value={data.respSpec.intubations} 
+                  icon="fa-plus-circle" 
+                  color="bg-rose-500" 
+                  subValue={`${data.respSpec.patientsIntubated} pac.`}
+                  onClick={() => setShowIntubationModal(true)}
+                />
+                <DataCard 
+                  title="Extubações" 
+                  value={data.respSpec.extubations} 
+                  icon="fa-check-circle" 
+                  color="bg-emerald-500" 
+                  subValue={`${data.respSpec.patientsExtubated} pac.`}
+                  onClick={() => setShowExtubationModal(true)}
+                />
+                <DataCard 
+                  title="Reintubações 48h" 
+                  value={data.respSpec.reintubations} 
+                  icon="fa-redo" 
+                  color="bg-orange-500" 
+                  subValue={`${data.respSpec.patientsReintubated} pac.`}
+                  onClick={() => setShowReintubationModal(true)}
+                />
+                <DataCard 
+                  title="Falhas no Desmame" 
+                  value={data.respSpec.failures} 
+                  icon="fa-times-circle" 
+                  color="bg-amber-500" 
+                  subValue={`${data.respSpec.patientsWithFailure} pac.`}
+                  onClick={() => setShowFailureModal(true)}
+                />
+                <DataCard 
+                  title="Permanência (VM)" 
+                  value={`${data.respSpec.avgVmDays}d`} 
+                  icon="fa-clock" 
+                  color="bg-indigo-500" 
+                  subValue="Média/Pac." 
+                />
+              </div>
+            </section>
           </div>
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
-          <DataCard 
-            title="Média de Pacientes por Dia" 
-            value={avgOccupancy} 
-            icon="fa-chart-line" 
-            color="bg-blue-600" 
-            description="Média de quantos pacientes ocuparam a UTI diariamente ao longo deste mês."
-            purpose="Analisar a demanda histórica de leitos e planejar a necessidade de equipe."
-          />
-          <DataCard 
-            title="Média de Pacientes em VM" 
-            value={avgVentilation} 
-            icon="fa-lungs" 
-            color="bg-rose-400" 
-            description="Média diária de pacientes que precisaram de ventilação mecânica invasiva no mês."
-            purpose="Dimensionar a necessidade de ventiladores mecânicos e fisioterapeutas respiratórios."
-          />
-          <DataCard 
-            title="Média de Pacientes em O2" 
-            value={avgO2} 
-            icon="fa-wind" 
-            color="bg-emerald-400" 
-            description="Média diária de pacientes que utilizaram algum tipo de oxigenoterapia no mês."
-            purpose="Monitorar o consumo de gases medicinais e o perfil de suporte leve da unidade."
-          />
-          <DataCard 
-            title="Taxa de Uso de O2 no Mês" 
-            value={`${o2UtilizationRate}%`} 
-            icon="fa-percentage" 
-            color="bg-teal-600" 
-            description="Percentual do tempo total de internação (paciente-dia) em que houve uso de oxigênio."
-            purpose="Medir a dependência de oxigênio da população atendida no período."
-          />
-          <DataCard 
-            title="Média Pacientes TQT fora da VM" 
-            value={avgTqtOutsideVm} 
-            icon="fa-user-minus" 
-            color="bg-amber-600" 
-            description="Média diária de pacientes traqueostomizados que ficaram sem ventilador mecânico no mês."
-            purpose="Quantificar o volume de cuidados voltados para reabilitação e decanulação."
-          />
-          <DataCard 
-            title="Incidência de TQT fora da VM" 
-            value={`${tqtOutsideVmIncidence}%`} 
-            icon="fa-bullseye" 
-            color="bg-orange-600" 
-            description="Proporção de dias de TQT em respiração espontânea em relação ao total de dias de internação."
-            purpose="Avaliar a eficiência do desmame ventilatório em pacientes traqueostomizados."
-          />
-        </div>
-      </section>
+        ) : (
+          <div className="space-y-12">
+            {/* Seção Dados Mensais */}
+            <section className="space-y-6">
+              <div className="flex items-center justify-between px-2">
+                <div className="flex items-center gap-4">
+                  <div className="w-2 h-8 bg-blue-500 rounded-full shadow-lg shadow-blue-500/20"></div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Médias e Indicadores Mensais</h3>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Consolidado de médias diárias e taxas de utilização do mês</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button 
+                    onClick={() => setShowReportModal(true)}
+                    className="px-6 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg shadow-slate-800/20 flex items-center gap-2 group"
+                  >
+                    <i className="fas fa-print group-hover:scale-110 transition-transform"></i>
+                    Imprimir Relatório
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
+                <DataCard 
+                  title="Média de Pacientes/Dia" 
+                  value={avgOccupancy} 
+                  icon="fa-chart-line" 
+                  color="bg-blue-600" 
+                />
+                <DataCard 
+                  title="Média Pacientes em VM" 
+                  value={avgVentilation} 
+                  icon="fa-lungs" 
+                  color="bg-rose-400" 
+                />
+                <DataCard 
+                  title="Média Pacientes em O2" 
+                  value={avgO2} 
+                  icon="fa-wind" 
+                  color="bg-emerald-400" 
+                />
+                <DataCard 
+                  title="Taxa de Uso de O2" 
+                  value={`${o2UtilizationRate}%`} 
+                  icon="fa-percentage" 
+                  color="bg-teal-600" 
+                />
+                <DataCard 
+                  title="Média TQT fora da VM" 
+                  value={avgTqtOutsideVm} 
+                  icon="fa-user-minus" 
+                  color="bg-amber-600" 
+                />
+                <DataCard 
+                  title="Incidência TQT fora da VM" 
+                  value={`${tqtOutsideVmIncidence}%`} 
+                  icon="fa-bullseye" 
+                  color="bg-orange-600" 
+                />
+              </div>
+            </section>
+
+            {/* Qualidade e Segurança (Apenas Mensal) */}
+            <section className="space-y-6">
+              <div className="flex items-center gap-4 px-2">
+                <div className="w-2 h-8 bg-emerald-500 rounded-full shadow-lg shadow-emerald-500/20"></div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Qualidade e Segurança</h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Métricas de performance e segurança assistencial</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <DataCard 
+                  title="Taxa de Reintubação 48h" 
+                  value={`${data.respSpec.reintubationRate48h}%`} 
+                  icon="fa-percentage" 
+                  color="bg-indigo-500" 
+                  goal="< 10%"
+                  status={parseFloat(data.respSpec.reintubationRate48h) <= 10 ? 'success' : 'danger'}
+                />
+                <DataCard 
+                  title="Sucesso no Desmame" 
+                  value={`${data.respSpec.extubationSuccessRate}%`} 
+                  icon="fa-check-double" 
+                  color="bg-emerald-500" 
+                  goal="> 90%"
+                  status={parseFloat(data.respSpec.extubationSuccessRate) >= 90 ? 'success' : 'warning'}
+                />
+                <DataCard 
+                  title="Extubações Acidentais" 
+                  value={data.respSpec.accidentalExtubations} 
+                  icon="fa-exclamation-triangle" 
+                  color="bg-rose-700" 
+                  goal="Zero"
+                  status={data.respSpec.accidentalExtubations === 0 ? 'success' : 'danger'}
+                />
+                <DataCard 
+                  title="Densidade de Uso de VM" 
+                  value={`${data.respSpec.vmDensity}%`} 
+                  icon="fa-chart-pie" 
+                  color="bg-slate-600" 
+                />
+              </div>
+            </section>
+
+            {/* Eficiência do Desmame (Apenas Mensal) */}
+            <section className="space-y-6">
+              <div className="flex items-center gap-4 px-2">
+                <div className="w-2 h-8 bg-amber-500 rounded-full shadow-lg shadow-amber-500/20"></div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Eficiência do Desmame</h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Análise de processos de liberação ventilatória</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div 
+                  onClick={() => setShowTreFailModal(true)}
+                  className="lg:col-span-2 bg-slate-900 p-10 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between group cursor-pointer hover:ring-4 hover:ring-indigo-500/30 transition-all relative overflow-hidden"
+                >
+                  <div className="relative z-10">
+                    <div className="flex justify-between items-center mb-8">
+                      <h4 className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.2em]">Teste de Respiração Espontânea (TRE)</h4>
+                    </div>
+                    <div className="grid grid-cols-2 gap-12 mb-10">
+                      <div className="space-y-2">
+                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Média de Dias até o 1º TRE</p>
+                        <p className="text-5xl font-black tracking-tighter">{data.respSpec.avgTimeToTre} <span className="text-sm font-normal opacity-50 tracking-normal">dias</span></p>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Tempo Médio de Desmame</p>
+                        <p className="text-5xl font-black tracking-tighter">{data.respSpec.avgWeaningTime} <span className="text-sm font-normal opacity-50 tracking-normal">dias</span></p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <DataCard 
+                  title="Crônicos (VM > 14d)" 
+                  value={data.respSpec.moradores.length} 
+                  icon="fa-user-clock" 
+                  color="bg-slate-700" 
+                  subValue="VM Prolongada"
+                />
+              </div>
+            </section>
+
+            {/* Desfechos e Permanência */}
+            <section className="space-y-6">
+              <div className="flex items-center gap-4 px-2">
+                <div className="w-2 h-8 bg-rose-500 rounded-full shadow-lg shadow-rose-500/20"></div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Desfechos e Permanência</h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Métricas de mortalidade e tempo de internação</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <DataCard 
+                  title="Óbitos em VM" 
+                  value={data.general.deathsVm} 
+                  icon="fa-skull-crossbones" 
+                  color="bg-rose-600" 
+                />
+                <DataCard 
+                  title="Óbitos sem VM" 
+                  value={data.general.deathsNonVm} 
+                  icon="fa-user-minus" 
+                  color="bg-slate-500" 
+                />
+                <DataCard 
+                  title="Permanência (Altas)" 
+                  value={`${data.general.avgStayAlta}d`} 
+                  icon="fa-home" 
+                  color="bg-blue-500" 
+                />
+                <DataCard 
+                  title="Permanência (Óbitos)" 
+                  value={`${data.general.avgStayObito}d`} 
+                  icon="fa-clock" 
+                  color="bg-slate-400" 
+                />
+              </div>
+            </section>
+
+            {/* Performance Funcional */}
+            <section className="space-y-6">
+              <div className="flex items-center gap-4 px-2">
+                <div className="w-2 h-8 bg-purple-500 rounded-full shadow-lg shadow-purple-500/20"></div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Performance Funcional</h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores de reabilitação e força muscular</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <DataCard 
+                  title="Ganho Médio IMS" 
+                  value={parseFloat(data.performance.avgImsChange || '0') > 0 ? `+${data.performance.avgImsChange}` : data.performance.avgImsChange || '0'} 
+                  icon="fa-running" 
+                  color="bg-indigo-600" 
+                />
+                <DataCard 
+                  title="Ganho Médio MRC" 
+                  value={parseFloat(data.performance.avgMrcChange || '0') > 0 ? `+${data.performance.avgMrcChange}` : data.performance.avgMrcChange || '0'} 
+                  icon="fa-dumbbell" 
+                  color="bg-purple-600" 
+                />
+              </div>
+            </section>
+          </div>
+        )}
 
       <ExtubationModal 
         isOpen={showExtubationModal} 
@@ -1375,277 +1624,19 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
       />
       
       {/* Seção 1: Volume e Fluxo */}
-      <section className="space-y-6">
-        <div className="flex items-center gap-4 px-2">
-          <div className="w-2 h-8 bg-indigo-500 rounded-full shadow-lg shadow-indigo-500/20"></div>
-          <div>
-            <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Volume e Fluxo</h3>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores de movimentação e carga de trabalho</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
-          <DataCard 
-            title="Total de Procedimentos de Intubação" 
-            value={data.respSpec.intubations} 
-            icon="fa-plus-circle" 
-            color="bg-rose-500" 
-            subValue={`${data.respSpec.patientsIntubated} pac.`}
-            onClick={() => setShowIntubationModal(true)}
-            description="Contagem total de vezes que pacientes precisaram ser intubados (TOT) neste mês."
-            purpose="Monitorar a incidência de insuficiência respiratória aguda e procedimentos de emergência."
-          />
-          <DataCard 
-            title="Total de Retiradas do Tubo (Extubações)" 
-            value={data.respSpec.extubations} 
-            icon="fa-check-circle" 
-            color="bg-emerald-500" 
-            subValue={`${data.respSpec.patientsExtubated} pac.`}
-            onClick={() => setShowExtubationModal(true)}
-            description="Contagem total de retiradas do tubo orotraqueal (planejadas ou não) no mês."
-            purpose="Acompanhar o fluxo de saída da ventilação mecânica invasiva."
-          />
-          <DataCard 
-            title="Total de Reintubações em até 48h" 
-            value={data.respSpec.reintubations} 
-            icon="fa-redo" 
-            color="bg-orange-500" 
-            subValue={`${data.respSpec.patientsReintubated} pac.`}
-            onClick={() => setShowReintubationModal(true)}
-            description="Pacientes que precisaram ser intubados novamente em até 48 horas após uma extubação."
-            purpose="Identificar falhas precoces no desmame e possíveis riscos à segurança."
-          />
-          <DataCard 
-            title="Total de Falhas no Desmame (Reintubados)" 
-            value={data.respSpec.failures} 
-            icon="fa-times-circle" 
-            color="bg-amber-500" 
-            subValue={`${data.respSpec.patientsWithFailure} pac.`}
-            onClick={() => setShowFailureModal(true)}
-            description="Número de pacientes que não toleraram ficar sem o tubo e precisaram retornar à VM."
-            purpose="Analisar a qualidade dos critérios usados para decidir pela extubação."
-          />
-          <DataCard 
-            title="Média de Dias em Ventilação Mecânica" 
-            value={`${data.respSpec.avgVmDays}d`} 
-            icon="fa-clock" 
-            color="bg-indigo-500" 
-            subValue="Média/Pac." 
-            description="Tempo médio que cada paciente passou conectado ao ventilador mecânico."
-            purpose="Medir a eficiência do tratamento respiratório e o tempo de exposição a riscos da VM."
-          />
-          <DataCard 
-            title="Uso de TQT em VM (Dias)" 
-            value={data.respSpec.tqtVmCount || 0} 
-            icon="fa-user-nurse" 
-            color="bg-slate-600" 
-            subValue="TQT + VM"
-            description="Total de dias em que pacientes com traqueostomia dependeram de ventilação mecânica."
-            purpose="Monitorar a carga de trabalho e o progresso do desmame em pacientes traqueostomizados."
-          />
-          <DataCard 
-            title="Uso de TQT fora da VM (Dias)" 
-            value={data.respSpec.tqtOutsideVmCount || 0} 
-            icon="fa-user-check" 
-            color="bg-emerald-600" 
-            subValue="TQT em Ar/O2"
-            description="Total de dias em que pacientes com traqueostomia respiraram sem auxílio do ventilador."
-            purpose="Identificar pacientes em fase avançada de desmame e prontos para decanulação."
-          />
-        </div>
-      </section>
+      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
 
       {/* Seção 2: Qualidade e Segurança */}
-      <section className="space-y-6">
-        <div className="flex items-center gap-4 px-2">
-          <div className="w-2 h-8 bg-emerald-500 rounded-full shadow-lg shadow-emerald-500/20"></div>
-          <div>
-            <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Qualidade e Segurança</h3>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Métricas de performance e segurança assistencial</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <DataCard 
-            title="Taxa de Reintubação em 48h" 
-            value={`${data.respSpec.reintubationRate48h}%`} 
-            icon="fa-percentage" 
-            color="bg-indigo-500" 
-            goal="< 10%"
-            status={parseFloat(data.respSpec.reintubationRate48h) <= 10 ? 'success' : 'danger'}
-            description="Percentual de pacientes que precisaram ser reintubados em até 48 horas após a extubação."
-            purpose="Principal indicador de qualidade e segurança do processo de desmame."
-          />
-          <DataCard 
-            title="Taxa de Sucesso no Desmame (Extubação)" 
-            value={`${data.respSpec.extubationSuccessRate}%`} 
-            icon="fa-check-double" 
-            color="bg-emerald-500" 
-            goal="> 90%"
-            status={parseFloat(data.respSpec.extubationSuccessRate) >= 90 ? 'success' : 'warning'}
-            description="Percentual de extubações que não resultaram em reintubação nas 48 horas seguintes."
-            purpose="Avaliar a assertividade da equipe multiprofissional na retirada do suporte respiratório."
-          />
-          <DataCard 
-            title="Total de Extubações Acidentais" 
-            value={data.respSpec.accidentalExtubations} 
-            icon="fa-exclamation-triangle" 
-            color="bg-rose-700" 
-            goal="Zero"
-            status={data.respSpec.accidentalExtubations === 0 ? 'success' : 'danger'}
-            description="Número de vezes que o tubo foi retirado de forma não planejada (pelo paciente ou durante manuseio)."
-            purpose="Monitorar a segurança do paciente e a eficácia da fixação e sedação."
-          />
-          <DataCard 
-            title="Densidade de Uso de Ventilação Mecânica" 
-            value={`${data.respSpec.vmDensity}%`} 
-            icon="fa-chart-pie" 
-            color="bg-slate-600" 
-            description="Proporção de pacientes em ventilação mecânica em relação ao total de pacientes internados."
-            purpose="Analisar o perfil de gravidade da UTI (quanto maior, mais críticos são os pacientes)."
-          />
-        </div>
-      </section>
+      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
 
       {/* Seção 3: Eficiência do Desmame */}
-      <section className="space-y-6">
-        <div className="flex items-center gap-4 px-2">
-          <div className="w-2 h-8 bg-amber-500 rounded-full shadow-lg shadow-amber-500/20"></div>
-          <div>
-            <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Eficiência do Desmame</h3>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Análise de processos de liberação ventilatória</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div 
-            onClick={() => setShowTreFailModal(true)}
-            className="lg:col-span-2 bg-slate-900 p-10 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between group cursor-pointer hover:ring-4 hover:ring-indigo-500/30 transition-all relative overflow-hidden"
-          >
-            <div className="absolute top-0 right-0 p-12 opacity-5">
-              <i className="fas fa-lungs text-[120px]"></i>
-            </div>
-            
-            <div className="relative z-10">
-              <div className="flex justify-between items-center mb-8">
-                <h4 className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.2em]">Eficiência do Desmame e Teste de Respiração Espontânea (TRE)</h4>
-                <div className="flex items-center gap-3">
-                  <span className="text-[9px] font-black uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity bg-white/10 px-3 py-1 rounded-full">Clique para ver motivos de não realização</span>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-12 mb-10">
-                <div className="space-y-2">
-                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Média de Dias até o 1º Teste (TRE)</p>
-                  <p className="text-5xl font-black tracking-tighter">{data.respSpec.avgTimeToTre} <span className="text-sm font-normal opacity-50 tracking-normal">dias</span></p>
-                </div>
-                <div className="space-y-2">
-                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Tempo Médio de Desmame</p>
-                  <p className="text-5xl font-black tracking-tighter">{data.respSpec.avgWeaningTime} <span className="text-sm font-normal opacity-50 tracking-normal">dias</span></p>
-                </div>
-              </div>
-              <div className="space-y-4">
-                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Principais Causas de TRE não realizado</p>
-                <div className="flex flex-wrap gap-2.5">
-                  {Object.entries(data.respSpec.treFailMotives || {}).length > 0 ? Object.entries(data.respSpec.treFailMotives || {}).filter(([m]) => m !== 'Falha no TRE').map(([m, v]: any) => (
-                    <span key={m} className="px-4 py-2 bg-white/5 rounded-2xl text-[10px] font-bold border border-white/10 hover:bg-white/10 transition-colors">{m}: {v}</span>
-                  )) : (
-                    <span className="text-xs text-slate-500 italic">Nenhum registro de TRE não realizado.</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <DataCard 
-            title="Pacientes Crônicos (VM > 14d)" 
-            value={data.respSpec.moradores.length} 
-            icon="fa-user-clock" 
-            color="bg-slate-700" 
-            subValue="VM Prolongada"
-            description="Lista de pacientes que estão conectados ao ventilador mecânico há mais de 14 dias seguidos."
-            purpose="Identificar casos de desmame difícil ou prolongado que exigem revisão da estratégia terapêutica."
-            list={data.respSpec.moradores.reduce((acc: any, m: any) => {
-              acc[m.name] = `${m.days}d`;
-              return acc;
-            }, {})}
-          />
-        </div>
-      </section>
+      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
 
       {/* Seção 4: Desfechos e Permanência */}
-      <section className="space-y-6">
-        <div className="flex items-center gap-4 px-2">
-          <div className="w-2 h-8 bg-rose-500 rounded-full shadow-lg shadow-rose-500/20"></div>
-          <div>
-            <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Desfechos e Permanência</h3>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Métricas de mortalidade e tempo de internação</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <DataCard 
-            title="Total de Óbitos de Pacientes em VM" 
-            value={data.general.deathsVm} 
-            icon="fa-skull-crossbones" 
-            color="bg-rose-600" 
-            description="Número total de pacientes que faleceram enquanto estavam ou após terem usado ventilação mecânica."
-            purpose="Analisar a mortalidade associada à falência respiratória e suporte invasivo."
-          />
-          <DataCard 
-            title="Total de Óbitos de Pacientes sem VM" 
-            value={data.general.deathsNonVm} 
-            icon="fa-user-minus" 
-            color="bg-slate-500" 
-            description="Número total de pacientes que faleceram sem nunca terem precisado de ventilação mecânica invasiva."
-            purpose="Comparar o desfecho de pacientes com diferentes níveis de gravidade respiratória."
-          />
-          <DataCard 
-            title="Média de Dias de Internação (Pacientes com Alta)" 
-            value={`${data.general.avgStayAlta}d`} 
-            icon="fa-home" 
-            color="bg-blue-500" 
-            description="Tempo médio (em dias) que os pacientes que receberam alta ficaram internados na UTI."
-            purpose="Medir a eficiência do giro de leitos e o tempo médio de recuperação."
-          />
-          <DataCard 
-            title="Média de Dias de Internação (Pacientes com Óbito)" 
-            value={`${data.general.avgStayObito}d`} 
-            icon="fa-clock" 
-            color="bg-slate-400" 
-            description="Tempo médio (em dias) que os pacientes que faleceram ficaram internados na UTI."
-            purpose="Avaliar o tempo de assistência em casos de alta complexidade e terminalidade."
-          />
-        </div>
-      </section>
+      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
 
       {/* Seção 5: Performance Funcional */}
-      <section className="space-y-6">
-        <div className="flex items-center gap-4 px-2">
-          <div className="w-2 h-8 bg-purple-500 rounded-full shadow-lg shadow-purple-500/20"></div>
-          <div>
-            <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Performance Funcional</h3>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores de reabilitação e força muscular</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <DataCard 
-            title="Ganho Médio de Mobilidade (IMS)" 
-            value={parseFloat(data.performance.avgImsChange || '0') > 0 ? `+${data.performance.avgImsChange}` : data.performance.avgImsChange || '0'} 
-            icon="fa-running" 
-            color="bg-indigo-600" 
-            subValue="Pontos / Paciente"
-            description="Média de pontos ganhos na escala ICU Mobility Scale. Mede o quanto o paciente melhorou sua capacidade de se mover."
-            purpose="Avaliar a eficácia dos protocolos de mobilização precoce da fisioterapia."
-            status={parseFloat(data.performance.avgImsChange || '0') >= 1 ? 'success' : 'warning'}
-          />
-          <DataCard 
-            title="Ganho Médio de Força (MRC)" 
-            value={parseFloat(data.performance.avgMrcChange || '0') > 0 ? `+${data.performance.avgMrcChange}` : data.performance.avgMrcChange || '0'} 
-            icon="fa-dumbbell" 
-            color="bg-purple-600" 
-            subValue="Pontos / Paciente"
-            description="Média de pontos ganhos na escala MRC. Mede o quanto o paciente recuperou de força muscular nos braços e pernas."
-            purpose="Monitorar a recuperação da força física e prevenir a fraqueza adquirida na UTI."
-            status={parseFloat(data.performance.avgMrcChange || '0') >= 5 ? 'success' : 'warning'}
-          />
-        </div>
-      </section>
+      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
 
       {/* Seção 6: Resumo por Posto (Apenas Visão Global) */}
       {data.isGlobal && data.breakdownByPosto && (
