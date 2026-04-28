@@ -114,6 +114,15 @@ export const rejectUser = async (userId: string) => {
 };
 
 export const deleteUser = async (userId: string) => {
+  // 1. Unlink clinical records and tasks to avoid foreign key violations
+  // We set these to null so the data remains but isn't tied to a deleted ID
+  await supabase.from('admissions').update({ created_by: null }).eq('created_by', userId);
+  await supabase.from('evolutions').update({ created_by: null }).eq('created_by', userId);
+  await supabase.from('user_tasks').update({ sender_id: null }).eq('sender_id', userId);
+  await supabase.from('user_tasks').update({ recipient_id: null }).eq('recipient_id', userId);
+  await supabase.from('announcements').update({ created_by: null }).eq('created_by', userId);
+  
+  // 2. Finally delete the profile
   const { error } = await supabase.from('profiles').delete().eq('id', userId);
   if (error) throw error;
 };
