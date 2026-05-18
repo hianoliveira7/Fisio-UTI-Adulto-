@@ -1496,13 +1496,13 @@ export const fetchLastEvolution = async (id: string) => {
 };
 
 export const fetchLatestPostoEvolutions = async (posto: string) => {
-  // 1. Busca as últimas 50 admissões do posto para garantir que pegamos os ativos e o histórico recente
+  // 1. Busca as últimas 200 admissões do posto para garantir que pegamos os ativos e o histórico recente
   const { data: admissions } = await supabase
     .from('admissions')
     .select('*')
     .eq('posto', posto)
     .order('created_at', { ascending: false })
-    .limit(50);
+    .limit(200);
 
   if (!admissions || admissions.length === 0) return [];
 

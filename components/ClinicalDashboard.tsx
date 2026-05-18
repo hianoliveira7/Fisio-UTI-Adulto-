@@ -1035,6 +1035,106 @@ const PrintReport = ({ data, periodLabel }: any) => {
                     </tr>
                   );
                 })}
+
+                {/* Linha de Totais */}
+                <tr className="bg-slate-100 font-black">
+                  <td className="p-2 text-[8px] uppercase border border-slate-300 sticky left-0 bg-slate-100 z-10">Total</td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].patients || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].intubatedDetails?.length || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].totDetails?.length || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].tqtDetails?.length || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].tqtVmCount || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].tqtOutsideVmCount || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].o2Details?.length || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].vniDetails?.length || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].treSuccessCount || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].treNotPerformedCount || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].extubationsCount || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].extubationsFailureCount || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300 text-indigo-600">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].admissionsCount || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300 text-emerald-600">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].outcomes?.['Alta'] || 0), 0)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300 text-rose-600">
+                    {days.reduce((acc, d) => acc + (data.dailyStats[d].outcomes?.['Óbito'] || 0), 0)}
+                  </td>
+                </tr>
+
+                {/* Linha de Médias */}
+                <tr className="bg-slate-50 font-black italic">
+                  <td className="p-2 text-[8px] uppercase border border-slate-300 sticky left-0 bg-slate-50 z-10">Média</td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].patients || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].intubatedDetails?.length || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].totDetails?.length || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].tqtDetails?.length || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].tqtVmCount || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].tqtOutsideVmCount || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].o2Details?.length || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].vniDetails?.length || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].treSuccessCount || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].treNotPerformedCount || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].extubationsCount || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].extubationsFailureCount || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300 text-indigo-600">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].admissionsCount || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300 text-emerald-600">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].outcomes?.['Alta'] || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                  <td className="p-2 text-[10px] text-center border border-slate-300 text-rose-600">
+                    {(days.reduce((acc, d) => acc + (data.dailyStats[d].outcomes?.['Óbito'] || 0), 0) / days.length).toFixed(1)}
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
