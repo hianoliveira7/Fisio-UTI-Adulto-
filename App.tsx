@@ -339,6 +339,7 @@ const App: React.FC = () => {
 
     try {
       const { error } = await supabase.from('chat_messages').insert([{
+        id: optimisticMsg.id,
         sender_id: currentUser.id,
         sender_name: currentUser.full_name,
         message: msgContent,
@@ -429,11 +430,9 @@ const App: React.FC = () => {
           
           // Notificação se não for o próprio usuário
           if (msg.sender_id !== currentUser.id) {
-            // Pop-up intrusivo (novo requisito)
-            setIntrusiveNotification({ sender: msg.sender_name, message: msg.message, isPrivate: false });
-
-            // Notificação discreta se o chat não estiver aberto
+            // Só mostra notificação intrusiva se o chat não estiver aberto
             if (!isTeamListOpenRef.current || !isChatOpenRef.current) {
+              setIntrusiveNotification({ sender: msg.sender_name, message: msg.message, isPrivate: false });
               setLastNotification({ sender: msg.sender_name, message: msg.message });
             }
           }
@@ -511,10 +510,10 @@ const App: React.FC = () => {
           const senderProfile = allProfilesRef.current.find((p: UserProfile) => p.id === msg.sender_id);
           const senderName = senderProfile?.full_name || 'Colega';
           
-          setIntrusiveNotification({ sender: senderName, message: msg.message, isPrivate: true });
-
-          // Se o chat com esse usuário NÃO estiver aberto, incrementa o contador de não lidas
+          // Se o chat com esse usuário NÃO estiver aberto, mostra notificações e incrementa contador
           if (activePrivateChatRecipientRef.current?.id !== msg.sender_id) {
+            setIntrusiveNotification({ sender: senderName, message: msg.message, isPrivate: true });
+
             setUnreadPrivateMessages(prev => ({
               ...prev,
               [msg.sender_id]: (prev[msg.sender_id] || 0) + 1

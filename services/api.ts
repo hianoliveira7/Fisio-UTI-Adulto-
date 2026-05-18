@@ -1593,10 +1593,13 @@ export const fetchPrivateMessages = async (userId1: string, userId2: string): Pr
   return (data || []) as PrivateMessage[];
 };
 
-export const sendPrivateMessage = async (senderId: string, recipientId: string, message: string) => {
+export const sendPrivateMessage = async (senderId: string, recipientId: string, message: string, id?: string) => {
+  const payload: any = { sender_id: senderId, recipient_id: recipientId, message };
+  if (id) payload.id = id;
+  
   const { error } = await supabase
     .from('private_messages')
-    .insert([{ sender_id: senderId, recipient_id: recipientId, message }]);
+    .insert([payload]);
   
   if (error) throw error;
 };

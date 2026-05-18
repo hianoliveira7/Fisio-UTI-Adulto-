@@ -92,7 +92,7 @@ const PrivateChatPopup: React.FC<PrivateChatPopupProps> = ({ currentUser, recipi
     setMessages(prev => [...prev, optimisticMsg]);
 
     try {
-      await sendPrivateMessage(currentUser.id, recipient.id, msgContent);
+      await sendPrivateMessage(currentUser.id, recipient.id, msgContent, optimisticMsg.id);
     } catch (err) {
       console.error('Error sending private message:', err);
       // Remove optimistic message on error
