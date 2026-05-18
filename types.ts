@@ -138,6 +138,7 @@ export interface ChatMessage {
   sender_name: string;
   message: string;
   created_at: string;
+  is_important?: boolean;
 }
 
 export interface PasswordResetRequest {

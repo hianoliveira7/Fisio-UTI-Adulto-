@@ -53,11 +53,12 @@ const App: React.FC = () => {
   const [isTeamListOpen, setIsTeamListOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
+  const [isChatImportant, setIsChatImportant] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [activePrivateChatRecipient, setActivePrivateChatRecipient] = useState<UserProfile | null>(null);
   const [unreadPrivateMessages, setUnreadPrivateMessages] = useState<Record<string, number>>({});
   const [lastNotification, setLastNotification] = useState<{ sender: string, message: string } | null>(null);
-  const [intrusiveNotification, setIntrusiveNotification] = useState<{ sender: string, message: string, isPrivate: boolean } | null>(null);
+  const [intrusiveNotification, setIntrusiveNotification] = useState<{ sender: string, message: string, isPrivate: boolean, isImportant?: boolean } | null>(null);
   const [nextShift, setNextShift] = useState<any>(null);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -324,7 +325,9 @@ const App: React.FC = () => {
     if (!chatInput.trim() || !currentUser) return;
     
     const msgContent = chatInput.trim();
+    const isImportant = isChatImportant; // Salvar o estado atual
     setChatInput('');
+    setIsChatImportant(false);
 
     const optimisticMsg: ChatMessage = {
       id: crypto.randomUUID(),
@@ -332,6 +335,7 @@ const App: React.FC = () => {
       sender_name: currentUser.full_name,
       message: msgContent,
       created_at: new Date().toISOString(),
+      is_important: isImportant,
     };
 
     // Optimistic update
@@ -343,6 +347,7 @@ const App: React.FC = () => {
         sender_id: currentUser.id,
         sender_name: currentUser.full_name,
         message: msgContent,
+        is_important: isImportant,
       }]);
       
       if (error) {
@@ -430,10 +435,21 @@ const App: React.FC = () => {
           
           // Notificação se não for o próprio usuário
           if (msg.sender_id !== currentUser.id) {
-            // Só mostra notificação intrusiva se o chat não estiver aberto
-            if (!isTeamListOpenRef.current || !isChatOpenRef.current) {
-              setIntrusiveNotification({ sender: msg.sender_name, message: msg.message, isPrivate: false });
+            // Se for mensagem importante, mostra notificação intrusiva SEMPRE
+            if (msg.is_important) {
+              setIntrusiveNotification({ 
+                sender: msg.sender_name, 
+                message: msg.message, 
+                isPrivate: false,
+                isImportant: true
+              });
               setLastNotification({ sender: msg.sender_name, message: msg.message });
+            } else {
+              // Só mostra notificação intrusiva se o chat não estiver aberto
+              if (!isTeamListOpenRef.current || !isChatOpenRef.current) {
+                setIntrusiveNotification({ sender: msg.sender_name, message: msg.message, isPrivate: false });
+                setLastNotification({ sender: msg.sender_name, message: msg.message });
+              }
             }
           }
         }
@@ -924,29 +940,32 @@ const App: React.FC = () => {
       {intrusiveNotification && (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
           <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md transition-opacity" onClick={() => setIntrusiveNotification(null)}></div>
-          <div className="relative bg-white dark:bg-slate-800 w-full max-w-md rounded-[2.5rem] shadow-2xl border-4 border-brand-500 dark:border-brand-600 overflow-hidden z-10 animate-scaleIn">
+          <div className={`relative bg-white dark:bg-slate-800 w-full max-w-md rounded-[2.5rem] shadow-2xl border-4 ${intrusiveNotification.isImportant ? 'border-rose-500 animate-pulse' : 'border-brand-500 dark:border-brand-600'} overflow-hidden z-10 animate-scaleIn`}>
+            {intrusiveNotification.isImportant && (
+              <div className="absolute top-0 inset-x-0 h-1 bg-rose-500"></div>
+            )}
             <div className="p-8 flex flex-col items-center text-center">
-              <div className="w-20 h-20 rounded-3xl bg-brand-600 text-white flex items-center justify-center text-3xl shadow-xl mb-6 animate-bounce">
-                <i className={`fas ${intrusiveNotification.isPrivate ? 'fa-user-lock' : 'fa-users'}`}></i>
+              <div className={`w-20 h-20 rounded-3xl ${intrusiveNotification.isImportant ? 'bg-rose-600' : 'bg-brand-600'} text-white flex items-center justify-center text-3xl shadow-xl mb-6 animate-bounce`}>
+                <i className={`fas ${intrusiveNotification.isImportant ? 'fa-exclamation-triangle' : (intrusiveNotification.isPrivate ? 'fa-user-lock' : 'fa-users')}`}></i>
               </div>
               
-              <h3 className="text-2xl font-display font-black text-slate-900 dark:text-white mb-2">
-                {intrusiveNotification.isPrivate ? 'Mensagem Privada' : 'Mensagem do Grupo'}
+              <h3 className={`text-2xl font-display font-black ${intrusiveNotification.isImportant ? 'text-rose-600' : 'text-slate-900 dark:text-white'} mb-2`}>
+                {intrusiveNotification.isImportant ? 'COMUNICADO IMPORTANTE' : (intrusiveNotification.isPrivate ? 'Mensagem Privada' : 'Mensagem do Grupo')}
               </h3>
               
-              <p className="text-[10px] font-black text-brand-600 dark:text-brand-400 uppercase tracking-[0.2em] mb-6">
+              <p className={`text-[10px] font-black ${intrusiveNotification.isImportant ? 'text-rose-600/60' : 'text-brand-600 dark:text-brand-400'} uppercase tracking-[0.2em] mb-6`}>
                 Enviado por: {intrusiveNotification.sender}
               </p>
               
-              <div className="w-full p-6 rounded-3xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 mb-8">
-                <p className="text-lg text-slate-800 dark:text-slate-200 font-medium leading-relaxed italic">
+              <div className={`w-full p-6 rounded-3xl ${intrusiveNotification.isImportant ? 'bg-rose-50 dark:bg-rose-900/30 border-rose-100 dark:border-rose-800' : 'bg-slate-50 dark:bg-slate-900/50 border-slate-100 dark:border-slate-700'} border mb-8`}>
+                <p className={`text-lg italic font-medium leading-relaxed ${intrusiveNotification.isImportant ? 'text-rose-900 dark:text-rose-100' : 'text-slate-800 dark:text-slate-200'}`}>
                   "{intrusiveNotification.message}"
                 </p>
               </div>
               
               <button 
                 onClick={() => setIntrusiveNotification(null)}
-                className="w-full py-4 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl font-bold text-sm uppercase tracking-widest shadow-xl shadow-brand-500/30 transition-all active:scale-95"
+                className={`w-full py-4 ${intrusiveNotification.isImportant ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/30' : 'bg-brand-600 hover:bg-brand-700 shadow-brand-500/30'} text-white rounded-2xl font-bold text-sm uppercase tracking-widest shadow-xl transition-all active:scale-95`}
               >
                 Entendido
               </button>
@@ -1044,8 +1063,21 @@ const App: React.FC = () => {
                   ) : (
                     chatMessages.map((msg, idx) => (
                       <div key={msg.id || idx} className={`flex flex-col ${msg.sender_id === currentUser?.id ? 'items-end' : 'items-start'}`}>
-                        <span className="text-[8px] font-bold text-slate-400 mb-1">{msg.sender_name}</span>
-                        <div className={`px-3 py-2 rounded-2xl text-[11px] max-w-[85%] shadow-sm ${msg.sender_id === currentUser?.id ? 'bg-brand-600 text-white rounded-tr-none' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-tl-none border border-slate-100 dark:border-slate-700'}`}>
+                        <div className="flex items-center gap-1.5 mb-1">
+                          {msg.is_important && (
+                            <span className="text-[7px] font-black bg-rose-500 text-white px-1 rounded-sm uppercase flex items-center gap-0.5">
+                              <i className="fas fa-exclamation-triangle"></i> Importante
+                            </span>
+                          )}
+                          <span className={`${msg.is_important ? 'text-rose-600 font-black' : 'text-slate-400 font-bold'} text-[8px]`}>
+                            {msg.sender_name}
+                          </span>
+                        </div>
+                        <div className={`px-3 py-2 rounded-2xl text-[11px] max-w-[85%] shadow-sm ${
+                          msg.sender_id === currentUser?.id 
+                            ? (msg.is_important ? 'bg-rose-600 text-white rounded-tr-none' : 'bg-brand-600 text-white rounded-tr-none') 
+                            : (msg.is_important ? 'bg-rose-50 dark:bg-rose-900/20 text-rose-800 dark:text-rose-200 rounded-tl-none border border-rose-200 dark:border-rose-800' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-tl-none border border-slate-100 dark:border-slate-700')
+                        }`}>
                           {msg.message}
                         </div>
                       </div>
@@ -1053,22 +1085,42 @@ const App: React.FC = () => {
                   )}
                   <div ref={chatEndRef} />
                 </div>
-                <div className="p-3 border-t border-slate-50 dark:border-slate-800 bg-white dark:bg-slate-900 flex gap-2">
-                  <input 
-                    type="text" 
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && sendChatMessage()}
-                    placeholder="Mensagem..."
-                    className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl px-3 py-2 text-[11px] focus:ring-2 focus:ring-brand-500 outline-none transition-all"
-                  />
-                  <button 
-                    onClick={sendChatMessage}
-                    disabled={!chatInput.trim()}
-                    className="w-9 h-9 bg-brand-600 text-white rounded-xl flex items-center justify-center hover:bg-brand-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <i className="fas fa-paper-plane text-xs"></i>
-                  </button>
+                <div className="p-3 border-t border-slate-50 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col gap-2">
+                  <div className="flex gap-2">
+                    <input 
+                      type="text" 
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && sendChatMessage()}
+                      placeholder="Mensagem..."
+                      className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl px-3 py-2 text-[11px] focus:ring-2 focus:ring-brand-500 outline-none transition-all"
+                    />
+                    <button 
+                      onClick={sendChatMessage}
+                      disabled={!chatInput.trim()}
+                      className={`w-9 h-9 ${isChatImportant ? 'bg-rose-600 animate-pulse' : 'bg-brand-600'} text-white rounded-xl flex items-center justify-center hover:opacity-80 transition-all disabled:opacity-50 disabled:cursor-not-allowed`}
+                    >
+                      <i className={`fas ${isChatImportant ? 'fa-exclamation-triangle' : 'fa-paper-plane'} text-xs`}></i>
+                    </button>
+                  </div>
+                  
+                  {userRole === 'admin' && (
+                    <div className="flex items-center gap-2">
+                      <button 
+                        onClick={() => setIsChatImportant(!isChatImportant)}
+                        className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-lg border-2 transition-all flex items-center gap-1.5 ${
+                          isChatImportant 
+                            ? 'bg-rose-50 text-rose-600 border-rose-200' 
+                            : 'bg-slate-50 text-slate-400 border-slate-100'
+                        }`}
+                      >
+                        <i className="fas fa-bullhorn text-[10px]"></i>
+                        Importante
+                        {isChatImportant && <span className="w-1.5 h-1.5 bg-rose-500 rounded-full animate-ping"></span>}
+                      </button>
+                      <span className="text-[8px] text-slate-400 italic font-medium">Ativar para notificar todos</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
