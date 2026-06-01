@@ -1,34 +1,20 @@
+import express from 'express';
+import cors from 'cors';
 import { GoogleGenAI, Type } from "@google/genai";
 
-// Configuração para aumentar o limite de tempo de execução do Vercel Serverless Function para 60 segundos
-export const maxDuration = 60;
+const app = express();
 
-interface DutyShift {
-  id: string;
-  date: string;
-  period: "Manhã" | "Tarde" | "Noite";
-  staff: string[];
-}
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use(cors());
 
-export default async function handler(req: any, res: any) {
-  // CORS configuration
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok' });
+});
 
-  if (req.method === 'OPTIONS') {
-    res.status(200).end();
-    return;
-  }
-
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-
+// Main schedule parsing endpoint
+app.post('/api/parse-schedule', async (req: any, res: any) => {
   try {
     const { images, month, year, validStaffNames } = req.body;
 
@@ -37,10 +23,17 @@ export default async function handler(req: any, res: any) {
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      console.error("ERRO: GEMINI_API_KEY não encontrada no process.env");
-      return res.status(500).json({ 
-        error: "A chave de API (GEMINI_API_KEY) não está configurada nas variáveis de ambiente do seu projeto no Vercel. Acesse o painel do Vercel, vá em Settings -> Environment Variables, adicione GEMINI_API_KEY e faça um novo deploy para aplicar." 
+    if (!apiKey || apiKey.trim() === "" || apiKey === "sua_chave_gemini_aqui") {
+      console.error("ERRO: GEMINI_API_KEY não configurada ou com placeholder.");
+      return res.status(401).json({ 
+        error: "A chave de API (GEMINI_API_KEY) não está configurada em seu ambiente ou está com o valor padrão do template ('sua_chave_gemini_aqui'). Por favor, adicione uma chave de API válida no painel de controle do Vercel (ou do AI Studio) nas variáveis de ambiente com o nome GEMINI_API_KEY." 
+      });
+    }
+
+    if (!apiKey.startsWith("AIzaSy")) {
+      console.error("ERRO: GEMINI_API_KEY parece não ter formato válido.");
+      return res.status(401).json({
+        error: `A chave de API (GEMINI_API_KEY) configurada parece estar em formato incorreto (ela começa com "${apiKey.substring(0, 6)}..."). As chaves de API oficiais do Google AI Studio normalmente iniciam com os caractéres "AIzaSy". Certifique-se de copiá-la corretamente do Google AI Studio.`
       });
     }
 
@@ -140,7 +133,7 @@ export default async function handler(req: any, res: any) {
     const rawResult = JSON.parse(cleanText);
     
     if (!Array.isArray(rawResult)) {
-      return res.status(200).json([]);
+      return res.json([]);
     }
 
     const groupedShifts: { [key: string]: Set<string> } = {};
@@ -202,21 +195,31 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    const dutyShifts: DutyShift[] = [];
+    const dutyShifts: any[] = [];
     let index = 0;
     Object.entries(groupedShifts).forEach(([key, staffSet]) => {
       const [date, period] = key.split('-');
       dutyShifts.push({
         id: `imported-${Date.now()}-${index++}`,
         date,
-        period: period as "Manhã" | "Tarde" | "Noite",
+        period,
         staff: Array.from(staffSet)
       });
     });
 
-    return res.status(200).json(dutyShifts);
+    return res.json(dutyShifts);
   } catch (error: any) {
-    console.error("Erro interno no Vercel Handler:", error);
+    console.error("Erro interno no server:", error);
+    const errStr = typeof error === 'string' ? error : (error.message || JSON.stringify(error));
+    
+    if (errStr.includes("API_KEY_INVALID") || errStr.includes("API key not valid") || errStr.includes("INVALID_ARGUMENT")) {
+      return res.status(401).json({
+        error: "A chave de API do Gemini (GEMINI_API_KEY) configurada é inválida ou expirou. Por favor, acesse as variáveis de ambiente no painel do Vercel ou as Configurações de chaves/tokens, e gere uma nova chave ativa no Google AI Studio (começando obrigatoriamente por 'AIzaSy') para colar no projeto e aplicar um novo deploy."
+      });
+    }
+    
     return res.status(500).json({ error: error?.message || "Ocorreu um erro ao processar a escala via IA." });
   }
-}
+});
+
+export default app;

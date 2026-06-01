@@ -62,6 +62,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [realAnalytics, setRealAnalytics] = useState<any>(null);
   const [staffCatalog, setStaffCatalog] = useState<any[]>([]);
+  const [dbStaffCatalog, setDbStaffCatalog] = useState<any[]>([]);
   const [conductsList, setConductsList] = useState<any[]>([]);
   const [goalsList, setGoalsList] = useState<any[]>([]);
   const [auditedAdmissions, setAuditedAdmissions] = useState<any[]>([]);
@@ -165,6 +166,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       setStaffCatalog(mappedStaff);
+      setDbStaffCatalog(staffRes || []);
 
       setConductsList(conductsRes || []);
       setDocuments(documentsRes || []);
@@ -1506,6 +1508,75 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                            <button onClick={async () => { if(confirm("Remover?")) { await deleteGoal(g.id); loadData(); } }} className="text-rose-400 hover:text-rose-600 transition-colors"><i className="fas fa-times-circle"></i></button>
                         </div>
                       ))}
+                   </div>
+                </div>
+             </div>
+
+             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col">
+                <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-user-md text-rose-500"></i> Médicos e Enfermeiros</h3>
+                <div className="space-y-4">
+                   <div className="flex flex-col gap-2">
+                      <input 
+                        value={newStaffName} 
+                        onChange={e => setNewStaffName(e.target.value)} 
+                        placeholder="Nome do profissional..." 
+                        className="w-full bg-slate-50 dark:bg-slate-800 p-3 rounded-xl text-sm border-none outline-none focus:ring-2 focus:ring-rose-500 text-slate-800 dark:text-white font-semibold" 
+                      />
+                      <div className="flex gap-2">
+                        <select 
+                          value={newStaffType} 
+                          onChange={e => setNewStaffType(e.target.value as any)} 
+                          className="flex-1 bg-slate-50 dark:bg-slate-800 p-3 rounded-xl text-sm border-none outline-none focus:ring-2 focus:ring-rose-500 text-slate-800 dark:text-white font-semibold"
+                        >
+                           <option value="medico">Médico</option>
+                           <option value="enfermeiro">Enfermeiro</option>
+                        </select>
+                        <button 
+                          onClick={async () => { 
+                             if (newStaffName.trim()) { 
+                               try {
+                                 await addStaffToCatalog(newStaffName, newStaffType); 
+                                 setNewStaffName('');
+                                 toast.success("Profissional adicionado!");
+                                 loadData(); 
+                               } catch (err: any) {
+                                 toast.error("Erro ao adicionar profissional: " + err.message);
+                               }
+                             }
+                          }} 
+                          className="bg-rose-600 hover:bg-rose-700 text-white px-5 rounded-xl transition-all"
+                        >
+                          <i className="fas fa-plus"></i>
+                        </button>
+                      </div>
+                   </div>
+                   <div className="flex-1 max-h-72 overflow-y-auto space-y-2 pr-1 custom-scrollbar mt-4">
+                      {dbStaffCatalog.map(s => (
+                        <div key={s.id} className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
+                           <span className="text-xs font-bold text-slate-800 dark:text-white">{s.name} <span className="opacity-50 font-medium ml-1">({s.type === 'medico' ? 'Médico' : 'Enfermeiro'})</span></span>
+                           <button 
+                             onClick={async () => { 
+                               if (confirm("Remover profissional?")) { 
+                                 try {
+                                   await removeStaffFromCatalog(s.id); 
+                                   toast.success("Profissional removido!");
+                                   loadData(); 
+                                 } catch (err: any) {
+                                   toast.error("Erro ao remover profissional: " + err.message);
+                                 }
+                               } 
+                             }} 
+                             className="text-rose-400 hover:text-rose-600 transition-colors"
+                           >
+                             <i className="fas fa-times-circle"></i>
+                           </button>
+                        </div>
+                      ))}
+                      {dbStaffCatalog.length === 0 && (
+                        <div className="text-center py-6 text-slate-400">
+                          <p className="text-xs font-bold">Nenhum médico ou enfermeiro cadastrado.</p>
+                        </div>
+                      )}
                    </div>
                 </div>
              </div>
