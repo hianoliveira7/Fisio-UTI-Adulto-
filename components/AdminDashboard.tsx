@@ -425,6 +425,64 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     setRoster(newRoster);
   };
 
+  const toggleRosterShift = (name: string, period: 'Manhã' | 'Tarde' | 'Noite') => {
+    if (!activeSlot) return;
+    const existingIndex = roster.findIndex(item => item.date === activeSlot.date && item.period === period);
+    let newRoster = [...roster];
+    
+    if (existingIndex !== -1) {
+      const existing = newRoster[existingIndex];
+      const isPresent = existing.staff.includes(name);
+      const newStaff = isPresent
+        ? existing.staff.filter(n => n !== name)
+        : [...existing.staff, name];
+      newRoster[existingIndex] = { ...existing, staff: newStaff };
+    } else {
+      newRoster.push({
+        id: `temp-${Date.now()}-${period}`,
+        date: activeSlot.date,
+        period: period,
+        staff: [name]
+      });
+    }
+    setRoster(newRoster);
+  };
+
+  const applyMultiShifts = (name: string, periods: ('Manhã' | 'Tarde' | 'Noite')[]) => {
+    if (!activeSlot) return;
+    let newRoster = [...roster];
+    
+    // Se o usuário está presente em todos os períodos solicitados, removemos de todos.
+    // Caso contrário, adicionamos em todos.
+    const allPresent = periods.every(period => {
+      return roster.find(item => item.date === activeSlot.date && item.period === period)?.staff.includes(name);
+    });
+    
+    periods.forEach(period => {
+      const existingIndex = newRoster.findIndex(item => item.date === activeSlot.date && item.period === period);
+      if (existingIndex !== -1) {
+        const existing = newRoster[existingIndex];
+        const isPresent = existing.staff.includes(name);
+        if (allPresent) {
+          newRoster[existingIndex] = { ...existing, staff: existing.staff.filter(n => n !== name) };
+        } else if (!isPresent) {
+          newRoster[existingIndex] = { ...existing, staff: [...existing.staff, name] };
+        }
+      } else {
+        if (!allPresent) {
+          newRoster.push({
+            id: `temp-${Date.now()}-${period}`,
+            date: activeSlot.date,
+            period: period,
+            staff: [name]
+          });
+        }
+      }
+    });
+    
+    setRoster(newRoster);
+  };
+
   const removeStaffFromSlot = (e: React.MouseEvent, date: string, period: 'Manhã' | 'Tarde' | 'Noite', name: string) => {
     e.stopPropagation();
     setRoster(prev => prev.map(s => {
@@ -1476,12 +1534,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
       {activeSlot && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm animate-fadeIn">
-           <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] p-8 shadow-2xl border border-white/10">
+           <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-[2.5rem] p-8 shadow-2xl border border-white/10">
               <div className="flex justify-between items-start mb-6">
                  <div>
                     <h3 className="font-bold text-2xl text-slate-800 dark:text-white leading-none">{activeSlot.date}</h3>
-                    <p className={`text-xs font-black uppercase tracking-[0.2em] mt-2 ${activeSlot.period === 'Manhã' ? 'text-amber-600' : activeSlot.period === 'Tarde' ? 'text-sky-600' : 'text-purple-600'}`}>
-                      Plantão {activeSlot.period.toUpperCase()}
+                    <p className="text-[10px] uppercase font-black tracking-[0.2em] mt-2 text-slate-400">
+                      Gestão de Escala por Turnos
                     </p>
                  </div>
                  <button onClick={() => setActiveSlot(null)} className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 hover:text-rose-500 transition-all"><i className="fas fa-times"></i></button>
@@ -1490,26 +1548,80 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 <i className="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
                 <input value={modalSearch} onChange={e => setModalSearch(e.target.value)} placeholder="Pesquisar profissional..." className="w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-950 rounded-2xl text-sm font-bold border-none ring-2 ring-transparent focus:ring-indigo-500 text-slate-800 dark:text-white shadow-inner" />
               </div>
-               <div className="space-y-2 max-h-[350px] overflow-y-auto pr-2 custom-scrollbar">
+               <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
                  {staffCatalog
                    .filter(s => s.name.toLowerCase().includes(modalSearch.toLowerCase()))
                    .map(s => {
-                     const isSelected = roster.find(item => item.date === activeSlot.date && item.period === activeSlot.period)?.staff.includes(s.name);
+                     const inManha = roster.find(item => item.date === activeSlot.date && item.period === 'Manhã')?.staff.includes(s.name);
+                     const inTarde = roster.find(item => item.date === activeSlot.date && item.period === 'Tarde')?.staff.includes(s.name);
+                     const inNoite = roster.find(item => item.date === activeSlot.date && item.period === 'Noite')?.staff.includes(s.name);
+                     const isSelectedInActivePeriod = roster.find(item => item.date === activeSlot.date && item.period === activeSlot.period)?.staff.includes(s.name);
+
                      return (
-                       <button 
+                       <div 
                          key={s.id}
-                         onClick={() => updateSlot(s.name)}
-                         className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 transition-all ${isSelected ? 'bg-indigo-50 dark:bg-indigo-900/40 border-indigo-500 text-indigo-700 dark:text-indigo-300 shadow-sm' : 'bg-white dark:bg-slate-800 border-transparent hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-white'}`}
+                         className={`flex flex-col gap-3 p-4 rounded-2xl border-2 transition-all bg-white dark:bg-slate-800/40 ${isSelectedInActivePeriod ? 'border-indigo-500/40 bg-indigo-50/10 dark:bg-indigo-950/10' : 'border-slate-100 dark:border-slate-800/80'}`}
                        >
-                          <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'}`}>
-                            {s.name.substring(0, 2).toUpperCase()}
-                          </div>
-                          <div className="flex flex-col items-start">
-                            <span className="text-sm font-bold">{s.name}</span>
-                            <span className="text-[10px] opacity-50 uppercase font-black">{s.type}</span>
-                          </div>
-                          {isSelected && <i className="fas fa-check-circle ml-auto text-indigo-500"></i>}
-                       </button>
+                         <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                               <div className={`w-8 h-8 rounded-lg shrink-0 flex items-center justify-center font-bold text-xs ${isSelectedInActivePeriod ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'}`}>
+                                 {s.name.substring(0, 2).toUpperCase()}
+                               </div>
+                               <div className="flex flex-col items-start min-w-0">
+                                 <span className="text-xs font-black text-slate-800 dark:text-white truncate">{s.name}</span>
+                                 <span className="text-[9px] opacity-50 uppercase font-bold text-slate-400">{s.type}</span>
+                               </div>
+                            </div>
+                            {isSelectedInActivePeriod && (
+                              <span className="text-[8px] font-black uppercase text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded-sm shrink-0 border border-indigo-200 dark:border-indigo-800 animate-pulse">
+                                Ativo no {activeSlot.period}
+                              </span>
+                            )}
+                         </div>
+
+                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800/60">
+                           {/* Seleção por turno individual */}
+                           <div className="flex items-center gap-1">
+                             <button
+                               onClick={() => toggleRosterShift(s.name, 'Manhã')}
+                               className={`h-7 px-2.5 rounded-lg text-[9px] font-black flex items-center gap-1.5 transition-all uppercase ${inManha ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20' : 'bg-slate-50 dark:bg-slate-800 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                               title="Manhã"
+                             >
+                               <i className="fas fa-sun text-[8px]"></i> M
+                             </button>
+                             <button
+                               onClick={() => toggleRosterShift(s.name, 'Tarde')}
+                               className={`h-7 px-2.5 rounded-lg text-[9px] font-black flex items-center gap-1.5 transition-all uppercase ${inTarde ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20' : 'bg-slate-50 dark:bg-slate-800 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                               title="Tarde"
+                             >
+                               <i className="fas fa-cloud-sun text-[8px]"></i> T
+                             </button>
+                             <button
+                               onClick={() => toggleRosterShift(s.name, 'Noite')}
+                               className={`h-7 px-2.5 rounded-lg text-[9px] font-black flex items-center gap-1.5 transition-all uppercase ${inNoite ? 'bg-purple-500 text-white shadow-md shadow-purple-500/20' : 'bg-slate-50 dark:bg-slate-800 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                               title="Noite"
+                             >
+                               <i className="fas fa-moon text-[8px]"></i> N
+                             </button>
+                           </div>
+
+                           {/* Ações em lote */}
+                           <div className="flex items-center gap-1.5 justify-start sm:justify-end">
+                             <button
+                               onClick={() => applyMultiShifts(s.name, ['Manhã', 'Tarde'])}
+                               className={`h-7 px-2.5 rounded-lg text-[9px] font-black flex items-center gap-1 transition-all uppercase border ${inManha && inTarde ? 'bg-indigo-600 text-white border-transparent shadow-md shadow-indigo-600/20' : 'bg-white dark:bg-slate-800/80 text-slate-500 border-slate-200 dark:border-slate-700 hover:bg-slate-50'}`}
+                             >
+                               <i className="fas fa-user-friends text-[8px]"></i> Duo (M+T)
+                             </button>
+                             <button
+                               onClick={() => applyMultiShifts(s.name, ['Manhã', 'Tarde', 'Noite'])}
+                               className={`h-7 px-2.5 rounded-lg text-[9px] font-black flex items-center gap-1 transition-all uppercase border ${inManha && inTarde && inNoite ? 'bg-rose-600 text-white border-transparent shadow-md shadow-rose-600/20' : 'bg-white dark:bg-slate-800/80 text-slate-500 border-slate-200 dark:border-slate-700 hover:bg-slate-50'}`}
+                             >
+                               <i className="fas fa-layer-group text-[8px]"></i> Trio (3T)
+                             </button>
+                           </div>
+                         </div>
+                       </div>
                      );
                    })}
                  {staffCatalog.filter(s => s.name.toLowerCase().includes(modalSearch.toLowerCase())).length === 0 && (

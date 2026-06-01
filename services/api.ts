@@ -168,55 +168,121 @@ export const updateUserRole = async (userId: string, newRole: 'admin' | 'user') 
 export const fetchGlobalRoster = async (monthYear: string): Promise<DutyShift[]> => {
   const { data, error } = await supabase.from('roster').select('*').eq('month_year', monthYear);
   if (error) return [];
-  return (data || []).map((item: any): DutyShift => ({ id: item.id, date: item.date, period: item.period, staff: item.staff || [] }));
+  
+  const resultShifts: DutyShift[] = [];
+  
+  (data || []).forEach((row: any) => {
+    if (row.period === 'Dia') {
+      const manhaStaff = (row.staff || [])
+        .filter((name: string) => name.startsWith('M|'))
+        .map((name: string) => name.substring(2));
+      const tardeStaff = (row.staff || [])
+        .filter((name: string) => name.startsWith('T|'))
+        .map((name: string) => name.substring(2));
+        
+      const unPrefixed = (row.staff || [])
+        .filter((name: string) => !name.startsWith('M|') && !name.startsWith('T|') && !name.startsWith('N|'));
+      manhaStaff.push(...unPrefixed);
+
+      resultShifts.push({
+        id: `${row.id}|M`,
+        date: row.date,
+        period: 'Manhã',
+        staff: manhaStaff
+      });
+      resultShifts.push({
+        id: `${row.id}|T`,
+        date: row.date,
+        period: 'Tarde',
+        staff: tardeStaff
+      });
+    } else {
+      const noiteStaff = (row.staff || [])
+        .map((name: string) => name.startsWith('N|') ? name.substring(2) : name);
+      
+      resultShifts.push({
+        id: `${row.id}|N`,
+        date: row.date,
+        period: 'Noite',
+        staff: noiteStaff
+      });
+    }
+  });
+
+  return resultShifts;
 };
 
 export const saveGlobalRoster = async (monthYear: string, shifts: DutyShift[]) => {
-  console.log(`Salvando escala para ${monthYear}. Total de turnos: ${shifts.length}`);
+  console.log(`Salvando escala para ${monthYear}. Total de turnos recebidos: ${shifts.length}`);
   
   try {
-    // 1. Deletar escala existente para o mês
     const { error: deleteError } = await supabase.from('roster').delete().eq('month_year', monthYear);
     if (deleteError) {
       console.error("Erro ao deletar escala antiga:", deleteError);
       throw deleteError;
     }
 
-    // 2. Agrupar turnos por data e período para evitar duplicatas no banco
-    const groupedShifts: Record<string, string[]> = {};
+    const groupedShifts: Record<string, { Dia: string[], Noite: string[] }> = {};
+    
     shifts.forEach(s => {
-      if (s.staff.length === 0) return;
-      const key = `${s.date}|${s.period}`;
-      if (!groupedShifts[key]) {
-        groupedShifts[key] = [];
+      if (!s.staff || s.staff.length === 0) return;
+      
+      if (!groupedShifts[s.date]) {
+        groupedShifts[s.date] = { Dia: [], Noite: [] };
       }
-      // Adicionar nomes únicos
-      s.staff.forEach(name => {
-        if (!groupedShifts[key].includes(name)) {
-          groupedShifts[key].push(name);
-        }
-      });
+      
+      if (s.period === 'Manhã') {
+        s.staff.forEach(name => {
+          const prefName = `M|${name}`;
+          if (!groupedShifts[s.date].Dia.includes(prefName)) {
+            groupedShifts[s.date].Dia.push(prefName);
+          }
+        });
+      } else if (s.period === 'Tarde') {
+        s.staff.forEach(name => {
+          const prefName = `T|${name}`;
+          if (!groupedShifts[s.date].Dia.includes(prefName)) {
+            groupedShifts[s.date].Dia.push(prefName);
+          }
+        });
+      } else if (s.period === 'Noite') {
+        s.staff.forEach(name => {
+          const prefName = `N|${name}`;
+          if (!groupedShifts[s.date].Noite.includes(prefName)) {
+            groupedShifts[s.date].Noite.push(prefName);
+          }
+        });
+      }
     });
 
-    const payload = Object.entries(groupedShifts).map(([key, staff]) => {
-      const [date, period] = key.split('|');
-      return {
-        month_year: monthYear,
-        date,
-        period,
-        staff
-      };
+    const payload: any[] = [];
+    Object.entries(groupedShifts).forEach(([date, bins]) => {
+      if (bins.Dia.length > 0) {
+        payload.push({
+          month_year: monthYear,
+          date,
+          period: 'Dia',
+          staff: bins.Dia
+        });
+      }
+      if (bins.Noite.length > 0) {
+        payload.push({
+          month_year: monthYear,
+          date,
+          period: 'Noite',
+          staff: bins.Noite
+        });
+      }
     });
 
     if (payload.length === 0) {
-      console.log("Nenhum turno para salvar.");
+      console.log("Nenhum turno com profissionais para salvar.");
       return [];
     }
 
     console.log(`Enviando payload de ${payload.length} turnos para o Supabase...`);
 
-    // 3. Inserir novos turnos
-    const { data, error: insertError } = await supabase.from('roster').insert(payload).select();
+    const { error: insertError } = await supabase.from('roster').insert(payload);
     
     if (insertError) {
       console.error("Erro ao inserir novos turnos:", insertError);
@@ -224,7 +290,7 @@ export const saveGlobalRoster = async (monthYear: string, shifts: DutyShift[]) =
     }
 
     console.log("Escala salva com sucesso!");
-    return data;
+    return await fetchGlobalRoster(monthYear);
   } catch (err) {
     console.error("Erro fatal em saveGlobalRoster:", err);
     throw err;
@@ -232,6 +298,48 @@ export const saveGlobalRoster = async (monthYear: string, shifts: DutyShift[]) =
 };
 
 export const updateRosterShift = async (id: string, staff: string[]) => {
+  if (id && id.includes('|')) {
+    const parts = id.split('|');
+    const realId = parts[0];
+    const periodFlag = parts[1];
+    
+    const { data: row, error: fetchErr } = await supabase
+      .from('roster')
+      .select('*')
+      .eq('id', realId)
+      .single();
+      
+    if (fetchErr) {
+      console.error("Erro ao carregar turno para atualizar:", fetchErr);
+      throw fetchErr;
+    }
+    
+    if (row) {
+      const existingStaff: string[] = row.staff || [];
+      const cleanStaff = existingStaff.filter(name => {
+        if (periodFlag === 'M') return !name.startsWith('M|');
+        if (periodFlag === 'T') return !name.startsWith('T|');
+        if (periodFlag === 'N') return !name.startsWith('N|');
+        return true;
+      });
+      
+      const updatedPrefixed = staff.map(name => `${periodFlag}|${name}`);
+      const mergedStaff = [...cleanStaff, ...updatedPrefixed];
+      
+      const { data, error: updateErr } = await supabase
+        .from('roster')
+        .update({ staff: mergedStaff })
+        .eq('id', realId)
+        .select();
+        
+      if (updateErr) {
+        console.error("Erro ao salvar turno consolidado:", updateErr);
+        throw updateErr;
+      }
+      return data;
+    }
+  }
+
   const { data, error } = await supabase
     .from('roster')
     .update({ staff })

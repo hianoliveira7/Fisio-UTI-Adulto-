@@ -142,14 +142,6 @@ export const PROTOCOLS: ResourceItem[] = [
 
 export const QUICK_LINKS: ResourceItem[] = [
   {
-    title: "Sistema IS",
-    icon: "fas fa-desktop",
-    url: "https://app.redeis.com.br/neo/IS/#/",
-    category: "todos",
-    description: "Prontuário eletrônico",
-    theme: "blue"
-  },
-  {
     title: "Radiologia",
     icon: "fas fa-x-ray",
     url: "https://laudos.mobilemed.com.br/login",
