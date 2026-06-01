@@ -1,5 +1,8 @@
 import { GoogleGenAI, Type } from "@google/genai";
 
+// Configuração para aumentar o limite de tempo de execução do Vercel Serverless Function para 60 segundos
+export const maxDuration = 60;
+
 interface DutyShift {
   id: string;
   date: string;
