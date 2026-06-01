@@ -29,7 +29,9 @@ import {
   sendUserTask,
   fetchPasswordResetRequests,
   approvePasswordReset,
-  rejectPasswordReset
+  rejectPasswordReset,
+  fetchScaleLogsForAdmin,
+  markTaskAsRead
 } from '../services/api';
 import { parseSchedulePDF } from '../services/scheduleParser';
 import { toast } from 'sonner';
@@ -37,6 +39,11 @@ import { Announcement, DutyShift, DocumentItem, UserProfile, PasswordResetReques
 import { METAS_MOTORAS, METAS_RESPIRATORIAS, CONDUTAS_MOTORAS, CONDUTAS_RESPIRATORIAS } from '../constants';
 import ClinicalDashboard from './ClinicalDashboard';
 import UserManagementView from './UserManagementView';
+
+const cleanStaffName = (name: string): string => {
+  if (!name) return '';
+  return name.replace(/\s*\[.*?\]/g, '').trim();
+};
 
 interface Props {
   onBack: () => void;
@@ -89,6 +96,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const rosterFileInputRef = useRef<HTMLInputElement>(null);
   const [activeSlot, setActiveSlot] = useState<{date: string, period: 'Manhã'|'Tarde'|'Noite'} | null>(null);
   const [modalSearch, setModalSearch] = useState('');
+  const [scaleLogs, setScaleLogs] = useState<any[]>([]);
+  const [loadingScaleLogs, setLoadingScaleLogs] = useState(false);
 
   const [dashMonth, setDashMonth] = useState(new Date().getMonth());
   const [dashYear, setDashYear] = useState(new Date().getFullYear());
@@ -136,16 +145,32 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         fetchPasswordResetRequests()
       ]);
       
+      let scaleLogsRes: any[] = [];
+      if (currentUser) {
+        scaleLogsRes = await fetchScaleLogsForAdmin(currentUser.id);
+      }
+      
       setRealAnalytics(analyticsRes);
       setAnnouncements(announcementsRes || []);
       setProfiles(profilesRes || []);
       setRoster(rosterRes || []);
-      setStaffCatalog(staffRes || []);
+      
+      const approvedProfiles = (profilesRes || []).filter(p => p.is_approved) || [];
+      const mappedStaff = approvedProfiles
+        .map(p => ({
+          id: p.id,
+          name: p.full_name,
+          type: p.role === 'admin' ? 'Administrador' : (p.specialty || 'Fisioterapeuta')
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      setStaffCatalog(mappedStaff);
+
       setConductsList(conductsRes || []);
       setDocuments(documentsRes || []);
       setAuditedAdmissions(auditedRes || []);
       setGoalsList(goalsRes || []);
       setPasswordRequests(passwordRes || []);
+      setScaleLogs(scaleLogsRes || []);
       
     } catch (err) {
       console.error("Erro ao carregar dados admin:", err);
@@ -155,6 +180,17 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   };
 
   useEffect(() => { loadData(); }, [monthYearRoster, dashMonth, dashYear, dashPosto, currentTab, indicatorType]);
+
+  const markLogAsRead = async (logId: string) => {
+    try {
+      await markTaskAsRead(logId);
+      setScaleLogs(prev => prev.map(log => log.id === logId ? { ...log, is_read: true } : log));
+      toast.success("Notificação marcada como lida!");
+    } catch (err) {
+      console.error("Erro ao ler notificação:", err);
+      toast.error("Erro ao atualizar notificação");
+    }
+  };
 
   // Lógica de Auditoria Estendida
   const enrichedAuditedAdmissions = useMemo(() => {
@@ -371,9 +407,10 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     
     if (existingIndex !== -1) {
       const existing = newRoster[existingIndex];
-      const isRemoving = existing.staff.includes(name);
+      const existingMatchIndex = existing.staff.findIndex(n => cleanStaffName(n).toLowerCase() === name.toLowerCase());
+      const isRemoving = existingMatchIndex !== -1;
       const newStaff = isRemoving 
-        ? existing.staff.filter(n => n !== name) 
+        ? existing.staff.filter((_, idx) => idx !== existingMatchIndex) 
         : [...existing.staff, name];
       
       newRoster[existingIndex] = { ...existing, staff: newStaff };
@@ -984,6 +1021,64 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                </div>
             </header>
 
+             {/* PAINEL DE ALERTAS DE TROCAS DE PLANTÃO PARA O ADM */}
+             {scaleLogs && scaleLogs.length > 0 && (
+               <div className="bg-amber-500/5 dark:bg-amber-950/10 border-2 border-amber-500/20 rounded-[2rem] p-6 text-slate-800 dark:text-slate-100 flex flex-col gap-4 mb-6 animate-fadeIn">
+                 <div className="flex items-center justify-between gap-4">
+                   <div className="flex items-center gap-3">
+                     <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                       <i className="fas fa-exchange-alt"></i>
+                     </div>
+                     <div>
+                       <h4 className="font-bold text-sm">Notificações de Trocas e Anúncios</h4>
+                       <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Acompanhamento de alterações da escala</p>
+                     </div>
+                   </div>
+                   {scaleLogs.some(l => !l.is_read) && (
+                     <button 
+                       onClick={async () => {
+                         try {
+                           const unread = scaleLogs.filter(l => !l.is_read);
+                           for (const log of unread) {
+                             await markTaskAsRead(log.id);
+                           }
+                           setScaleLogs(prev => prev.map(log => ({ ...log, is_read: true })));
+                           toast.success("Todas as notificações marcadas como lidas!");
+                         } catch (err) {
+                           console.error(err);
+                         }
+                       }}
+                       className="px-4 py-2 bg-amber-500/20 text-amber-800 dark:text-amber-200 hover:bg-amber-500/30 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all"
+                     >
+                       Limpar Todas
+                     </button>
+                   )}
+                 </div>
+                 
+                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[220px] overflow-y-auto pr-2 custom-scrollbar">
+                   {scaleLogs.map(log => (
+                     <div key={log.id} className={`p-4 rounded-xl border flex items-center justify-between gap-4 transition-all ${log.is_read ? 'bg-slate-50/50 dark:bg-slate-800/10 border-slate-100 dark:border-slate-800 opacity-60' : 'bg-white dark:bg-slate-800 border-amber-200 dark:border-amber-900 shadow-xs'}`}>
+                       <div className="flex-1">
+                         <p className="text-xs font-bold">{log.message.replace('🔄 [ESCALA] ', '')}</p>
+                         <p className="text-[9px] text-slate-400 dark:text-slate-500 font-bold mt-1 uppercase">
+                           Recebido em: {new Date(log.created_at).toLocaleString('pt-BR')}
+                         </p>
+                       </div>
+                       
+                       {!log.is_read && (
+                         <button 
+                           onClick={() => markLogAsRead(log.id)}
+                           className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all whitespace-nowrap"
+                         >
+                           Marcar Lido
+                         </button>
+                       )}
+                     </div>
+                   ))}
+                 </div>
+               </div>
+             )}
+
             <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden min-h-[500px]">
                {rosterViewMode === 'lista' && (
                  <div className="overflow-x-auto">
@@ -1013,12 +1108,27 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                       return (
                                         <td key={p} onClick={() => setActiveSlot({ date: dateStr, period: p })} className="p-4 border-r last:border-r-0 dark:border-slate-800 min-w-[250px] cursor-pointer relative">
                                           <div className="flex flex-wrap gap-2 items-center">
-                                              {shift?.staff.map((name, idx) => (
-                                                <span key={`${name}-${idx}`} className="inline-flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 rounded-xl text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-sm animate-fadeIn group/tag hover:border-indigo-400 transition-all">
-                                                  {name.split(' ')[0]}
-                                                  <button onClick={(e) => removeStaffFromSlot(e, dateStr, p, name)} className="opacity-0 group-hover/tag:opacity-100 text-slate-400 hover:text-rose-500 transition-all"><i className="fas fa-times-circle"></i></button>
-                                                </span>
-                                              ))}
+                                              {shift?.staff.map((name, idx) => {
+                                                const isAnnounced = name.includes('[ANUNCIADO]');
+                                                const isSwap = name.includes('[SOLICITA_TROCA|');
+                                                let cardBorder = 'border-slate-100 dark:border-slate-700 hover:border-indigo-400';
+                                                let extraClass = '';
+                                                if (isAnnounced) {
+                                                  cardBorder = 'border-amber-300 dark:border-amber-800 bg-amber-50/30 dark:bg-amber-950/20';
+                                                  extraClass = 'text-amber-800 dark:text-amber-300';
+                                                } else if (isSwap) {
+                                                  cardBorder = 'border-purple-300 dark:border-purple-800 bg-purple-50/30 dark:bg-purple-950/20';
+                                                  extraClass = 'text-purple-800 dark:text-purple-300';
+                                                }
+                                                return (
+                                                  <span key={`${name}-${idx}`} className={`inline-flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800 border-2 ${cardBorder} rounded-xl text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-sm animate-fadeIn group/tag transition-all ${extraClass}`}>
+                                                    {cleanStaffName(name).split(' ')[0]}
+                                                    {isAnnounced && <i className="fas fa-bullhorn text-amber-500 animate-pulse text-[10px]" title="Anunciado para doação/troca"></i>}
+                                                    {isSwap && <i className="fas fa-exchange-alt text-purple-500 animate-pulse text-[10px]" title="Proposta de troca ativa"></i>}
+                                                    <button onClick={(e) => removeStaffFromSlot(e, dateStr, p, name)} className="opacity-0 group-hover/tag:opacity-100 text-slate-400 hover:text-rose-500 transition-all"><i className="fas fa-times-circle"></i></button>
+                                                  </span>
+                                                );
+                                              })}
                                               <div className="w-10 h-10 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-300 dark:text-slate-600 hover:border-indigo-400 hover:text-indigo-500 transition-all bg-transparent group-hover:bg-slate-50/50">
                                                 <i className="fas fa-plus"></i>
                                               </div>
@@ -1138,7 +1248,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                             })}
                          </div>
                        )
-                    })}
+                     })}
                   </div>
                )}
             </div>
@@ -1148,45 +1258,33 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         {currentTab === 'ajustes' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 animate-fadeIn pb-20">
              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col">
-                <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-user-md text-indigo-500"></i> Profissionais</h3>
-                <div className="space-y-4">
-                   <div className="flex flex-col gap-2">
-                      <input 
-                        value={newStaffName} 
-                        onChange={e => setNewStaffName(e.target.value)} 
-                        placeholder="Nome do profissional..." 
-                        className="w-full bg-slate-50 dark:bg-slate-800 p-3 rounded-xl text-sm border-none outline-none focus:ring-2 focus:ring-indigo-500" 
-                      />
-                      <div className="flex gap-2">
-                        <select 
-                          value={newStaffType} 
-                          onChange={e => setNewStaffType(e.target.value as any)} 
-                          className="flex-1 bg-slate-50 dark:bg-slate-800 p-3 rounded-xl text-sm border-none outline-none focus:ring-2 focus:ring-indigo-500"
-                        >
-                           <option value="medico">Médico</option>
-                           <option value="enfermeiro">Enfermeiro</option>
-                        </select>
-                        <button 
-                          onClick={async () => { 
-                             if(newStaffName) { 
-                               await addStaffToCatalog(newStaffName, newStaffType); 
-                               setNewStaffName('');
-                               loadData(); 
-                             }
-                          }} 
-                          className="bg-indigo-600 text-white px-5 rounded-xl hover:bg-indigo-700 transition-all"
-                        >
-                          <i className="fas fa-plus"></i>
-                        </button>
-                      </div>
+                <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-user-md text-indigo-500"></i> Profissionais (Escala)</h3>
+                <div className="space-y-4 flex flex-col h-full justify-between">
+                   <div className="p-4 bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40 rounded-2xl">
+                     <p className="text-xs text-indigo-700 dark:text-indigo-400 font-bold leading-relaxed">
+                       <i className="fas fa-info-circle mr-1"></i> Os profissionais da escala mensal são sincronizados automaticamente a partir de todos os usuários cadastrados e aprovados no sistema.
+                     </p>
+                     <button
+                       onClick={() => setCurrentTab('usuarios')}
+                       className="mt-3 w-full py-2.5 bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-700 transition-all text-center flex items-center justify-center gap-2"
+                     >
+                       <i className="fas fa-users-cog"></i> Gerenciar Usuários
+                     </button>
                    </div>
-                   <div className="flex-1 max-h-72 overflow-y-auto space-y-2 pr-1 custom-scrollbar mt-4">
+                   
+                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mt-2">Profissionais Ativos ({staffCatalog.length})</p>
+                   <div className="flex-1 max-h-56 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                       {staffCatalog.map(s => (
                         <div key={s.id} className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
-                           <span className="text-xs font-bold">{s.name} <span className="opacity-50 font-medium ml-1">({s.type})</span></span>
-                           <button onClick={async () => { if(confirm("Remover?")) { await removeStaffFromCatalog(s.id); loadData(); } }} className="text-rose-400 hover:text-rose-600 transition-colors"><i className="fas fa-times-circle"></i></button>
+                           <span className="text-xs font-bold text-slate-800 dark:text-white">{s.name} <span className="opacity-50 font-medium ml-1">({s.type})</span></span>
+                           <span className="text-[8px] font-black uppercase bg-emerald-500/10 text-emerald-600 px-2 py-0.5 rounded-md flex items-center gap-1"><i className="fas fa-check text-[7px]"></i>Ativo</span>
                         </div>
                       ))}
+                      {staffCatalog.length === 0 && (
+                        <div className="text-center py-6 text-slate-400">
+                          <p className="text-xs font-bold">Nenhum profissional aprovado.</p>
+                        </div>
+                      )}
                    </div>
                 </div>
              </div>

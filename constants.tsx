@@ -80,6 +80,14 @@ export const MAIN_TOOLS: ResourceItem[] = [
     theme: "blue"
   },
   {
+    title: "Controle de UTI",
+    icon: "fas fa-list-ol",
+    url: "https://docs.google.com/forms/d/e/1FAIpQLScZ-zbn6fA35I5rVpTVui6xS450Im3o3fOQRRfABREwIUe7GA/viewform?usp=sharing&ouid=113951154173052501199",
+    category: "todos",
+    description: "indicadores",
+    theme: "blue"
+  },
+  {
     title: "Notificações",
     icon: "fas fa-exclamation-circle",
     url: "https://docs.google.com/forms/d/e/1FAIpQLSdz4eayobATZ9ruMiNeXLp8Zfh6l2tVu3nPJb81SrtW5bZ8OA/viewform",
@@ -178,16 +186,7 @@ export const EVOLUTION_LINKS: ResourceItem[] = [
   }
 ];
 
-export const ATTENDANCE_LINKS: ResourceItem[] = [
-  {
-    title: "Controle UTI",
-    icon: "fas fa-list-ol",
-    url: "#",
-    category: "controle",
-    description: "Checklist Assistencial",
-    theme: "blue"
-  }
-];
+export const ATTENDANCE_LINKS: ResourceItem[] = [];
 
 export const STATION_LINKS = [
   { name: "Posto 1", url: "#" },

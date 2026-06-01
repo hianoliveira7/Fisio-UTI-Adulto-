@@ -1,4 +1,4 @@
-const url = process.env.VITE_SUPABASE_URL + '/rest/v1/admissions?select=*&limit=1';
+const url = process.env.VITE_SUPABASE_URL + '/rest/v1/roster?select=*&limit=1';
 fetch(url, {
   headers: {
     apikey: process.env.VITE_SUPABASE_ANON_KEY,

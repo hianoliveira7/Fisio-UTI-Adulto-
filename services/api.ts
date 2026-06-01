@@ -114,14 +114,46 @@ export const rejectUser = async (userId: string) => {
 };
 
 export const deleteUser = async (userId: string) => {
-  // 1. Unlink clinical records and tasks to avoid foreign key violations
-  // We set these to null so the data remains but isn't tied to a deleted ID
-  await supabase.from('admissions').update({ created_by: null }).eq('created_by', userId);
-  await supabase.from('evolutions').update({ created_by: null }).eq('created_by', userId);
-  await supabase.from('user_tasks').update({ sender_id: null }).eq('sender_id', userId);
-  await supabase.from('user_tasks').update({ recipient_id: null }).eq('recipient_id', userId);
-  await supabase.from('announcements').update({ created_by: null }).eq('created_by', userId);
-  
+  // 1. Unlink clinical records and tasks to avoid foreign key violations.
+  // We use separate try/catch blocks for each update so that if a table lacks a specific column
+  // (such as 'created_by' in evolutions or announcements), it won't crash the entire deletion flow.
+  try {
+    await supabase.from('admissions').update({ created_by: null }).eq('created_by', userId);
+  } catch (e) {
+    console.warn("Could not nullify admissions.created_by:", e);
+  }
+
+  try {
+    await supabase.from('user_tasks').update({ sender_id: null }).eq('sender_id', userId);
+  } catch (e) {
+    console.warn("Could not nullify user_tasks.sender_id:", e);
+  }
+
+  try {
+    await supabase.from('user_tasks').update({ recipient_id: null }).eq('recipient_id', userId);
+  } catch (e) {
+    console.warn("Could not nullify user_tasks.recipient_id:", e);
+  }
+
+  // Clear or dissociate chat and private messages to satisfy possible foreign keys
+  try {
+    await supabase.from('chat_messages').delete().eq('sender_id', userId);
+  } catch (e) {
+    console.warn("Could not clear chat_messages:", e);
+  }
+
+  try {
+    await supabase.from('private_messages').delete().eq('sender_id', userId);
+  } catch (e) {
+    console.warn("Could not clear private_messages (sender):", e);
+  }
+
+  try {
+    await supabase.from('private_messages').delete().eq('recipient_id', userId);
+  } catch (e) {
+    console.warn("Could not clear private_messages (recipient):", e);
+  }
+
   // 2. Finally delete the profile
   const { error } = await supabase.from('profiles').delete().eq('id', userId);
   if (error) throw error;
@@ -196,6 +228,71 @@ export const saveGlobalRoster = async (monthYear: string, shifts: DutyShift[]) =
   } catch (err) {
     console.error("Erro fatal em saveGlobalRoster:", err);
     throw err;
+  }
+};
+
+export const updateRosterShift = async (id: string, staff: string[]) => {
+  const { data, error } = await supabase
+    .from('roster')
+    .update({ staff })
+    .eq('id', id)
+    .select();
+  if (error) {
+    console.error("Erro ao atualizar turno da escala:", error);
+    throw error;
+  }
+  return data;
+};
+
+export const notifyAdminsAboutSwap = async (senderName: string, message: string) => {
+  try {
+    const { data: profiles, error } = await supabase
+      .from('profiles')
+      .select('id, role')
+      .eq('role', 'admin');
+    
+    if (error) {
+      console.error("Erro ao carregar administradores para enviar notificação:", error);
+      return;
+    }
+    
+    if (profiles && profiles.length > 0) {
+      const inserts = profiles.map(admin => ({
+        sender_id: null,
+        sender_name: senderName,
+        sender_role: 'system',
+        recipient_id: admin.id,
+        message: `🔄 [ESCALA] ${message}`,
+        is_read: false
+      }));
+      
+      const { error: insertError } = await supabase.from('user_tasks').insert(inserts);
+      if (insertError) {
+        console.error("Erro ao registrar tarefas/notificações de troca de escala:", insertError);
+      }
+    }
+  } catch (err) {
+    console.error("Erro fatal ao notificar admins:", err);
+  }
+};
+
+export const fetchScaleLogsForAdmin = async (adminId: string): Promise<any[]> => {
+  try {
+    const { data, error } = await supabase
+      .from('user_tasks')
+      .select('*')
+      .eq('recipient_id', adminId)
+      .like('message', '🔄 [ESCALA]%')
+      .order('created_at', { ascending: false });
+    
+    if (error) {
+      console.error("Erro ao carregar avisos de escala:", error);
+      return [];
+    }
+    return data || [];
+  } catch (err) {
+    console.error("Erro fatal ao carregar avisos de escala:", err);
+    return [];
   }
 };
 
