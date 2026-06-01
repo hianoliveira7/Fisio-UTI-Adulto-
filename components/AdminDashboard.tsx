@@ -384,6 +384,9 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         const matchedShifts = parsedShifts.map(shift => ({
           ...shift,
           staff: shift.staff.map(name => {
+            if (name.toLowerCase().includes("extra") || name.includes("[EXTRA]")) {
+              return name;
+            }
             const normName = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
             // Tenta encontrar um match exato ou parcial
             const match = normalizedProfiles.find(p => 
@@ -1183,9 +1186,13 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                               {shift?.staff.map((name, idx) => {
                                                 const isAnnounced = name.includes('[ANUNCIADO]');
                                                 const isSwap = name.includes('[SOLICITA_TROCA|');
+                                                const isExtra = name.toLowerCase().includes('extra') || name.includes('[EXTRA]');
                                                 let cardBorder = 'border-slate-100 dark:border-slate-700 hover:border-indigo-400';
                                                 let extraClass = '';
-                                                if (isAnnounced) {
+                                                if (isExtra) {
+                                                  cardBorder = 'border-rose-300 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/25 border-dashed';
+                                                  extraClass = 'text-rose-700 dark:text-rose-300';
+                                                } else if (isAnnounced) {
                                                   cardBorder = 'border-amber-300 dark:border-amber-800 bg-amber-50/30 dark:bg-amber-950/20';
                                                   extraClass = 'text-amber-800 dark:text-amber-300';
                                                 } else if (isSwap) {
@@ -1194,7 +1201,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                                 }
                                                 return (
                                                   <span key={`${name}-${idx}`} className={`inline-flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800 border-2 ${cardBorder} rounded-xl text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-sm animate-fadeIn group/tag transition-all ${extraClass}`}>
-                                                    {cleanStaffName(name).split(' ')[0]}
+                                                    {cleanStaffName(name).split(' ')[0]} {isExtra && <span className="text-[9px] font-black uppercase text-rose-500 tracking-wider">Extra</span>}
                                                     {isAnnounced && <i className="fas fa-bullhorn text-amber-500 animate-pulse text-[10px]" title="Anunciado para doação/troca"></i>}
                                                     {isSwap && <i className="fas fa-exchange-alt text-purple-500 animate-pulse text-[10px]" title="Proposta de troca ativa"></i>}
                                                     <button onClick={(e) => removeStaffFromSlot(e, dateStr, p, name)} className="opacity-0 group-hover/tag:opacity-100 text-slate-400 hover:text-rose-500 transition-all"><i className="fas fa-times-circle"></i></button>
@@ -1256,11 +1263,16 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                               <span className="uppercase text-[6px] font-black truncate">{p}</span>
                                            </div>
                                            <div className="flex flex-wrap gap-0.5">
-                                              {s?.staff.map((name, idx) => (
-                                                <div key={`${name}-${idx}`} className="w-4 h-4 rounded bg-white dark:bg-slate-800 text-[7px] flex items-center justify-center border border-slate-200 dark:border-slate-700 font-bold shadow-xs truncate text-slate-800 dark:text-white" title={name}>
-                                                   {name.substring(0, 1)}
-                                                </div>
-                                              ))}
+                                              {s?.staff.map((name, idx) => {
+                                                const isExtra = name.toLowerCase().includes('extra') || name.includes('[EXTRA]');
+                                                const bgCol = isExtra ? 'bg-rose-500 text-white shadow-xs' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-white';
+                                                const borderCol = isExtra ? 'border-rose-400 dark:border-rose-600' : 'border-slate-200 dark:border-slate-700';
+                                                return (
+                                                  <div key={`${name}-${idx}`} className={`w-4 h-4 rounded text-[7px] flex items-center justify-center border font-bold shadow-xs truncate ${bgCol} ${borderCol}`} title={name}>
+                                                     {isExtra ? 'E' : name.substring(0, 1)}
+                                                  </div>
+                                                );
+                                              })}
                                               {(s?.staff.length || 0) === 0 && <div className="w-4 h-4 rounded border border-dashed border-current opacity-30 flex items-center justify-center"><i className="fas fa-plus text-[5px]"></i></div>}
                                            </div>
                                         </div>
@@ -1308,11 +1320,15 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                        <span className="text-[8px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-tighter">{p}</span>
                                     </div>
                                     <div className="space-y-1">
-                                       {s?.staff.map((name, idx) => (
-                                         <div key={`${name}-${idx}`} className="text-[9px] font-bold bg-white dark:bg-slate-800 p-1 rounded-lg shadow-sm border border-slate-100 dark:border-slate-700 truncate text-slate-800 dark:text-white" title={name}>
-                                            {name.split(' ')[0]}
-                                         </div>
-                                       ))}
+                                       {s?.staff.map((name, idx) => {
+                                         const isExtra = name.toLowerCase().includes('extra') || name.includes('[EXTRA]');
+                                         const bgCol = isExtra ? 'bg-rose-50/55 dark:bg-rose-950/25 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-900/60 border-dashed' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-white border-slate-100 dark:border-slate-700';
+                                         return (
+                                           <div key={`${name}-${idx}`} className={`text-[9px] font-bold p-1 rounded-lg shadow-sm border truncate ${bgCol}`} title={name}>
+                                              {cleanStaffName(name).split(' ')[0]} {isExtra && <span className="text-[8px] font-black uppercase text-rose-500">(Extra)</span>}
+                                           </div>
+                                         );
+                                       })}
                                        <div className="py-1 text-center text-slate-300 dark:text-slate-600"><i className="fas fa-plus-circle text-[10px]"></i></div>
                                     </div>
                                  </div>
