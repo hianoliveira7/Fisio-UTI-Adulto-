@@ -8,7 +8,7 @@ import { DutyShift } from '../types';
 // Configure PDF.js worker
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
-export async function parseSchedulePDF(file: File, month: number, year: number): Promise<DutyShift[]> {
+export async function parseSchedulePDF(file: File, month: number, year: number, validStaffNames?: string[]): Promise<DutyShift[]> {
   const arrayBuffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
   
@@ -44,10 +44,10 @@ export async function parseSchedulePDF(file: File, month: number, year: number):
     if (img) images.push(img);
   });
 
-  return await interpretScheduleWithAI(images, month, year);
+  return await interpretScheduleWithAI(images, month, year, validStaffNames);
 }
 
-async function interpretScheduleWithAI(images: string[], month: number, year: number): Promise<DutyShift[]> {
+async function interpretScheduleWithAI(images: string[], month: number, year: number, validStaffNames?: string[]): Promise<DutyShift[]> {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
   
   const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(year, month));
@@ -55,12 +55,29 @@ async function interpretScheduleWithAI(images: string[], month: number, year: nu
   console.log(`Iniciando interpretação da escala com IA (Multimodal) para ${monthName} de ${year}...`);
   console.log(`Enviando ${images.length} imagens para a IA.`);
 
+  let staffMappingContext = "";
+  if (validStaffNames && validStaffNames.length > 0) {
+    staffMappingContext = `
+    LISTA OFICIAL DE FISIOTERAPEUTAS CADASTRADOS NO SISTEMA:
+    ${JSON.stringify(validStaffNames)}
+
+    REGRA CRÍTICA DE ASSOCIAÇÃO:
+    Para cada nome identificado na tabela ou imagem da escala do PDF:
+    - Você DEVE compará-lo e associá-lo a um dos nomes da LISTA OFICIAL acima. 
+    - No JSON final de saída, substitua o nome encontrado pelo NOME EXATO contido na lista oficial se houver uma correspondência viável.
+    - Considere abreviações (ex: "Fco. Carvalho", "Lucas G."), apelidos, ou a omissão de sobrenomes do meio. Mapeie de forma inteligente para que o nome retornado seja igual à lista oficial.
+    - Se o nome na escala não tiver qualquer similaridade plausível com nenhum profissional da lista ou você tiver certeza absoluta de que é um terceiro não cadastrado, retorne o nome lido no PDF.
+    `;
+  }
+
   const prompt = `
     Você é um assistente especializado em extrair escalas de trabalho de fisioterapeutas do Hospital Geral de Palmas (HGP) - UTI Adulto.
     As imagens em anexo são páginas de um PDF contendo a escala do mês de ${monthName} de ${year}.
     
     Sua tarefa é analisar visualmente as tabelas e converter os dados em um formato JSON estruturado.
     
+    ${staffMappingContext}
+
     MAPEAMENTO DE CÓDIGOS DE PLANTÃO:
     - "M" ou "MT": O profissional trabalha de manhã e à tarde. Gere DUAS entradas (uma para "Manhã" e uma para "Tarde").
     - "T": O profissional trabalha à tarde. Gere UMA entrada para "Tarde".

@@ -98,6 +98,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [modalSearch, setModalSearch] = useState('');
   const [scaleLogs, setScaleLogs] = useState<any[]>([]);
   const [loadingScaleLogs, setLoadingScaleLogs] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   const [dashMonth, setDashMonth] = useState(new Date().getMonth());
   const [dashYear, setDashYear] = useState(new Date().getFullYear());
@@ -357,6 +358,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     }
   };
 
+  const handleClearRoster = () => {
+    setRoster([]);
+    setShowClearConfirm(false);
+    toast.success("Todos os profissionais foram removidos desta escala localmente! Clique em 'Salvar' para gravar no banco.", { duration: 5000 });
+  };
+
   const handleUploadRoster = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -365,7 +372,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     const toastId = toast.loading("Processando PDF da escala...");
     
     try {
-      const parsedShifts = await parseSchedulePDF(file, currentMonth, currentYear);
+      const validNames = (profiles || []).map(p => p.full_name);
+      const parsedShifts = await parseSchedulePDF(file, currentMonth, currentYear, validNames);
       if (parsedShifts.length > 0) {
         // Correlacionar nomes do PDF com perfis de usuários existentes
         const normalizedProfiles = profiles.map(p => ({
@@ -1067,6 +1075,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                     className="hidden" 
                   />
                   <button 
+                    onClick={() => setShowClearConfirm(true)}
+                    className="px-6 py-3 bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 rounded-2xl font-bold text-xs uppercase shadow-sm hover:bg-rose-100 dark:hover:bg-rose-950/40 transition-all flex items-center gap-2 font-sans tracking-widest"
+                  >
+                     <i className="fas fa-trash-alt"></i> Limpar Tudo
+                  </button>
+                  <button 
                     onClick={() => rosterFileInputRef.current?.click()} 
                     disabled={isUploadingRoster} 
                     className="px-6 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-2xl font-bold text-xs uppercase shadow-sm hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center gap-2 disabled:opacity-50 font-sans tracking-widest border border-slate-200 dark:border-slate-700"
@@ -1530,6 +1544,38 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                   </div>
               </div>
           </div>
+      )}
+
+      {showClearConfirm && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-sm rounded-[2.5rem] p-8 shadow-2xl border border-rose-500/10 text-center">
+            <div className="w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-500 flex items-center justify-center mx-auto mb-5 text-2xl">
+              <i className="fas fa-exclamation-triangle"></i>
+            </div>
+            <h3 className="font-bold text-xl text-slate-800 dark:text-white mb-2">Esvaziar Escala?</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 font-semibold">
+              Esta ação removerá todos os profissionais inseridos na escala do mês de <span className="font-bold text-rose-500">{monthName(currentMonth)} {currentYear}</span> localmente.
+              <br/><br/>
+              Para gravar e consolidar esta alteração no banco de dados, você precisará clicar em <span className="font-bold">Salvar</span> depois.
+            </p>
+            <div className="flex gap-3 justify-center">
+              <button 
+                type="button"
+                onClick={() => setShowClearConfirm(false)}
+                className="px-5 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-slate-200 transition-all font-sans"
+              >
+                Cancelar
+              </button>
+              <button 
+                type="button"
+                onClick={handleClearRoster}
+                className="px-5 py-3 bg-rose-600 text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-rose-700 shadow-lg shadow-rose-600/20 transition-all font-sans"
+              >
+                Limpar Tudo
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {activeSlot && (
