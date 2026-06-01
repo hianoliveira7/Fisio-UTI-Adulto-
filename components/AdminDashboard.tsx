@@ -644,9 +644,35 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
                 <div className="flex items-center gap-4 bg-white dark:bg-slate-900 p-3 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
                   <div className="flex items-center gap-2">
-                    <button onClick={() => setDashMonth(prev => prev === 0 ? 11 : prev - 1)} className="w-8 h-8 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-400 transition-colors"><i className="fas fa-chevron-left"></i></button>
+                    <button 
+                      onClick={() => {
+                        setDashMonth(prev => {
+                          if (prev === 0) {
+                            setDashYear(y => y - 1);
+                            return 11;
+                          }
+                          return prev - 1;
+                        });
+                      }} 
+                      className="w-8 h-8 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-400 transition-colors"
+                    >
+                      <i className="fas fa-chevron-left"></i>
+                    </button>
                     <span className="text-[10px] font-black uppercase tracking-widest min-w-[100px] text-center text-slate-800 dark:text-slate-200">{monthName(dashMonth)}</span>
-                    <button onClick={() => setDashMonth(prev => prev === 11 ? 0 : prev + 1)} className="w-8 h-8 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-400 transition-colors"><i className="fas fa-chevron-right"></i></button>
+                    <button 
+                      onClick={() => {
+                        setDashMonth(prev => {
+                          if (prev === 11) {
+                            setDashYear(y => y + 1);
+                            return 0;
+                          }
+                          return prev + 1;
+                        });
+                      }} 
+                      className="w-8 h-8 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-400 transition-colors"
+                    >
+                      <i className="fas fa-chevron-right"></i>
+                    </button>
                   </div>
                   <div className="h-6 w-px bg-slate-100 dark:bg-slate-700"></div>
                   <select 
@@ -654,7 +680,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                     onChange={e => setDashYear(parseInt(e.target.value))}
                     className="bg-transparent text-[10px] font-black outline-none border-none text-slate-500"
                   >
-                    {[2023, 2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+                    {[2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030].map(y => <option key={y} value={y}>{y}</option>)}
                   </select>
                 </div>
               </div>
@@ -1037,8 +1063,17 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                   <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-inner">
                     <button 
                       onClick={() => {
-                        if(rosterViewMode === 'semana') setWeekOffset(prev => prev - 1);
-                        else setCurrentMonth(prev => prev === 0 ? 11 : prev - 1);
+                        if(rosterViewMode === 'semana') {
+                          setWeekOffset(prev => prev - 1);
+                        } else {
+                          setCurrentMonth(prev => {
+                            if (prev === 0) {
+                              setCurrentYear(y => y - 1);
+                              return 11;
+                            }
+                            return prev - 1;
+                          });
+                        }
                       }} 
                       className="w-10 h-10 rounded-lg hover:bg-white dark:hover:bg-slate-800 transition-all flex items-center justify-center text-slate-500 dark:text-slate-400"
                     >
@@ -1061,8 +1096,17 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                     </h3>
                     <button 
                       onClick={() => {
-                        if(rosterViewMode === 'semana') setWeekOffset(prev => prev + 1);
-                        else setCurrentMonth(prev => prev === 11 ? 0 : prev + 1);
+                        if(rosterViewMode === 'semana') {
+                          setWeekOffset(prev => prev + 1);
+                        } else {
+                          setCurrentMonth(prev => {
+                            if (prev === 11) {
+                              setCurrentYear(y => y + 1);
+                              return 0;
+                            }
+                            return prev + 1;
+                          });
+                        }
                       }} 
                       className="w-10 h-10 rounded-lg hover:bg-white dark:hover:bg-slate-800 transition-all flex items-center justify-center text-slate-500 dark:text-slate-400"
                     >

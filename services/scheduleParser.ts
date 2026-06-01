@@ -81,11 +81,12 @@ async function interpretScheduleWithAI(images: string[], month: number, year: nu
     Sua missão é realizar uma leitura visual extremamente rigorosa, linha por linha (da esquerda para a direita) e seção por seção (do Posto 1 ao Posto 5).
     NÃO PULE OU OMITA NENHUM PROFISSIONAL E NENHUM DIA DE TRABALHO.
 
-    ALERTA DE SEGURANÇA E PRECISÃO - ERRO DE COPY-PASTE DE DIAS DA SEMANA NO PDF:
-    - ATENÇÃO: As letras dos dias da semana (S, S, D, S, T, Q, Q, etc.) na primeira linha de cabeçalho de cada tabela nos POSTOS 2, 3, 4 e 5 foram copiadas incorretamente do mês anterior (maio de 2026, que começava numa sexta-feira) pelo criador do PDF. Apenas o POSTO 1 possui o cabeçalho de dias da semana correto para Junho de 2026.
-    - Você DEVE IGNORAR COMPLETAMENTE as letras dos dias da semana na primeira linha de cabeçalho de todas as tabelas! 
-    - Baseie-se UNICAMENTE e EXCLUSIVAMENTE nos números dos dias (1, 2, 3... até 31) impressos na linha de números abaixo delas.
-    - A coluna número 1 é sempre o dia 1 do mês, a coluna número 2 é sempre o dia 2, etc. Conte as colunas verticalmente de forma ultra-precisa a partir do número da coluna (1 a 31), de modo que um plantão em uma dada coluna numérica seja atribuído exatamente àquele número de dia! Nunca desalinhe temporalmente os plantões de nenhum profissional.
+    ALERTA DE SEGURANÇA E PRECISÃO DETECTADO - IGNORE AS LETRAS DOS DIAS DA SEMANA:
+    - ATENÇÃO: Os cabeçalhos com as letras dos dias da semana (D, S, T, Q, Q, S, S, etc.) no topo das tabelas de escalas do hospital costumam conter erros de cópia e cola de meses anteriores. 
+    - Por este motivo, você DEVE IGNORAR COMPLETAMENTE as letras dos dias da semana de todas as tabelas! 
+    - Baseie-se UNICAMENTE e EXCLUSIVAMENTE nos números das colunas correspondentes aos dias (1, 2, 3... até 31) impressos na linha de números.
+    - A coluna de número 1 representa sempre e invariavelmente o dia 1 do mês de ${monthName} de ${year}, a coluna número 2 representa o dia 2, a coluna número 15 representa o dia 15, e assim por diante.
+    - Associe cada código de plantão lido verticalmente de forma ultra-precisa ao respectivo número da coluna (1 a 31). Nunca mude, desalinhe, desloque ou atrase cronologicamente os plantões de nenhum profissional por tentar alinhar com as letras dos dias da semana! As colunas de números são a única verdade absoluta da escala.
 
     ATENÇÃO CRÍTICA AO POSTO 5 (MUITO IMPORTANTE - PRIORIDADE MÁXIMA):
     - O POSTO 5 (que geralmente contém as profissionais ISABELLA FONTES MILHOMEM BUENO, DANIELLE LOPES ARAÚJO, EDILEUZA VEZETIV DA SILVA SOUZA, JULIANA MAGALHAES ARAGÃO) está localizado na parte inferior da tabela. 

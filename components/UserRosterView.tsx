@@ -344,9 +344,35 @@ const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {
                 <button onClick={() => setViewMode('lista')} className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'lista' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400'}`}>Lista</button>
             </div>
             <div className="flex items-center gap-4 bg-white dark:bg-slate-800 p-2 rounded-2xl border shadow-sm">
-                <button onClick={() => setCurrentMonth(prev => prev === 0 ? 11 : prev - 1)} className="w-10 h-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"><i className="fas fa-chevron-left text-slate-400"></i></button>
+                <button 
+                  onClick={() => {
+                    setCurrentMonth(prev => {
+                      if (prev === 0) {
+                        setCurrentYear(y => y - 1);
+                        return 11;
+                      }
+                      return prev - 1;
+                    });
+                  }} 
+                  className="w-10 h-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                >
+                  <i className="fas fa-chevron-left text-slate-400"></i>
+                </button>
                 <span className="text-[10px] font-black uppercase tracking-widest min-w-[120px] text-center">{monthName} {currentYear}</span>
-                <button onClick={() => setCurrentMonth(prev => prev === 11 ? 0 : prev + 1)} className="w-10 h-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"><i className="fas fa-chevron-right text-slate-400"></i></button>
+                <button 
+                  onClick={() => {
+                    setCurrentMonth(prev => {
+                      if (prev === 11) {
+                        setCurrentYear(y => y + 1);
+                        return 0;
+                      }
+                      return prev + 1;
+                    });
+                  }} 
+                  className="w-10 h-10 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                >
+                  <i className="fas fa-chevron-right text-slate-400"></i>
+                </button>
             </div>
         </div>
       </div>
