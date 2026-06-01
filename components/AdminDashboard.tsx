@@ -402,9 +402,10 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
       } else {
         toast.error("Não foi possível identificar plantões no PDF.", { id: toastId });
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Erro ao processar PDF:", error);
-      toast.error("Erro ao processar PDF. Verifique o formato do arquivo.", { id: toastId });
+      const msg = error?.message || "Erro ao processar PDF. Verifique o formato do arquivo.";
+      toast.error(msg, { id: toastId, duration: 6000 });
     } finally {
       setIsUploadingRoster(false);
       if (rosterFileInputRef.current) rosterFileInputRef.current.value = '';

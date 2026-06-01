@@ -48,7 +48,11 @@ export async function parseSchedulePDF(file: File, month: number, year: number, 
 }
 
 async function interpretScheduleWithAI(images: string[], month: number, year: number, validStaffNames?: string[]): Promise<DutyShift[]> {
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error("A chave de API (GEMINI_API_KEY) não está configurada nas variáveis de ambiente do seu projeto no Vercel. Acesse o painel do Vercel, vá em Settings -> Environment Variables, adicione GEMINI_API_KEY e faça um novo deploy para aplicar.");
+  }
+  const ai = new GoogleGenAI({ apiKey });
   
   const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(year, month));
   
