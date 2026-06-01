@@ -314,7 +314,17 @@ const App: React.FC = () => {
       if (error) {
         console.error('Error loading messages:', error);
       } else {
-        setChatMessages(data || []);
+        const formatted = (data || []).map(m => {
+          if (m.message && m.message.startsWith('[IMPORTANT] ')) {
+            return {
+              ...m,
+              message: m.message.substring(12),
+              is_important: true
+            };
+          }
+          return m;
+        });
+        setChatMessages(formatted);
       }
     } catch (err) {
       console.error("Erro ao carregar chat:", err);
@@ -346,8 +356,7 @@ const App: React.FC = () => {
         id: optimisticMsg.id,
         sender_id: currentUser.id,
         sender_name: currentUser.full_name,
-        message: msgContent,
-        is_important: isImportant,
+        message: isImportant ? `[IMPORTANT] ${msgContent}` : msgContent,
       }]);
       
       if (error) {
@@ -427,7 +436,13 @@ const App: React.FC = () => {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'chat_messages' },
         (payload) => {
-          const msg = payload.new as ChatMessage;
+          const rawMsg = payload.new as ChatMessage;
+          const msg = { ...rawMsg };
+          if (msg.message && msg.message.startsWith('[IMPORTANT] ')) {
+            msg.is_important = true;
+            msg.message = msg.message.substring(12);
+          }
+          
           setChatMessages(prev => {
             if (prev.find(m => m.id === msg.id)) return prev;
             return [...prev, msg].slice(-100);
