@@ -43,6 +43,7 @@ const App: React.FC = () => {
   const [currentDate, setCurrentDate] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [activeView, setActiveView] = useState<ViewType>('home');
+  const [admissionsTab, setAdmissionsTab] = useState<'form' | 'search'>('form');
   const [activeCategory, setActiveCategory] = useState<Category>('tudo');
   const [showPopupBar, setShowPopupBar] = useState(true);
   
@@ -626,7 +627,7 @@ const App: React.FC = () => {
   const latestAnnouncement = useMemo(() => activeAnnouncements[0], [activeAnnouncements]);
 
   const handleCardClick = (title: string, e: React.MouseEvent) => {
-    if (title === "Admissões") { e.preventDefault(); setActiveView('admissions'); }
+    if (title === "Admissões") { e.preventDefault(); setActiveView('admissions'); setAdmissionsTab('form'); }
     else if (title === "Monitorizações") { e.preventDefault(); setActiveView('monitoring'); }
     else if (title === "Escala") { e.preventDefault(); setActiveView('roster'); }
     else if (title === "Evolução") { e.preventDefault(); setActiveView('evolution'); }
@@ -697,7 +698,20 @@ const App: React.FC = () => {
         <div className={`flex-1 overflow-y-auto py-6 ${isSidebarCollapsed ? 'px-2' : 'px-4'} space-y-8`}>
           <div className="space-y-1">
              <button onClick={() => { setActiveView('home'); setSidebarOpen(false); }} className={navItemClass('home')} title={isSidebarCollapsed ? 'Início' : ''}><i className="fas fa-home w-5 opacity-70"></i> {!isSidebarCollapsed && 'Início'}</button>
-             <button onClick={() => setActiveView('admissions')} className={navItemClass('admissions')} title={isSidebarCollapsed ? 'Admissão' : ''}><i className="fas fa-procedures w-5 opacity-70"></i> {!isSidebarCollapsed && 'Admissão'}</button>
+             <button 
+               onClick={() => { setActiveView('admissions'); setAdmissionsTab('form'); setSidebarOpen(false); }} 
+               className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-4'} py-3 rounded-xl transition-all font-bold text-sm ${activeView === 'admissions' && admissionsTab === 'form' ? 'bg-brand-600 text-white shadow-lg' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-400'}`} 
+               title={isSidebarCollapsed ? 'Admissão' : ''}
+             >
+               <i className="fas fa-procedures w-5 opacity-70"></i> {!isSidebarCollapsed && 'Admissão'}
+             </button>
+             <button 
+               onClick={() => { setActiveView('admissions'); setAdmissionsTab('search'); setSidebarOpen(false); }} 
+               className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-4'} py-3 rounded-xl transition-all font-bold text-sm ${activeView === 'admissions' && admissionsTab === 'search' ? 'bg-brand-600 text-white shadow-lg' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-400'}`} 
+               title={isSidebarCollapsed ? 'Buscar Pacientes' : ''}
+             >
+               <i className="fas fa-search w-5 opacity-70"></i> {!isSidebarCollapsed && 'Buscar Pacientes'}
+             </button>
              <button onClick={() => setActiveView('evolution')} className={navItemClass('evolution')} title={isSidebarCollapsed ? 'Evolução' : ''}><i className="fas fa-file-medical-alt w-5 opacity-70"></i> {!isSidebarCollapsed && 'Evolução'}</button>
              <button onClick={() => setActiveView('passagem')} className={navItemClass('passagem')} title={isSidebarCollapsed ? 'Passagem de Plantão' : ''}><i className="fas fa-print w-5 opacity-70"></i> {!isSidebarCollapsed && 'Passagem de Plantão'}</button>
              <button onClick={() => setActiveView('monitoring')} className={navItemClass('monitoring')} title={isSidebarCollapsed ? 'Monitorização' : ''}><i className="fas fa-wave-square w-5 opacity-70"></i> {!isSidebarCollapsed && 'Monitorização'}</button>
@@ -809,7 +823,15 @@ const App: React.FC = () => {
         <div className="flex-1 overflow-y-auto px-6 py-8 lg:px-10 lg:py-10">
             <div className="max-w-7xl mx-auto flex flex-col min-h-full">
                   <div className="flex-1">
-                    {activeView === 'admissions' ? <AdmissionsView currentUser={currentUser} onBack={() => setActiveView('home')} userRole={userRole} /> :
+                    {activeView === 'admissions' ? (
+                      <AdmissionsView 
+                        currentUser={currentUser} 
+                        onBack={() => setActiveView('home')} 
+                        userRole={userRole} 
+                        initialTab={admissionsTab} 
+                        onTabChange={(tab) => setAdmissionsTab(tab)} 
+                      />
+                    ) :
                      activeView === 'monitoring' ? <MonitoringView onBack={() => setActiveView('home')} userRole={userRole} /> :
                      activeView === 'roster' ? <UserRosterView userName={currentUser?.full_name || ''} onBack={() => setActiveView('home')} userRole={userRole} /> :
                      activeView === 'calculators' ? <CalculatorsView onBack={() => setActiveView('home')} /> :

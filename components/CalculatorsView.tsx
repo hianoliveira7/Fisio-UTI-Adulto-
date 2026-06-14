@@ -1,5 +1,6 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { fetchAdmissions } from '../services/api';
 
 const getIdealWeight = (heightCm: number, gender: 'M' | 'F'): number | null => {
   if (!heightCm || heightCm < 140) return null;
@@ -7,6 +8,24 @@ const getIdealWeight = (heightCm: number, gender: 'M' | 'F'): number | null => {
   const baseWeight = gender === 'M' ? 50 : 45.5;
   const weight = baseWeight + 0.91 * (heightCm - 152.4);
   return parseFloat(weight.toFixed(1));
+};
+
+const getAgeYears = (birthDateStr: string | null, ageStr?: string): number => {
+  if (birthDateStr) {
+    const birth = new Date(birthDateStr);
+    const today = new Date();
+    let years = today.getFullYear() - birth.getFullYear();
+    const m = today.getMonth() - birth.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+      years--;
+    }
+    return years >= 0 ? years : 40;
+  }
+  if (ageStr) {
+    const match = ageStr.match(/^(\d+)a/);
+    if (match) return parseInt(match[1]);
+  }
+  return 40;
 };
 
 const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
@@ -20,8 +39,26 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [fio2, setFio2] = useState('');
   const [paco2Desejado, setPaco2Desejado] = useState('40');
   const [veAtual, setVeAtual] = useState('');
-  const [idade, setIdade] = useState('50');
-  const [altitude, setAltitude] = useState('0');
+  const [frAtualGas, setFrAtualGas] = useState('');
+  const [vcAtualGas, setVcAtualGas] = useState('');
+
+  const handleFrGasChange = (val: string) => {
+    setFrAtualGas(val);
+    const fr = parseFloat(val);
+    const vc = parseFloat(vcAtualGas);
+    if (!isNaN(fr) && !isNaN(vc)) {
+      setVeAtual(((fr * vc) / 1000).toFixed(1));
+    }
+  };
+
+  const handleVcGasChange = (val: string) => {
+    setVcAtualGas(val);
+    const fr = parseFloat(frAtualGas);
+    const vc = parseFloat(val);
+    if (!isNaN(fr) && !isNaN(vc)) {
+      setVeAtual(((fr * vc) / 1000).toFixed(1));
+    }
+  };
 
   // Mecânica
   const [pPlato, setPPlato] = useState('');
@@ -41,6 +78,61 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [p01, setP01] = useState('');
   const [cv, setCv] = useState('');
 
+  // Estados para Busca e Integração de Paciente
+  const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
+  const [patients, setPatients] = useState<any[]>([]);
+  const [isLoadingPatients, setIsLoadingPatients] = useState(false);
+  const [searchQueryPatients, setSearchQueryPatients] = useState('');
+  const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
+
+  useEffect(() => {
+    const loadPatients = async () => {
+      try {
+        setIsLoadingPatients(true);
+        const data = await fetchAdmissions(undefined, undefined, true);
+        setPatients(data || []);
+      } catch (err) {
+        console.error('Error fetching patients for calculator:', err);
+      } finally {
+        setIsLoadingPatients(false);
+      }
+    };
+    loadPatients();
+  }, []);
+
+  const filteredPatients = useMemo(() => {
+    if (!searchQueryPatients.trim()) return patients;
+    const query = searchQueryPatients.toLowerCase();
+    return patients.filter(p => 
+      p.patient_name?.toLowerCase().includes(query) ||
+      p.posto?.toLowerCase().includes(query) ||
+      p.leito?.toLowerCase().includes(query)
+    );
+  }, [patients, searchQueryPatients]);
+
+  const handleSelectPatient = (patient: any) => {
+    setSelectedPatient(patient);
+    
+    // Auto-preencher dados de mecânica
+    if (patient.height_cm) {
+      setAltura(String(patient.height_cm));
+    }
+    if (patient.gender) {
+      setGenero(patient.gender === 'F' ? 'F' : 'M');
+    }
+    
+    // Auto-preencher volume corrente se estiver vazio ou com valor padrão
+    if (patient.vc_ideal_6ml) {
+      setVCorrente(String(patient.vc_ideal_6ml));
+    }
+    
+    setIsSearchModalOpen(false);
+  };
+
+  const handleClearPatient = () => {
+    setSelectedPatient(null);
+  };
+
   const gasResults = useMemo(() => {
     const p = parseFloat(ph);
     const co2 = parseFloat(paco2);
@@ -49,59 +141,199 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     const po2 = parseFloat(pao2);
     const ve = parseFloat(veAtual);
     const target = parseFloat(paco2Desejado);
-    const age = parseFloat(idade);
-    const alt = parseFloat(altitude);
+    const frGas = parseFloat(frAtualGas);
+    const vcGas = parseFloat(vcAtualGas);
 
     if (isNaN(p) || isNaN(co2)) return null;
 
     let disturbio = "Normal";
     let analise = "";
-    
-    if (p < 7.35) {
-      if (co2 > 45) {
+
+    const isPhAcid = p < 7.35;
+    const isPhAlkaline = p > 7.45;
+
+    const isCo2Acid = !isNaN(co2) && co2 > 45;
+    const isCo2Alkaline = !isNaN(co2) && co2 < 35;
+    const isCo2Normal = !isNaN(co2) && !isCo2Acid && !isCo2Alkaline;
+
+    const isHco3Acid = !isNaN(h) && h < 22;
+    const isHco3Alkaline = !isNaN(h) && h > 26;
+    const isHco3Normal = !isNaN(h) && !isHco3Acid && !isHco3Alkaline;
+
+    if (isPhAcid) {
+      if (isCo2Acid && isHco3Acid) {
+        disturbio = "Acidose Mista";
+        analise = "Acidose com componentes respiratório (PaCO₂ elevado) e metabólico (HCO₃- baixo) associados. Indica gravidade e necessidade de suporte clínico imediato.";
+      } else if (isCo2Acid) {
         disturbio = "Acidose Respiratória";
-        const hAgudo = 24 + ((co2 - 40) / 10);
-        const hCronico = 24 + (3.5 * (co2 - 40) / 10);
-        if (h && Math.abs(h - hAgudo) <= 2) analise = "Provável Acidose Respiratória Aguda.";
-        else if (h && Math.abs(h - hCronico) <= 2) analise = "Provável Acidose Respiratória Crônica.";
-      } else {
-        disturbio = "Acidose Metabólica";
-        if (h) {
-          const pco2Esp = (1.5 * h) + 8;
-          if (co2 > pco2Esp + 2) analise = "Acidose Metabólica com Acidose Respiratória associada.";
-          else if (co2 < pco2Esp - 2) analise = "Acidose Metabólica com Alcalose Respiratória associada.";
-          else analise = "Acidose Metabólica com compensação respiratória adequada.";
+        if (isNaN(h)) {
+          analise = "Acúmulo de PaCO₂ indicando hipoventilação alveolar. Insira o valor do HCO₃- para avaliar cronicidade e compensação renal.";
+        } else {
+          const hAgudo = 24 + ((co2 - 40) / 10);
+          const hCronico = 24 + (3.5 * (co2 - 40) / 10);
+          if (Math.abs(h - hAgudo) <= 2) {
+            analise = "Provável Acidose Respiratória Aguda. Bicarbonato condizente com compensação aguda imediata (elevação discreta fisiológica).";
+          } else if (Math.abs(h - hCronico) <= 2) {
+            analise = "Provável Acidose Respiratória Crônica. Elevação de bicarbonato por retenção renal compensatória estabelecida (processo crônico).";
+          } else if (h > hCronico + 2) {
+            analise = "Acidose Respiratória associada a Alcalose Metabólica (acumulação de bicarbonato acima da compensação esperada).";
+          } else if (h < hAgudo - 2) {
+            analise = "Acidose Respiratória associada a Acidose Metabólica (bicarbonato normal ou baixo, menor do que a compensação esperada).";
+          } else {
+            analise = "Acidose Respiratória em fase de compensação metabólica renal progressiva.";
+          }
         }
-      }
-    } else if (p > 7.45) {
-      if (co2 < 35) {
-        disturbio = "Alcalose Respiratória";
-        const hAgudo = 24 - (2 * (40 - co2) / 10);
-        const hCronico = 24 - (5 * (40 - co2) / 10);
-        if (h && Math.abs(h - hAgudo) <= 2) analise = "Provável Alcalose Respiratória Aguda.";
-        else if (h && Math.abs(h - hCronico) <= 2) analise = "Provável Alcalose Respiratória Crônica.";
+      } else if (isHco3Acid || isNaN(h)) {
+        disturbio = "Acidose Metabólica";
+        if (isNaN(h)) {
+          analise = "Acidemia com PaCO₂ normal ou baixo. Insira HCO₃- para quantificar a severidade metabólica.";
+        } else {
+          const pco2Esp = (1.5 * h) + 8;
+          if (co2 > pco2Esp + 2) {
+            analise = "Acidose Metabólica associada a Acidose Respiratória (compensação respiratória inadequada com retenção secundária de CO₂).";
+          } else if (co2 < pco2Esp - 2) {
+            analise = "Acidose Metabólica associada a Alcalose Respiratória (hiperventilação alveolar excessiva com PaCO₂ abaixo do esperado).";
+          } else {
+            analise = "Acidose Metabólica Pura com compensação respiratória adequada (PaCO₂ real condizente com o esperado de " + pco2Esp.toFixed(1) + " mmHg).";
+          }
+        }
       } else {
+        disturbio = "Acidemia Leve / Limítrofe";
+        analise = "pH arterial reduzido com variáveis gasométricas discretas. Avaliar eletrólitos e quadro clínico completo.";
+      }
+    } else if (isPhAlkaline) {
+      if (isCo2Alkaline && isHco3Alkaline) {
+        disturbio = "Alcalose Mista";
+        analise = "Alcalose com componentes respiratório (PaCO₂ reduzido) e metabólico (HCO₃- elevado) associados. Indica atenção devido a repercussões sistêmicas.";
+      } else if (isCo2Alkaline) {
+        disturbio = "Alcalose Respiratória";
+        if (isNaN(h)) {
+          analise = "Hiperventilação alveolar expressiva. Insira o valor de HCO₃- para avaliar cronicidade e compensação renal.";
+        } else {
+          const hAgudo = 24 - (2 * (40 - co2) / 10);
+          const hCronico = 24 - (5 * (40 - co2) / 10);
+          if (Math.abs(h - hAgudo) <= 2) {
+            analise = "Provável Alcalose Respiratória Aguda. Queda discreta imediata do bicarbonato tamponante.";
+          } else if (Math.abs(h - hCronico) <= 2) {
+            analise = "Provável Alcalose Respiratória Crônica. Redução do bicarbonato estabelecida por excreção renal compensatória (processo crônico).";
+          } else if (h < hCronico - 2) {
+            analise = "Alcalose Respiratória associada a Acidose Metabólica (queda de bicarbonato maior que o esperado compensatório).";
+          } else if (h > hAgudo + 2) {
+            analise = "Alcalose Respiratória associada a Alcalose Metabólica (bicarbonato elevado acima do esperado de compensação aguda).";
+          } else {
+            analise = "Alcalose Respiratória em fase de compensação renal metabólica progressiva.";
+          }
+        }
+      } else if (isHco3Alkaline || isNaN(h)) {
         disturbio = "Alcalose Metabólica";
-        if (h) {
+        if (isNaN(h)) {
+          analise = "Alcalemia com PaCO₂ normal ou elevado. Insira HCO₃- para quantificar o excesso metabólico.";
+        } else {
           const pco2Esp = (0.7 * h) + 20;
-          if (co2 < pco2Esp - 5) analise = "Alcalose Metabólica com Alcalose Respiratória associada.";
-          else if (co2 > pco2Esp + 5) analise = "Alcalose Metabólica com Acidose Respiratória associada.";
-          else analise = "Alcalose Metabólica com compensação respiratória adequada.";
+          if (co2 > pco2Esp + 5) {
+            analise = "Alcalose Metabólica associada a Acidose Respiratória (hipoventilação alveolar concomitante ou compensação acima do habitual).";
+          } else if (co2 < pco2Esp - 5) {
+            analise = "Alcalose Metabólica associada a Alcalose Respiratória (hiperventilação alveolar concorrente).";
+          } else {
+            analise = "Alcalose Metabólica Pura com compensação respiratória adequada (PaCO₂ dentro do limite de compensação de " + (pco2Esp - 5).toFixed(0) + " a " + (pco2Esp + 5).toFixed(0) + " mmHg).";
+          }
+        }
+      } else {
+        disturbio = "Alcalemia Leve / Limítrofe";
+        analise = "pH arterial ligeiramente elevado com variáveis gasométricas discretas. Avaliar etiologia clínica.";
+      }
+    } else {
+      // pH normal (7.35 a 7.45)
+      if (isNaN(h)) {
+        if (isCo2Acid) {
+          disturbio = "Acidose Respiratória (pH Compensado)";
+          analise = "Elevação de PaCO₂ com pH dentro da faixa normal. Insira HCO₃- para confirmar compensação metabólica completa.";
+        } else if (isCo2Alkaline) {
+          disturbio = "Alcalose Respiratória (pH Compensado)";
+          analise = "Redução de PaCO₂ com pH dentro da faixa normal. Insira HCO₃- para confirmar compensação renal completa.";
+        } else {
+          disturbio = "Gasometria Normal (pH e PaCO₂)";
+          analise = "pH e PaCO₂ dentro dos padrões normais basais. Insira o valor de HCO₃- para confirmar equilíbrio ácido-base completo.";
+        }
+      } else {
+        if (isCo2Normal && isHco3Normal) {
+          disturbio = "Gasometria Normal";
+          analise = "Equilíbrio ácido-base normal. Todos os parâmetros basais (pH, PaCO₂ e HCO₃-) encontram-se rigorosamente dentro dos intervalos de referência fisiológicos.";
+        } else if (isCo2Acid && isHco3Alkaline) {
+          if (p < 7.40) {
+            disturbio = "Acidose Respiratória Compensada";
+            analise = "Retenção crônica de PaCO₂ compensada de forma completa pela retenção renal crônica de HCO₃-, restabelecendo o pH à faixa de normalidade.";
+          } else {
+            disturbio = "Alcalose Metabólica Compensada";
+            analise = "Alcalose metabólica primária equilibrada completamente por retenção respiratória compensatória secundária (hipoventilação alveolar).";
+          }
+        } else if (isCo2Alkaline && isHco3Acid) {
+          if (p < 7.40) {
+            disturbio = "Acidose Metabólica Compensada";
+            analise = "Acidose metabólica primária equilibrada perfeitamente por hiperventilação compensatória alveolar (redução secundária de CO₂).";
+          } else {
+            disturbio = "Alcalose Respiratória Compensada";
+            analise = "Alcalose respiratória crônica compensada de forma completa por eliminação renal metabólica de bicarbonato.";
+          }
+        } else if (isCo2Acid && isHco3Normal) {
+          disturbio = "Acidose Respiratória Leve";
+          analise = "Acúmulo discreto de PaCO₂ sem desviar o pH do intervalo normal de homeostase.";
+        } else if (isCo2Alkaline && isHco3Normal) {
+          disturbio = "Alcalose Respiratória Leve";
+          analise = "Hiperventilação sutil sem desviar o pH do intervalo normal de homeostase.";
+        } else if (isHco3Acid && isCo2Normal) {
+          disturbio = "Acidose Metabólica Leve";
+          analise = "Queda sutil de HCO₃- sem desviar o pH do intervalo normal de homeostase.";
+        } else if (isHco3Alkaline && isCo2Normal) {
+          disturbio = "Alcalose Metabólica Leve";
+          analise = "Excesso leve de bicarbonato sem desviar o pH do intervalo normal de homeostase.";
+        } else {
+          disturbio = "Distúrbio Misto / Parcial";
+          analise = "Variações gasométricas combinadas presentes, mantendo o pH na faixa normal ou compensada.";
         }
       }
     }
 
-    const po2Ideal = 100 - (0.3 * age) - ((alt / 1000) * 10);
+    const winterVal = !isNaN(h) ? (1.5 * h) + 8 : null;
+    const winterMin = winterVal ? (winterVal - 2).toFixed(1) : null;
+    const winterMax = winterVal ? (winterVal + 2).toFixed(1) : null;
+    const winterMid = winterVal ? winterVal.toFixed(1) : null;
+
+    let winterInterpretacao = "";
+    if (winterVal && !isNaN(co2)) {
+      if (co2 > winterVal + 2) {
+        winterInterpretacao = "Acidose respiratória associada / compensação inadequada (PaCO₂ real está acima do esperado).";
+      } else if (co2 < winterVal - 2) {
+        winterInterpretacao = "Alcalose respiratória associada (PaCO₂ real está abaixo do esperado).";
+      } else {
+        winterInterpretacao = "Compensação respiratória adequada.";
+      }
+    }
+
+    const frDesejada = (frGas > 0 && co2 > 0 && target > 0) ? Math.round((frGas * co2) / target) : null;
+    const vcDesejado = (vcGas > 0 && co2 > 0 && target > 0) ? Math.round((vcGas * co2) / target) : null;
+
+    let pao2EsperadaStr = null;
+    if (selectedPatient) {
+      const years = getAgeYears(selectedPatient.birth_date, selectedPatient.age);
+      pao2EsperadaStr = (100 - 0.3 * years).toFixed(1);
+    }
 
     return {
       disturbio,
       analise,
-      po2Ideal: po2Ideal.toFixed(1),
       pf: fi > 0 ? Math.round(po2 / fi) : null,
       veDesejado: (ve > 0 && target > 0) ? (ve * co2 / target).toFixed(1) : null,
-      gap: fi > 0 ? Math.round((fi * 713) - co2 - po2) : null 
+      gap: fi > 0 ? Math.round((fi * 713) - co2 - po2) : null,
+      winterMin,
+      winterMax,
+      winterMid,
+      winterInterpretacao,
+      frDesejada,
+      vcDesejado,
+      pao2EsperadaStr
     };
-  }, [ph, paco2, hco3, pao2, fio2, veAtual, paco2Desejado, idade, altitude]);
+  }, [ph, paco2, hco3, pao2, fio2, veAtual, paco2Desejado, frAtualGas, vcAtualGas, selectedPatient]);
 
   const mecResults = useMemo(() => {
     const plato = parseFloat(pPlato);
@@ -184,6 +416,53 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         ))}
       </div>
 
+      {/* Seletor de Paciente para a Calculadora */}
+      <div className="max-w-6xl mx-auto w-full mb-8 bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800/80 rounded-[2rem] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+        <div className="flex items-center gap-4">
+          <span className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-2xl shadow-sm border border-indigo-100/50 dark:border-indigo-900/30">
+            👤
+          </span>
+          {selectedPatient ? (
+            <div>
+              <p className="text-[9px] font-black text-indigo-600 dark:text-indigo-450 uppercase tracking-widest leading-none mb-1">Paciente Vinculado</p>
+              <h4 className="text-base font-black text-slate-800 dark:text-slate-100 leading-tight">
+                {selectedPatient.patient_name} <span className="text-xs font-bold text-slate-400 dark:text-slate-550">({selectedPatient.posto} • Leito {selectedPatient.leito})</span>
+              </h4>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold mt-1 uppercase">
+                Idade: {selectedPatient.age || 'Não Informada'} • Altura: {selectedPatient.height_cm} cm • Gênero: {selectedPatient.gender === 'F' ? 'Fem' : 'Masc'}
+              </p>
+              <p className="text-[9px] text-indigo-600 dark:text-indigo-400 font-extrabold mt-0.5 uppercase tracking-wide">
+                VC Ideal (Devine): {selectedPatient.vc_ideal_6ml || '--'} mL (6mL/kg) a {selectedPatient.vc_ideal_8ml || '--'} mL (8mL/kg)
+              </p>
+            </div>
+          ) : (
+            <div>
+              <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none mb-1">Cálculo Manual</p>
+              <h4 className="text-sm font-bold text-slate-700 dark:text-slate-200 leading-tight">Vincular Paciente Cadastrado</h4>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Busque dados de idade, altura e volume ideal da admissão do leito.</p>
+            </div>
+          )}
+        </div>
+        
+        <div className="flex items-center gap-2 self-start sm:self-center">
+          {selectedPatient && (
+            <button
+              onClick={handleClearPatient}
+              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-705 text-slate-600 dark:text-slate-300 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all"
+            >
+              Desvincular
+            </button>
+          )}
+          <button
+            onClick={() => setIsSearchModalOpen(true)}
+            className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center gap-2"
+          >
+            <i className="fas fa-search text-[10px]"></i>
+            <span>{selectedPatient ? "Alterar Paciente" : "Procurar Paciente"}</span>
+          </button>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 max-w-6xl mx-auto w-full">
         <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 border border-slate-200 dark:border-slate-700 shadow-sm space-y-6">
           <h3 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-[0.2em] mb-4">Parâmetros de Entrada</h3>
@@ -211,16 +490,32 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <input type="number" value={fio2} onChange={e => setFio2(e.target.value)} placeholder="40" className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100" />
               </div>
               <div className="space-y-1">
-                <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">V. Minuto Atual (L/min)</label>
+                <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">FR Atual (irpm)</label>
+                <input type="number" value={frAtualGas} onChange={e => handleFrGasChange(e.target.value)} placeholder="12" className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between items-center ml-1">
+                  <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase">VC Atual (mL)</label>
+                  {selectedPatient && selectedPatient.vc_ideal_6ml && (
+                    <button
+                      type="button"
+                      onClick={() => handleVcGasChange(String(selectedPatient.vc_ideal_6ml))}
+                      className="text-[8px] text-indigo-600 dark:text-indigo-400 font-extrabold hover:underline"
+                    >
+                      Usar Ideal ({selectedPatient.vc_ideal_6ml}mL)
+                    </button>
+                  )}
+                </div>
+                <input type="number" value={vcAtualGas} onChange={e => handleVcGasChange(e.target.value)} placeholder="500" className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <div className="flex justify-between items-center ml-1">
+                  <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase">V. Minuto Atual (L/min)</label>
+                  {frAtualGas && vcAtualGas && (
+                    <span className="text-[8px] text-emerald-600 dark:text-emerald-400 font-extrabold uppercase animate-pulse">Calculado de FR × VC</span>
+                  )}
+                </div>
                 <input type="number" value={veAtual} onChange={e => setVeAtual(e.target.value)} placeholder="6.0" className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100" />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">Idade (anos)</label>
-                <input type="number" value={idade} onChange={e => setIdade(e.target.value)} placeholder="50" className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100" />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">Altitude (m)</label>
-                <input type="number" value={altitude} onChange={e => setAltitude(e.target.value)} placeholder="0" className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100" />
               </div>
               <div className="col-span-2 space-y-1">
                 <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">PaCO₂ Alvo (mmHg)</label>
@@ -244,7 +539,18 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <input type="number" value={pPico} onChange={e => setPPico(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none text-slate-800 dark:text-slate-100" />
               </div>
               <div className="space-y-1">
-                <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">V. Corrente (mL)</label>
+                <div className="flex justify-between items-center ml-1">
+                  <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase">V. Corrente (mL)</label>
+                  {selectedPatient && selectedPatient.vc_ideal_6ml && (
+                    <button
+                      type="button"
+                      onClick={() => setVCorrente(String(selectedPatient.vc_ideal_6ml))}
+                      className="text-[8px] text-indigo-600 dark:text-indigo-400 font-extrabold hover:underline"
+                    >
+                      Usar Ideal ({selectedPatient.vc_ideal_6ml}mL)
+                    </button>
+                  )}
+                </div>
                 <input type="number" value={vCorrente} onChange={e => setVCorrente(e.target.value)} className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none text-slate-800 dark:text-slate-100" />
               </div>
               <div className="space-y-1">
@@ -277,7 +583,18 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <input type="number" value={frEsp} onChange={e => setFrEsp(e.target.value)} placeholder="Ex: 25" className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none text-slate-800 dark:text-slate-100" />
               </div>
               <div className="space-y-1">
-                <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">VT Espontâneo (mL)</label>
+                <div className="flex justify-between items-center ml-1">
+                  <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase">VT Espontâneo (mL)</label>
+                  {selectedPatient && selectedPatient.vc_ideal_6ml && (
+                    <button
+                      type="button"
+                      onClick={() => setVtEsp(String(selectedPatient.vc_ideal_6ml))}
+                      className="text-[8px] text-indigo-600 dark:text-indigo-400 font-extrabold hover:underline"
+                    >
+                      Usar Ideal ({selectedPatient.vc_ideal_6ml}mL)
+                    </button>
+                  )}
+                </div>
                 <input type="number" value={vtEsp} onChange={e => setVtEsp(e.target.value)} placeholder="Ex: 300" className="w-full p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl font-bold border-none outline-none text-slate-800 dark:text-slate-100" />
               </div>
               <div className="space-y-1">
@@ -304,27 +621,121 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             {activeTab === 'gas' && (gasResults ? (
                <div className="space-y-6 animate-fadeIn">
                   <div className="flex justify-between items-center border-b border-white/20 pb-4">
-                    <span className="text-xs font-bold uppercase opacity-70 text-white">Distúrbio:</span>
-                    <span className="text-xl font-black text-white">{gasResults.disturbio}</span>
+                     <span className="text-xs font-bold uppercase opacity-70 text-white">Distúrbio:</span>
+                     <span className="text-xl font-black text-white">{gasResults.disturbio}</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                      <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl">
                         <p className="text-[10px] font-bold uppercase opacity-70 mb-1 text-white">Relação P/F</p>
                         <p className={`text-2xl font-black ${gasResults.pf && gasResults.pf < 200 ? 'text-amber-300' : 'text-white'}`}>{gasResults.pf || '--'}</p>
                      </div>
-                     <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl">
-                        <p className="text-[10px] font-bold uppercase opacity-70 mb-1 text-white">PaO₂ Esperada</p>
-                        <p className="text-2xl font-black text-white">{gasResults.po2Ideal || '--'}</p>
-                     </div>
+                     {gasResults.gap !== null && (
+                        <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl">
+                           <p className="text-[10px] font-bold uppercase opacity-70 mb-1 text-white">Gradiente Alvéolo-Arterial</p>
+                           <p className="text-2xl font-black text-white">{gasResults.gap} <small className="text-[10px] font-normal">mmHg</small></p>
+                        </div>
+                     )}
+                     {gasResults.pao2EsperadaStr && (
+                        <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl col-span-1 sm:col-span-2">
+                           <p className="text-[10px] font-bold uppercase opacity-70 mb-1 text-white">PaO₂ Esperada para a Idade</p>
+                           <p className="text-2xl font-black text-white">{gasResults.pao2EsperadaStr} <small className="text-[10px] font-normal">mmHg</small></p>
+                           <p className="text-[9px] opacity-75 mt-0.5">Estimado para {selectedPatient ? getAgeYears(selectedPatient.birth_date, selectedPatient.age) : '--'} anos (100 - 0.3 × idade)</p>
+                        </div>
+                     )}
                   </div>
                   <div className="p-4 bg-white/10 backdrop-blur-md rounded-2xl">
                      <p className="text-[10px] font-bold uppercase opacity-70 mb-1 text-white">Análise Clínica</p>
                      <p className="text-sm font-medium text-white">{gasResults.analise || "Equilíbrio ácido-base dentro da normalidade ou compensado."}</p>
                   </div>
+
+                  {/* Fórmula de Winter */}
+                  {gasResults.winterMid && (
+                    <div className="p-5 bg-white/10 backdrop-blur-sm rounded-3xl border border-white/15 space-y-2">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <p className="text-[10px] font-black uppercase text-indigo-200 tracking-wider">Fórmula de Winter</p>
+                          <p className="text-xs opacity-75 text-slate-100">Compensação em Acidose Metabólica</p>
+                        </div>
+                        <span className="text-[9px] bg-indigo-500/30 text-indigo-200 px-2.5 py-1 rounded-full font-bold">PaCO₂ = (1.5 × HCO₃) + 8 ± 2</span>
+                      </div>
+                      <div className="flex items-baseline gap-2 py-1">
+                        <span className="text-xs opacity-85 text-slate-200">PaCO₂ Esperada:</span>
+                        <span className="text-2xl font-black text-sky-200">{gasResults.winterMin} a {gasResults.winterMax} <small className="text-xs font-normal">mmHg</small></span>
+                      </div>
+                      {paco2 && (
+                        <div className="text-[11px] font-bold text-indigo-100 bg-white/5 p-2.5 rounded-xl border border-white/5">
+                          <span className="opacity-95">PaCO₂ Real: {paco2} mmHg • </span>
+                          <span className="text-emerald-300 font-extrabold">{gasResults.winterInterpretacao}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Volume Minuto Corrigido */}
                   {gasResults.veDesejado && (
-                    <div className="p-5 bg-white text-indigo-700 rounded-3xl border-l-8 border-indigo-400 shadow-lg">
-                       <p className="text-[10px] font-black uppercase tracking-widest mb-1">Ajuste de Ventilação</p>
-                       <p className="text-sm font-bold">Para PaCO₂ de {paco2Desejado}mmHg, ajuste o Volume Minuto para <span className="text-2xl font-black">{gasResults.veDesejado}</span> L/min.</p>
+                    <div className="p-5 bg-white text-indigo-950 rounded-3xl border-l-[10px] border-emerald-400 shadow-xl space-y-2">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <p className="text-[10px] font-black uppercase text-indigo-600 tracking-wider">Volume Minuto Corrigido (VMC)</p>
+                          <p className="text-xs text-indigo-500 leading-tight">Ajuste de VM por alvo de PaCO₂</p>
+                        </div>
+                        <span className="text-[9px] bg-indigo-100 text-indigo-600 px-2 py-0.5 rounded-full font-bold">VMC = (VE × PaCO₂) / PaCO₂ Alvo</span>
+                      </div>
+                      <div className="flex items-baseline gap-2 py-1">
+                        <span className="text-sm font-medium text-slate-600">Volume Minuto Corrigido:</span>
+                        <span className="text-3xl font-black text-indigo-800">{gasResults.veDesejado} <small className="text-sm font-normal">L/min</small></span>
+                      </div>
+                      <div className="p-3 bg-indigo-50/50 rounded-2xl text-[11px] text-indigo-700 leading-tight font-medium">
+                        Para atingir o alvo de <span className="font-bold">{paco2Desejado} mmHg</span> de PaCO₂, ajuste o Volume Minuto para <span className="font-bold">{gasResults.veDesejado} L/min</span> (com base no VE atual de {veAtual} L/min e PaCO₂ atual de {paco2} mmHg).
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Regra de Três da Ventilação (FR e VC) */}
+                  {gasResults && (
+                    <div className="p-5 bg-white text-indigo-950 rounded-3xl border-l-[10px] border-sky-400 shadow-xl space-y-3">
+                      <div>
+                        <p className="text-[10px] font-black uppercase text-indigo-600 tracking-wider">Regra de Três da Ventilação</p>
+                        <p className="text-xs text-indigo-500 leading-tight">Ajuste fino de FR ou VC para alcançar o PaCO₂ Alvo</p>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-3 mt-2">
+                        {gasResults.frDesejada ? (
+                          <div className="bg-sky-50 dark:bg-slate-900/50 p-3 rounded-2xl border border-sky-100 dark:border-slate-800">
+                            <p className="text-[9px] font-black uppercase text-sky-700 dark:text-sky-400">Nova FR Ideal</p>
+                            <p className="text-2xl font-black text-indigo-900 mt-1">
+                              {gasResults.frDesejada} <small className="text-xs font-normal">irpm</small>
+                            </p>
+                            <p className="text-[8px] text-slate-500 mt-1">Mantendo VC em: {vcAtualGas} mL</p>
+                            <div className="text-[8px] bg-sky-100 text-sky-800 font-bold px-1.5 py-0.5 rounded mt-2 text-center">
+                              (FR × PaCO₂) / Alvo
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="bg-slate-50/50 p-3 rounded-2xl border border-dashed border-slate-200 flex flex-col justify-center items-center text-center">
+                            <p className="text-[8px] font-bold text-slate-400 uppercase">Ajuste de FR</p>
+                            <p className="text-[9px] text-slate-400 mt-1 leading-tight">Informe FR Atual na esquerda</p>
+                          </div>
+                        )}
+                        
+                        {gasResults.vcDesejado ? (
+                          <div className="bg-emerald-50 dark:bg-slate-900/50 p-3 rounded-2xl border border-emerald-100 dark:border-slate-800">
+                            <p className="text-[9px] font-black uppercase text-emerald-800 dark:text-emerald-400">Novo VC Ideal</p>
+                            <p className="text-2xl font-black text-indigo-900 mt-1">
+                              {gasResults.vcDesejado} <small className="text-xs font-normal">mL</small>
+                            </p>
+                            <p className="text-[8px] text-slate-500 mt-1">Mantendo FR em: {frAtualGas} irpm</p>
+                            <div className="text-[8px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded mt-2 text-center">
+                              (VC × PaCO₂) / Alvo
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="bg-slate-50/50 p-3 rounded-2xl border border-dashed border-slate-200 flex flex-col justify-center items-center text-center">
+                            <p className="text-[8px] font-bold text-slate-400 uppercase">Ajuste de VC</p>
+                            <p className="text-[9px] text-slate-400 mt-1 leading-tight">Informe VC Atual na esquerda</p>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                </div>
@@ -436,6 +847,87 @@ const CalculatorsView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </div>
       </div>
+
+      {/* Patient Search Modal */}
+      {isSearchModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-fadeIn">
+          <div className="bg-white dark:bg-slate-800 rounded-3xl w-full max-w-lg p-6 shadow-2xl border border-slate-100 dark:border-slate-700 space-y-4 animate-scaleUp">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-150 dark:border-slate-700">
+              <h3 className="text-lg font-display font-bold text-slate-800 dark:text-white uppercase leading-none">Buscar Paciente Cadastrado</h3>
+              <button 
+                onClick={() => setIsSearchModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-rose-500 flex items-center justify-center transition-all"
+              >
+                ✕
+              </button>
+            </div>
+            
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Filtrar por nome, posto ou leito..."
+                value={searchQueryPatients}
+                onChange={e => setSearchQueryPatients(e.target.value)}
+                className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl font-medium outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 text-sm animate-none"
+              />
+              <span className="absolute left-3.5 top-3.5 text-slate-400">🔍</span>
+            </div>
+
+            <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+              {isLoadingPatients ? (
+                <div className="py-8 text-center text-slate-500 dark:text-slate-400 text-xs font-bold animate-pulse uppercase leading-none">
+                  Carregando pacientes...
+                </div>
+              ) : filteredPatients.length === 0 ? (
+                <div className="py-8 text-center text-slate-500 dark:text-slate-400 text-xs font-bold uppercase opacity-85 leading-none">
+                  Nenhum paciente cadastrado ativo encontrado.
+                </div>
+              ) : (
+                filteredPatients.map((patient) => {
+                  return (
+                    <button
+                      key={patient.id}
+                      onClick={() => handleSelectPatient(patient)}
+                      className="w-full p-4 bg-slate-50 hover:bg-indigo-50 dark:bg-slate-900/60 dark:hover:bg-indigo-950/40 border border-slate-100 dark:border-slate-800 hover:border-indigo-200 dark:hover:border-indigo-900/60 rounded-2xl text-left transition-all flex flex-col gap-1.5 focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100"
+                    >
+                      <div className="flex justify-between items-start w-full">
+                        <span className="font-bold text-slate-800 dark:text-slate-100 text-sm leading-snug">
+                          {patient.patient_name}
+                        </span>
+                        <span className="text-[9px] uppercase font-black bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 px-2.5 py-1 rounded-full">
+                          {patient.posto} • Leito {patient.leito}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 font-bold leading-none">
+                        <span>Idade: <strong className="text-slate-700 dark:text-slate-300">{patient.age || 'Não inf.'}</strong></span>
+                        <span className="text-slate-300 dark:text-slate-700">|</span>
+                        <span>Altura: <strong className="text-slate-700 dark:text-slate-300">{patient.height_cm} cm</strong></span>
+                        <span className="text-slate-300 dark:text-slate-700">|</span>
+                        <span>Gênero: <strong className="text-slate-700 dark:text-slate-300">{patient.gender === 'F' ? 'Fem' : 'Masc'}</strong></span>
+                      </div>
+                      {patient.vc_ideal_6ml && (
+                        <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-extrabold mt-0.5">
+                          VC Protetor: {patient.vc_ideal_6ml}mL (6mL/kg) a {patient.vc_ideal_8ml}mL (8mL/kg)
+                        </div>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setIsSearchModalOpen(false)}
+                className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

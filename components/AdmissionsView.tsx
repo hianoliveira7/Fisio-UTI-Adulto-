@@ -9,6 +9,8 @@ interface Props {
   userRole?: 'admin' | 'user';
   currentUser?: UserProfile | null;
   url?: string;
+  initialTab?: 'form' | 'search';
+  onTabChange?: (tab: 'form' | 'search') => void;
 }
 
 const getIdealWeight = (heightCm: number, gender: string): number | null => {
@@ -56,8 +58,21 @@ const IMS_LABELS: Record<number, string> = {
   10: 'Deambulação independente'
 };
 
-const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
-  const [activeTab, setActiveTab] = useState<'form' | 'search'>('form');
+const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser, initialTab, onTabChange }) => {
+  const [activeTab, setActiveTab] = useState<'form' | 'search'>(initialTab || 'form');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  const changeTab = (tab: 'form' | 'search') => {
+    setActiveTab(tab);
+    if (onTabChange) {
+      onTabChange(tab);
+    }
+  };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -141,6 +156,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
 
   const [patientName, setPatientName] = useState('');
+  const [isUnidentified, setIsUnidentified] = useState(false);
   const [posto, setPosto] = useState('');
   const [leito, setLeito] = useState('');
   const [birthDate, setBirthDate] = useState('');
@@ -248,6 +264,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
   const resetForm = () => {
     setEditingId(null);
     setPatientName('');
+    setIsUnidentified(false);
     setPosto('');
     setLeito('');
     setBirthDate('');
@@ -277,6 +294,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
           return;
       }
       setEditingId(patient.id);
+      setIsUnidentified(patient.patient_name === 'Não identificado');
       setPatientName(patient.patient_name);
       setPosto(patient.posto);
       setLeito(patient.leito);
@@ -320,7 +338,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
       }
 
       setSelectedPatient(null);
-      setActiveTab('form');
+      changeTab('form');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -346,13 +364,15 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
         console.error("Erro ao verificar ocupação do leito:", err);
       }
 
-      const existing = await findExistingPatient(patientName, birthDate);
-      if (existing) {
-        const confirm = window.confirm(`O paciente "${existing.patient_name}" já possui registro. Deseja atualizar o registro existente em vez de criar um novo?`);
-        if (confirm) {
-          handleEditPatient(existing);
-          setIsSubmitting(false);
-          return;
+      if (!isUnidentified) {
+        const existing = await findExistingPatient(patientName, birthDate);
+        if (existing) {
+          const confirm = window.confirm(`O paciente "${existing.patient_name}" já possui registro. Deseja atualizar o registro existente em vez de criar um novo?`);
+          if (confirm) {
+            handleEditPatient(existing);
+            setIsSubmitting(false);
+            return;
+          }
         }
       }
     }
@@ -377,11 +397,11 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
     const parsedEtt = parseFloat(ettNumber) || null;
 
     const admissionPayload = {
-      patient_name: patientName,
+      patient_name: isUnidentified ? "Não identificado" : patientName,
       posto,
       leito,
-      birth_date: birthDate,
-      age: calculatedAge,
+      birth_date: isUnidentified ? null : birthDate,
+      age: isUnidentified ? "Não identificado" : calculatedAge,
       height_cm: parsedHeight,
       gender,
       ims_score: parsedIms,
@@ -640,7 +660,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
           <button 
             onClick={() => { 
               if (activeTab !== 'form') {
-                setActiveTab('form'); 
+                changeTab('form'); 
                 resetForm(); 
               }
               setIsOldAdmission(false);
@@ -652,7 +672,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
           <button 
             onClick={() => { 
               if (activeTab !== 'form') {
-                setActiveTab('form'); 
+                changeTab('form'); 
                 resetForm(); 
               }
               setIsOldAdmission(true);
@@ -662,7 +682,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
             <i className="fas fa-history"></i> Admissão antiga
           </button>
           <button 
-            onClick={() => setActiveTab('search')}
+            onClick={() => changeTab('search')}
             className={`flex-1 md:w-40 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${activeTab === 'search' ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
           >
             <i className="fas fa-search"></i> Buscar
@@ -694,8 +714,39 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
             
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               <div className="lg:col-span-2 space-y-1.5">
-                <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">Nome Completo</label>
-                <input required value={patientName} onChange={e => setPatientName(e.target.value)} type="text" className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none text-slate-800 dark:text-slate-100 placeholder:text-slate-400 font-bold" placeholder="Nome do paciente" />
+                <div className="flex justify-between items-center">
+                  <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">Nome Completo</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nu = !isUnidentified;
+                      setIsUnidentified(nu);
+                      if (nu) {
+                        setPatientName('Não identificado');
+                        setBirthDate('');
+                      } else {
+                        setPatientName('');
+                      }
+                    }}
+                    className={`px-3 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 ${
+                      isUnidentified 
+                        ? 'bg-rose-500 text-white shadow-sm' 
+                        : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600'
+                    }`}
+                  >
+                    <i className={`fas ${isUnidentified ? 'fa-user-secret' : 'fa-user'}`}></i>
+                    {isUnidentified ? 'Desconhecido' : 'Marcar Desconhecido'}
+                  </button>
+                </div>
+                <input 
+                  required 
+                  value={patientName} 
+                  onChange={e => setPatientName(e.target.value)} 
+                  disabled={isUnidentified}
+                  type="text" 
+                  className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none text-slate-800 dark:text-slate-100 placeholder:text-slate-400 font-bold disabled:opacity-60" 
+                  placeholder={isUnidentified ? "Não identificado" : "Nome do paciente"} 
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">Posto</label>
@@ -720,11 +771,24 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser }) => {
               
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">Data de Nascimento</label>
-                <input required type="date" value={birthDate} onChange={e => setBirthDate(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none text-slate-800 dark:text-slate-100 font-bold" />
+                <input 
+                  required={!isUnidentified} 
+                  disabled={isUnidentified}
+                  type="date" 
+                  value={isUnidentified ? '' : birthDate} 
+                  onChange={e => setBirthDate(e.target.value)} 
+                  className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none text-slate-800 dark:text-slate-100 font-bold disabled:opacity-50" 
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase ml-1">Idade (Calculada)</label>
-                <input readOnly value={calculatedAge} className="w-full px-4 py-3 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold" placeholder="Auto..." />
+                <input 
+                  disabled={isUnidentified}
+                  readOnly 
+                  value={isUnidentified ? 'Não identificado' : calculatedAge} 
+                  className="w-full px-4 py-3 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold disabled:opacity-50" 
+                  placeholder="Auto..." 
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase ml-1">Altura Real (cm)</label>
