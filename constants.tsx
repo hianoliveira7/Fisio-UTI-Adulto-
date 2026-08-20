@@ -107,6 +107,14 @@ export const MAIN_TOOLS: ResourceItem[] = [
 
 export const PROTOCOLS: ResourceItem[] = [
   {
+    title: "Simulador de VM",
+    icon: "fas fa-lungs",
+    url: "#",
+    category: "todos",
+    description: "Simulador Gráfico de VM",
+    theme: "blue"
+  },
+  {
     title: "Protocolos",
     icon: "fas fa-file-medical",
     url: "#",

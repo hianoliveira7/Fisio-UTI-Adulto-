@@ -21,10 +21,11 @@ import UserRosterView from './components/UserRosterView';
 import CalculatorsView from './components/CalculatorsView';
 import HacorCalculatorView from './components/HacorCalculatorView';
 import DocumentLibraryView from './components/DocumentLibraryView';
+import VMSimulatorView from './components/VMSimulatorView';
 import { MAIN_TOOLS, PROTOCOLS, QUICK_LINKS, EVOLUTION_LINKS, ATTENDANCE_LINKS } from './constants';
 
 type Category = 'tudo' | 'rotina' | 'diretrizes' | 'sistemas' | 'gestao';
-type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evolution' | 'calculators' | 'hacor' | 'protocols' | 'studies' | 'passagem';
+type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evolution' | 'calculators' | 'hacor' | 'vmsim' | 'protocols' | 'studies' | 'passagem';
 
 const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('theme') === 'dark');
@@ -632,6 +633,7 @@ const App: React.FC = () => {
     else if (title === "Escala") { e.preventDefault(); setActiveView('roster'); }
     else if (title === "Evolução") { e.preventDefault(); setActiveView('evolution'); }
     else if (title === "Calc. VM") { e.preventDefault(); setActiveView('calculators'); }
+    else if (title === "Simulador de VM") { e.preventDefault(); setActiveView('vmsim'); }
     else if (title === "HACOR") { e.preventDefault(); setActiveView('hacor'); }
     else if (title === "Protocolos") { e.preventDefault(); setActiveView('protocols'); }
     else if (title === "Estudos") { e.preventDefault(); setActiveView('studies'); }
@@ -715,8 +717,9 @@ const App: React.FC = () => {
              <button onClick={() => setActiveView('evolution')} className={navItemClass('evolution')} title={isSidebarCollapsed ? 'Evolução' : ''}><i className="fas fa-file-medical-alt w-5 opacity-70"></i> {!isSidebarCollapsed && 'Evolução'}</button>
              <button onClick={() => setActiveView('passagem')} className={navItemClass('passagem')} title={isSidebarCollapsed ? 'Passagem de Plantão' : ''}><i className="fas fa-print w-5 opacity-70"></i> {!isSidebarCollapsed && 'Passagem de Plantão'}</button>
              <button onClick={() => setActiveView('monitoring')} className={navItemClass('monitoring')} title={isSidebarCollapsed ? 'Monitorização' : ''}><i className="fas fa-wave-square w-5 opacity-70"></i> {!isSidebarCollapsed && 'Monitorização'}</button>
+             <button onClick={() => { setActiveView('vmsim'); setSidebarOpen(false); }} className={navItemClass('vmsim')} title={isSidebarCollapsed ? 'Simulador de VM' : ''}><i className="fas fa-lungs w-5 opacity-70 text-emerald-500"></i> {!isSidebarCollapsed && 'Simulador de VM'}</button>
              <button onClick={() => setActiveView('calculators')} className={navItemClass('calculators')} title={isSidebarCollapsed ? 'Calculadoras' : ''}><i className="fas fa-calculator w-5 opacity-70"></i> {!isSidebarCollapsed && 'Calculadoras'}</button>
-             <button onClick={() => setActiveView('hacor')} className={navItemClass('hacor')} title={isSidebarCollapsed ? 'HACOR' : ''}><i className="fas fa-lungs w-5 opacity-70"></i> {!isSidebarCollapsed && 'HACOR'}</button>
+             <button onClick={() => setActiveView('hacor')} className={navItemClass('hacor')} title={isSidebarCollapsed ? 'HACOR' : ''}><i className="fas fa-heartbeat w-5 opacity-70"></i> {!isSidebarCollapsed && 'HACOR'}</button>
              <button onClick={() => setActiveView('roster')} className={navItemClass('roster')} title={isSidebarCollapsed ? 'Escala' : ''}><i className="fas fa-calendar-alt w-5 opacity-70"></i> {!isSidebarCollapsed && 'Escala'}</button>
           </div>
 
@@ -833,6 +836,7 @@ const App: React.FC = () => {
                       />
                     ) :
                      activeView === 'monitoring' ? <MonitoringView onBack={() => setActiveView('home')} userRole={userRole} /> :
+                     activeView === 'vmsim' ? <VMSimulatorView onBack={() => setActiveView('home')} /> :
                      activeView === 'roster' ? <UserRosterView userName={currentUser?.full_name || ''} onBack={() => setActiveView('home')} userRole={userRole} /> :
                      activeView === 'calculators' ? <CalculatorsView onBack={() => setActiveView('home')} /> :
                      activeView === 'hacor' ? <HacorCalculatorView onBack={() => setActiveView('home')} /> :
