@@ -61,7 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="flex flex-col">
           <span className="font-display font-black text-cyan-400 tracking-wider text-sm leading-none">
-            VR COMAM
+            VM - FISIO
           </span>
           <span className="font-mono text-[9px] text-zinc-400 tracking-widest uppercase">
             SIMULADOR
