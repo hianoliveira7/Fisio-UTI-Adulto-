@@ -1,6 +1,7 @@
 import React from 'react';
 import { MonitoredData, PatientParameters, VentilatorSettings } from '../../types/ventilation';
-import { FileText, ChevronRight, Activity, Droplets, HeartPulse } from 'lucide-react';
+import { FileText, ChevronRight, Droplets, HeartPulse, AlertTriangle, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { getGasometrySeverity } from './GasometryCard';
 
 interface GasometryBarProps {
   monitored: MonitoredData;
@@ -15,64 +16,33 @@ export const GasometryBar: React.FC<GasometryBarProps> = ({
   settings,
   onOpenFullModal,
 }) => {
-  // pH color status
-  const phColor =
-    monitored.ph >= 7.35 && monitored.ph <= 7.45
-      ? 'text-emerald-400'
-      : monitored.ph < 7.30 || monitored.ph > 7.50
-      ? 'text-rose-400 font-bold'
-      : 'text-amber-400';
-
-  // PaO2 color
-  const pao2Color =
-    monitored.pao2 >= 80
-      ? 'text-cyan-300'
-      : monitored.pao2 >= 60
-      ? 'text-amber-300'
-      : 'text-rose-400 font-bold';
-
-  // PaCO2 color
-  const paco2Color =
-    monitored.paco2 >= 35 && monitored.paco2 <= 45
-      ? 'text-emerald-400'
-      : monitored.paco2 < 30 || monitored.paco2 > 50
-      ? 'text-rose-400 font-bold'
-      : 'text-amber-400';
-
-  // HCO3 color
-  const hco3Color =
-    monitored.hco3 >= 22 && monitored.hco3 <= 26
-      ? 'text-emerald-400'
-      : 'text-amber-400';
-
-  // SpO2 color
-  const spo2Color =
-    monitored.spo2 >= 92
-      ? 'text-emerald-400'
-      : monitored.spo2 >= 88
-      ? 'text-amber-400'
-      : 'text-rose-400 font-bold';
-
-  // P/F Ratio classification
-  let pfLabel = 'P/F > 300 (Normal)';
-  let pfColor = 'text-emerald-400';
-  if (monitored.pfRatio < 100) {
-    pfLabel = `P/F ${monitored.pfRatio} (SDRA Grave)`;
-    pfColor = 'text-rose-400';
-  } else if (monitored.pfRatio < 200) {
-    pfLabel = `P/F ${monitored.pfRatio} (SDRA Mod)`;
-    pfColor = 'text-amber-400';
-  } else if (monitored.pfRatio < 300) {
-    pfLabel = `P/F ${monitored.pfRatio} (SDRA Leve)`;
-    pfColor = 'text-amber-300';
-  }
+  const phStyle = getGasometrySeverity('ph', monitored.ph);
+  const pao2Style = getGasometrySeverity('pao2', monitored.pao2);
+  const paco2Style = getGasometrySeverity('paco2', monitored.paco2);
+  const hco3Style = getGasometrySeverity('hco3', monitored.hco3);
+  const spo2Style = getGasometrySeverity('spo2', monitored.spo2);
+  const pfStyle = getGasometrySeverity('pf', monitored.pfRatio);
 
   // Acid-base quick diagnosis
   let diagQuick = 'Equilíbrio Ácido-Base Normal';
+  let diagColor = 'text-emerald-400 border-emerald-700/50 bg-emerald-950/40';
+
   if (monitored.ph < 7.35) {
-    diagQuick = monitored.paco2 > 45 ? 'Acidose Respiratória' : 'Acidose Metabólica/Mista';
+    if (monitored.paco2 > 45) {
+      diagQuick = monitored.ph < 7.25 ? 'Acidose Resp. Grave' : 'Acidose Respiratória';
+      diagColor = monitored.ph < 7.25 ? 'text-rose-400 border-rose-600/60 bg-rose-950/60' : 'text-amber-400 border-amber-600/60 bg-amber-950/40';
+    } else {
+      diagQuick = 'Acidose Metabólica/Mista';
+      diagColor = 'text-rose-400 border-rose-600/60 bg-rose-950/60';
+    }
   } else if (monitored.ph > 7.45) {
-    diagQuick = monitored.paco2 < 35 ? 'Alcalose Resp. (Hiperventilação)' : 'Alcalose Metabólica';
+    if (monitored.paco2 < 35) {
+      diagQuick = 'Alcalose Resp. (Hiperventilação)';
+      diagColor = 'text-amber-400 border-amber-600/60 bg-amber-950/40';
+    } else {
+      diagQuick = 'Alcalose Metabólica';
+      diagColor = 'text-amber-400 border-amber-600/60 bg-amber-950/40';
+    }
   }
 
   return (
@@ -87,61 +57,53 @@ export const GasometryBar: React.FC<GasometryBarProps> = ({
           <FileText className="w-3.5 h-3.5 text-cyan-400" />
           <span>Gasometria em Tempo Real:</span>
         </div>
-        <span className="font-mono text-zinc-300 bg-[#12131b] px-2 py-0.5 rounded-sm border border-zinc-800 text-[11px]">
+        <span className={`font-mono px-2 py-0.5 rounded-sm border text-[11px] font-bold ${diagColor}`}>
           {diagQuick}
         </span>
       </div>
 
-      {/* Center Values Strip */}
+      {/* Center Values Strip with Severity colors */}
       <div className="flex items-center gap-3 font-mono text-[11px]">
         {/* pH */}
         <div className="flex items-baseline gap-1">
           <span className="text-zinc-500">pH:</span>
-          <span className={`font-bold ${phColor}`}>{monitored.ph.toFixed(2)}</span>
+          <span className={`font-bold ${phStyle.color}`}>{monitored.ph.toFixed(2)}</span>
         </div>
 
         {/* PaCO2 */}
         <div className="flex items-baseline gap-1">
           <span className="text-zinc-500">PaCO₂:</span>
-          <span className={`font-bold ${paco2Color}`}>{monitored.paco2}</span>
-          <span className="text-[9px] text-zinc-500">mmHg</span>
+          <span className={`font-bold ${paco2Style.color}`}>{monitored.paco2}</span>
         </div>
 
         {/* PaO2 */}
         <div className="flex items-baseline gap-1">
           <span className="text-zinc-500">PaO₂:</span>
-          <span className={`font-bold ${pao2Color}`}>{monitored.pao2}</span>
-          <span className="text-[9px] text-zinc-500">mmHg</span>
+          <span className={`font-bold ${pao2Style.color}`}>{monitored.pao2}</span>
         </div>
 
         {/* HCO3 */}
         <div className="flex items-baseline gap-1">
           <span className="text-zinc-500">HCO₃⁻:</span>
-          <span className={`font-bold ${hco3Color}`}>{monitored.hco3}</span>
+          <span className={`font-bold ${hco3Style.color}`}>{monitored.hco3}</span>
         </div>
 
         {/* SpO2 */}
         <div className="flex items-baseline gap-1">
           <span className="text-zinc-500">SpO₂:</span>
-          <span className={`font-bold ${spo2Color}`}>{monitored.spo2}%</span>
-        </div>
-
-        {/* FiO2 */}
-        <div className="flex items-baseline gap-1">
-          <span className="text-zinc-500">FiO₂:</span>
-          <span className="font-bold text-cyan-400">{settings.fio2}%</span>
+          <span className={`font-bold ${spo2Style.color}`}>{monitored.spo2}%</span>
         </div>
 
         {/* P/F Ratio */}
-        <div className="flex items-baseline gap-1 bg-[#12141c] px-2 py-0.5 rounded-sm border border-zinc-800">
-          <span className="text-zinc-500">Índice Horovitz:</span>
-          <span className={`font-bold ${pfColor}`}>{pfLabel}</span>
+        <div className="flex items-baseline gap-1">
+          <span className="text-zinc-500">P/F:</span>
+          <span className={`font-bold ${pfStyle.color}`}>{monitored.pfRatio}</span>
         </div>
       </div>
 
-      {/* Right Link */}
-      <div className="flex items-center gap-1 text-[10px] text-cyan-400 font-mono font-bold hover:underline">
-        <span>Ver Laudo Completo</span>
+      {/* Right Open Action */}
+      <div className="flex items-center gap-1 text-[11px] font-mono text-cyan-400 hover:text-cyan-300">
+        <span>Ver Laudo</span>
         <ChevronRight className="w-3.5 h-3.5" />
       </div>
     </div>
