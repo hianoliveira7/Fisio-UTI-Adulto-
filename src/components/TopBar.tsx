@@ -7,6 +7,8 @@ import {
   Menu,
   Sun,
   Moon,
+  ArrowLeft,
+  Home,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { audioEngine } from '../services/audioEngine';
@@ -39,6 +41,15 @@ export const TopBar: React.FC<TopBarProps> = ({
     toggleTheme();
   };
 
+  const handleReturnPortal = () => {
+    audioEngine.playClick(900);
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.location.href = '/';
+    }
+  };
+
   return (
     <header
       className={`px-4 py-2 flex items-center justify-between select-none shrink-0 shadow-md transition-colors ${
@@ -47,8 +58,25 @@ export const TopBar: React.FC<TopBarProps> = ({
           : 'bg-[#050508] border-b border-zinc-800/90 text-white'
       }`}
     >
-      {/* Left: Brand & Mode */}
+      {/* Left: Return to Portal & Brand & Mode */}
       <div className="flex items-center gap-3">
+        <button
+          onClick={handleReturnPortal}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+            isLight
+              ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 shadow-sm'
+              : 'bg-[#0f1018] hover:bg-[#181a26] text-zinc-300 border-zinc-800 shadow-sm'
+          }`}
+          title="Voltar ao Portal"
+        >
+          <ArrowLeft className="w-4 h-4 text-cyan-400" />
+          <span className="text-xs font-mono font-bold hidden sm:inline">
+            Portal
+          </span>
+        </button>
+
+        <div className={`h-6 w-px ${isLight ? 'bg-slate-200' : 'bg-zinc-800'}`} />
+
         <div className="flex flex-col">
           <span
             className={`font-display font-black tracking-wider text-sm leading-none ${
