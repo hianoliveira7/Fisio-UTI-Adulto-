@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { calculateIBW } from '../../services/physicsEngine';
+import { calculateIBW } from '../services/physicsEngine';
 import {
   Calculator,
   X,

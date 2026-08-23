@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { EDUCATIONAL_GUIDES, EducationalTopic } from '../../data/educationalGuides';
+import { EDUCATIONAL_GUIDES, EducationalTopic } from '../data/educationalGuides';
 import {
   BookOpen,
   X,

@@ -13,28 +13,30 @@ import {
 import { physicsEngine, calculateIBW } from '../services/physicsEngine';
 import { audioEngine } from '../services/audioEngine';
 import { CLINICAL_CASES } from '../data/clinicalCases';
-import { TopBar } from './vmsim_new/TopBar';
-import { ParameterControls } from './vmsim_new/ParameterControls';
-import { WaveformDisplay } from './vmsim_new/WaveformDisplay';
-import { LoopsDisplay } from './vmsim_new/LoopsDisplay';
-import { MonitorPanel } from './vmsim_new/MonitorPanel';
-import { ManeuverBar } from './vmsim_new/ManeuverBar';
-import { ClinicalCaseModal } from './vmsim_new/ClinicalCaseModal';
-import { EducationalModal } from './vmsim_new/EducationalModal';
-import { GasometryModal } from './vmsim_new/GasometryModal';
-import { PatientConfigModal } from './vmsim_new/PatientConfigModal';
-import { AlarmManagerModal } from './vmsim_new/AlarmManagerModal';
-import { ClinicalCalculatorModal } from './vmsim_new/ClinicalCalculatorModal';
-import { AudioSettingsModal } from './vmsim_new/AudioSettingsModal';
-import { GasometryCard } from './vmsim_new/GasometryCard';
-import { LungVisualizer } from './vmsim_new/LungVisualizer';
-import { MenuModal } from './vmsim_new/MenuModal';
+import { TopBar } from './TopBar';
+import { ParameterControls } from './ParameterControls';
+import { WaveformDisplay } from './WaveformDisplay';
+import { LoopsDisplay } from './LoopsDisplay';
+import { MonitorPanel } from './MonitorPanel';
+import { ManeuverBar } from './ManeuverBar';
+import { ClinicalCaseModal } from './ClinicalCaseModal';
+import { EducationalModal } from './EducationalModal';
+import { GasometryModal } from './GasometryModal';
+import { PatientConfigModal } from './PatientConfigModal';
+import { AlarmManagerModal } from './AlarmManagerModal';
+import { ClinicalCalculatorModal } from './ClinicalCalculatorModal';
+import { AudioSettingsModal } from './AudioSettingsModal';
+import { GasometryCard } from './GasometryCard';
+import { LungVisualizer } from './LungVisualizer';
+import { MenuModal } from './MenuModal';
+import { useTheme } from '../context/ThemeContext';
 
 interface VentilatorAppViewProps {
   onBack?: () => void;
 }
 
 export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
+  const { isLight } = useTheme();
   // 1. Core Ventilator Settings
   const [settings, setSettings] = useState<VentilatorSettings>({
     mode: 'VCV',
@@ -135,6 +137,7 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     peakPressure: 18.5,
     plateauPressure: 14.0,
     meanPressure: 8.2,
+    peep: 5.0,
     peepTotal: 5.0,
     autoPeep: 0,
     drivingPressure: 9.0,
@@ -166,8 +169,8 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     alveolarPaO2: 235,
     aaGradient: 140,
     etco2: 36,
-    isPlateauMeasured: false,
-    patientInteractionMessage: 'Paciente estável em ventilação mecânica invasiva protetora.',
+    isPlateauMeasured: true,
+    patientInteractionMessage: 'Ventilação estável',
   });
 
   // 6. Alarms Engine
@@ -532,7 +535,11 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#050505] text-zinc-100 overflow-hidden font-sans select-none">
+    <div
+      className={`flex flex-col h-screen w-screen overflow-hidden font-sans select-none transition-colors ${
+        isLight ? 'bg-slate-100 text-slate-900' : 'bg-[#050505] text-zinc-100'
+      }`}
+    >
       {/* 1. Header Bar */}
       <TopBar
         mode={settings.mode}
@@ -556,14 +563,22 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
             }
             audioEngine.resumeAudio();
           }}
-          className="bg-[#0e1626] border-b border-cyan-500/40 px-3 py-1.5 flex items-center justify-between cursor-pointer hover:bg-[#131f36] transition-all text-xs z-30"
+          className={`border-b px-3 py-1.5 flex items-center justify-between cursor-pointer transition-all text-xs z-30 ${
+            isLight
+              ? 'bg-cyan-50 border-cyan-300 hover:bg-cyan-100 text-cyan-950'
+              : 'bg-[#0e1626] border-cyan-500/40 hover:bg-[#131f36] text-cyan-200'
+          }`}
         >
           <div className="flex items-center gap-2.5">
-            <div className="p-1 rounded-sm bg-cyan-950 border border-cyan-700/60 text-cyan-400 animate-pulse">
+            <div
+              className={`p-1 rounded-sm border animate-pulse ${
+                isLight ? 'bg-cyan-100 border-cyan-300 text-cyan-700' : 'bg-cyan-950 border-cyan-700/60 text-cyan-400'
+              }`}
+            >
               <Volume2 className="w-3.5 h-3.5" />
             </div>
-            <span className="font-mono text-cyan-200 text-[11px]">
-              <strong className="text-white font-bold">
+            <span className="font-mono text-[11px]">
+              <strong className={isLight ? 'text-slate-900 font-bold' : 'text-white font-bold'}>
                 {isAudioMuted ? 'ÁUDIO MUTADO:' : 'ATIVAR ÁUDIO DA UTI:'}
               </strong>{' '}
               {isAudioMuted
@@ -588,11 +603,15 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         </div>
       )}
 
-      {/* 2. Main 3-Column Studio Layout (Expanded Waveforms & Fully Fitted Monitor Panel) */}
-      <main className="flex-1 grid grid-cols-12 gap-2 p-2 min-h-0 overflow-hidden bg-[#070709]">
-        {/* Left Column: Parameter Setting Controls & SpO2/Lung Visualizer */}
+      {/* 2. Main 3-Column Studio Layout (Curves Maximized) */}
+      <main
+        className={`flex-1 grid grid-cols-12 gap-2 p-2 min-h-0 overflow-hidden transition-colors ${
+          isLight ? 'bg-slate-100' : 'bg-[#070709]'
+        }`}
+      >
+        {/* Left Column: Parameter Setting Controls & Patient SpO2 Oximeter */}
         <div className="col-span-12 lg:col-span-3 h-full min-h-0 flex flex-col gap-2">
-          <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+          <div className="flex-[3] min-h-0 overflow-hidden flex flex-col">
             <ParameterControls
               settings={settings}
               draftSettings={draftSettings}
@@ -602,14 +621,14 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
               onDiscard={handleDiscardSettings}
             />
           </div>
-          <div className="h-[120px] shrink-0">
+          <div className="flex-[1] min-h-[140px] shrink-0">
             <LungVisualizer monitored={monitored} patient={patient} />
           </div>
         </div>
 
-        {/* Center Column: Respiratory Curves & Gasometry Card */}
+        {/* Center Column: Respiratory Curves (Maximized) & Gasometry Card */}
         <div className="col-span-12 lg:col-span-6 h-full min-h-0 flex flex-col gap-2">
-          {/* Top Waveforms Area (Expanded & High-Resolution) */}
+          {/* Top Waveforms Area (Maximized Canvas Height) */}
           <div className="flex-1 min-h-0">
             {viewMode === 'waveforms' && (
               <div className="h-full">
@@ -659,18 +678,19 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
             )}
           </div>
 
-          {/* Bottom Center Area: Gasometry Card (Seamless Fitted Layout) */}
-          <div className="h-[95px] shrink-0">
+          {/* Bottom Center Area: Gasometry Card with Color Grading */}
+          <div className="shrink-0">
             <GasometryCard
               monitored={monitored}
               patient={patient}
+              settings={settings}
               onOpenModal={() => setIsGasometryOpen(true)}
             />
           </div>
         </div>
 
-        {/* Right Column: Monitorization & Pulmonary Mechanics (Fills 100% of height) */}
-        <div className="col-span-12 lg:col-span-3 h-full min-h-0 flex flex-col">
+        {/* Right Column: Monitorization & Resized Pulmonary Mechanics */}
+        <div className="col-span-12 lg:col-span-3 h-full min-h-0">
           <MonitorPanel
             monitored={monitored}
             patient={patient}
@@ -679,7 +699,7 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         </div>
       </main>
 
-      {/* 3. Bottom Clinical Maneuvers & System Options Toolbar */}
+      {/* 3. Bottom Diagnostic Maneuvers & Control Bar (with Dropdown) */}
       <ManeuverBar
         maneuverState={maneuverState}
         patient={patient}
@@ -694,11 +714,13 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         onToggleFreeze={handleToggleFreeze}
         onChangeViewMode={setViewMode}
         onOpenPatientConfig={() => setIsPatientConfigOpen(true)}
-        onOpenSettings={() => setIsAlarmsModalOpen(true)}
+        onOpenClinicalCases={() => setIsClinicalCasesOpen(true)}
         onOpenReport={() => setIsGasometryOpen(true)}
+        onOpenSettings={() => setIsAlarmsModalOpen(true)}
+        onOpenCalculator={() => setIsCalculatorOpen(true)}
         onOpenHelp={() => setIsEducationalOpen(true)}
         onOpenAudio={() => setIsAudioSettingsOpen(true)}
-        onOpenCases={() => setIsClinicalCasesOpen(true)}
+        onResetSimulation={() => physicsEngine.reset()}
       />
 
       {/* Modals & Dialogs */}

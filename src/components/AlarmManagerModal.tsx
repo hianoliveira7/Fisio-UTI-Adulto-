@@ -1,6 +1,6 @@
 import React from 'react';
-import { AlarmLimits, AlarmItem } from '../../types/ventilation';
-import { audioEngine } from '../../services/audioEngine';
+import { AlarmLimits, AlarmItem } from '../types/ventilation';
+import { audioEngine } from '../services/audioEngine';
 import {
   Bell,
   BellOff,

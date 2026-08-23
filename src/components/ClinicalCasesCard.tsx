@@ -1,7 +1,7 @@
 import React from 'react';
-import { ClinicalCase, PatientParameters, MonitoredData, VentilatorSettings } from '../../types/ventilation';
-import { CLINICAL_CASES } from '../../data/clinicalCases';
-import { audioEngine } from '../../services/audioEngine';
+import { ClinicalCase, PatientParameters, MonitoredData, VentilatorSettings } from '../types/ventilation';
+import { CLINICAL_CASES } from '../data/clinicalCases';
+import { audioEngine } from '../services/audioEngine';
 import { Stethoscope, CheckCircle2 } from 'lucide-react';
 
 interface ClinicalCasesCardProps {

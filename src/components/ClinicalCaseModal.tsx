@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ClinicalCase, MonitoredData, VentilatorSettings, PatientParameters } from '../../types/ventilation';
-import { CLINICAL_CASES } from '../../data/clinicalCases';
-import { audioEngine } from '../../services/audioEngine';
+import { ClinicalCase, MonitoredData, VentilatorSettings, PatientParameters } from '../types/ventilation';
+import { CLINICAL_CASES } from '../data/clinicalCases';
+import { audioEngine } from '../services/audioEngine';
 import {
   FolderOpen,
   CheckCircle2,

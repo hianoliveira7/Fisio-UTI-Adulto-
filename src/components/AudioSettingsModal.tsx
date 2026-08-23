@@ -15,7 +15,7 @@ import {
   Building2,
   Sparkles,
 } from 'lucide-react';
-import { audioEngine, AudioSettings } from '../../services/audioEngine';
+import { audioEngine, AudioSettings } from '../services/audioEngine';
 
 interface AudioSettingsModalProps {
   isOpen: boolean;
@@ -613,7 +613,7 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
         {/* Modal Footer */}
         <div className="p-3 bg-[#0e0f14] border-t border-zinc-800 flex items-center justify-between">
           <span className="text-[10px] text-zinc-500 font-mono">
-            Motor Acústico Hospitalar VM-FISIO v3.0 • Síntese em Tempo Real
+            Motor Acústico Hospitalar VR-COMAM v3.0 • Síntese em Tempo Real
           </span>
           <button
             onClick={onClose}

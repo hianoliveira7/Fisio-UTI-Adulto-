@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { PatientParameters } from '../../types/ventilation';
-import { audioEngine } from '../../services/audioEngine';
+import { PatientParameters } from '../types/ventilation';
+import { audioEngine } from '../services/audioEngine';
 import { Sliders, RotateCcw } from 'lucide-react';
 
 interface LungConfigCardProps {

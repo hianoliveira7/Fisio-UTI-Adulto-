@@ -1,5 +1,6 @@
 import React from 'react';
 import VentilatorAppView from '../src/components/VentilatorAppView';
+import { ThemeProvider } from '../src/context/ThemeContext';
 
 interface VMSimulatorViewProps {
   onBack: () => void;
@@ -7,9 +8,11 @@ interface VMSimulatorViewProps {
 
 export const VMSimulatorView: React.FC<VMSimulatorViewProps> = ({ onBack }) => {
   return (
-    <div className="fixed inset-0 z-50 bg-[#050505] flex flex-col">
-      <VentilatorAppView onBack={onBack} />
-    </div>
+    <ThemeProvider>
+      <div className="fixed inset-0 z-50 bg-[#050505] flex flex-col">
+        <VentilatorAppView onBack={onBack} />
+      </div>
+    </ThemeProvider>
   );
 };
 
