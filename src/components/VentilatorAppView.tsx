@@ -135,7 +135,6 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     peakPressure: 18.5,
     plateauPressure: 14.0,
     meanPressure: 8.2,
-    peep: 5.0,
     peepTotal: 5.0,
     autoPeep: 0,
     drivingPressure: 9.0,

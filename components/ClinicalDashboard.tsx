@@ -624,7 +624,7 @@ const TreFailModal = ({ isOpen, onClose, breakdown, shiftData }: any) => {
         Object.entries(breakdown || {}).filter(([m]) => m !== 'Falha no TRE')
     );
     
-    const total: number = (Object.values(filteredBreakdown || {}) as number[]).reduce((acc: number, curr: number) => acc + (Number(curr) || 0), 0);
+    const total = Object.values(filteredBreakdown || {}).reduce((acc: number, curr: any) => acc + curr, 0);
     
     return createPortal(
         <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
