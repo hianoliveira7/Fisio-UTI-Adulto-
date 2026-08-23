@@ -1,8 +1,6 @@
 {
-  "name": "Portal UTI Adulto",
-  "description": "Portal centralizado para equipe de fisioterapia da UTI",
+  "name": "VM - FISIO - Simulador de Ventilação Mecânica",
+  "description": "Simulador avançado e interativo de ventilação mecânica para ensino e treinamento clínico em fisioterapia respiratória e terapia intensiva.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
