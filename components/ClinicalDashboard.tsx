@@ -6,6 +6,8 @@ import RespSupportCalendarModal from './RespSupportCalendarModal';
 interface Props {
   periodLabel: string;
   data: any | null;
+  indicatorType?: 'posto' | 'global';
+  dashPosto?: string;
 }
 
 const DataCard = ({ title, value, subValue, icon, color, list, onClick, description, purpose, goal, status }: any) => {
@@ -1245,7 +1247,7 @@ const ReportModal = ({ isOpen, onClose, data, periodLabel }: any) => {
   );
 };
 
-const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
+const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, dashPosto }) => {
     const [showCensusModal, setShowCensusModal] = useState(false);
     const [showExtubationModal, setShowExtubationModal] = useState(false);
     const [showIntubationModal, setShowIntubationModal] = useState(false);
@@ -1261,7 +1263,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
   
   const [filterOutcome, setFilterOutcome] = useState('todos');
   const [viewMode, setViewMode] = useState<'atuais' | 'mensais'>('atuais');
-  const [currentPostoFilter, setCurrentPostoFilter] = useState('todos');
+  const currentPostoFilter = indicatorType === 'global' ? 'todos' : (dashPosto || 'todos');
 
   if (!data) return (
     <div className="p-20 text-center bg-white dark:bg-slate-900 rounded-[3rem] border-2 border-dashed border-slate-200">
@@ -1336,30 +1338,6 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel }) => {
               Dados do Mês
             </button>
           </div>
-
-          {viewMode === 'atuais' && (
-             <div className="flex items-center gap-2 bg-indigo-50 dark:bg-indigo-900/20 p-1.5 rounded-2xl shadow-inner overflow-x-auto max-w-full no-scrollbar">
-                <button
-                  onClick={() => setCurrentPostoFilter('todos')}
-                  className={`px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${
-                    currentPostoFilter === 'todos' ? 'bg-white dark:bg-slate-800 text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-indigo-600'
-                  }`}
-                >
-                  Global
-                </button>
-                {['1', '2', '3', '4', '5'].map(p => (
-                  <button
-                    key={p}
-                    onClick={() => setCurrentPostoFilter(p)}
-                    className={`px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${
-                      currentPostoFilter === p ? 'bg-white dark:bg-slate-800 text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-indigo-600'
-                    }`}
-                  >
-                    Posto {p}
-                  </button>
-                ))}
-             </div>
-          )}
         </div>
 
         {viewMode === 'atuais' ? (

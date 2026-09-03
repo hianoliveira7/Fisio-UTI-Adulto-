@@ -56,6 +56,14 @@ export const MAIN_TOOLS: ResourceItem[] = [
     theme: "green"
   },
   {
+    title: "Controle de UTI",
+    icon: "fas fa-list-ol",
+    url: "https://docs.google.com/forms/d/e/1FAIpQLScZ-zbn6fA35I5rVpTVui6xS450Im3o3fOQRRfABREwIUe7GA/viewform?usp=sharing&ouid=113951154173052501199",
+    category: "todos",
+    description: "Indicadores e controle diário",
+    theme: "blue"
+  },
+  {
     title: "Escala",
     icon: "fas fa-calendar-day",
     url: "#",
@@ -77,14 +85,6 @@ export const MAIN_TOOLS: ResourceItem[] = [
     url: "https://drive.google.com/drive/my-drive",
     category: "todos",
     description: "Arquivos compartilhados",
-    theme: "blue"
-  },
-  {
-    title: "Controle de UTI",
-    icon: "fas fa-list-ol",
-    url: "https://docs.google.com/forms/d/e/1FAIpQLScZ-zbn6fA35I5rVpTVui6xS450Im3o3fOQRRfABREwIUe7GA/viewform?usp=sharing&ouid=113951154173052501199",
-    category: "todos",
-    description: "indicadores",
     theme: "blue"
   },
   {
@@ -189,7 +189,6 @@ export const EVOLUTION_LINKS: ResourceItem[] = [
 export const ATTENDANCE_LINKS: ResourceItem[] = [];
 
 export const STATION_LINKS = [
-  { name: "Posto 1", url: "#" },
   { name: "Posto 1", url: "#" },
   { name: "Posto 2", url: "#" },
   { name: "Posto 3", url: "#" },

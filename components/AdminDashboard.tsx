@@ -688,7 +688,12 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 </div>
               </div>
             </header>
-            <ClinicalDashboard data={realAnalytics} periodLabel={`${monthName(dashMonth)} ${dashYear}`} />
+            <ClinicalDashboard 
+              data={realAnalytics} 
+              periodLabel={`${monthName(dashMonth)} ${dashYear}`} 
+              indicatorType={indicatorType}
+              dashPosto={dashPosto}
+            />
           </div>
         )}
 

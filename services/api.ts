@@ -529,36 +529,45 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     .or(`outcome_date.is.null,outcome_date.gte.${startDateIso}`)
     .order('created_at', { ascending: false });
 
-  let evoQuery = supabase.from('evolutions')
-    .select('*')
-    .gte('created_at', startDateIso)
-    .lte('created_at', endDateIso)
-    .order('created_at', { ascending: true });
-
   const admissions = await fetchAll(admQuery);
-  const evolutions = await fetchAll(evoQuery);
+  if (!admissions) return null;
 
-  if (!admissions || !evolutions) return null;
-
-  // --- INÍCIO DA CORREÇÃO DE INCONSISTÊNCIAS DE LEITOS DUPLICADOS E STATUS ---
-  // 1. Busca TODAS as evoluções de desfecho para as admissões do período
-  let allDesfechosRaw: any[] = [];
+  let evolutions: any[] = [];
   if (admissions.length > 0) {
     const batchSize = 100;
+    const batchPromises = [];
     for (let i = 0; i < admissions.length; i += batchSize) {
       const batchIds = admissions.slice(i, i + batchSize).map(a => a.id);
       const batchQuery = supabase
         .from('evolutions')
-        .select('admission_id, desfecho_plantao, created_at')
+        .select('*')
         .in('admission_id', batchIds)
-        .not('desfecho_plantao', 'is', null)
-        .not('desfecho_plantao', 'in', '("CONTINUANTE", "Nenhum", "Em Unidade")')
-        .order('created_at', { ascending: false });
+        .lte('created_at', endDateIso)
+        .order('created_at', { ascending: true });
       
-      const batchData = await fetchAll(batchQuery);
-      allDesfechosRaw = allDesfechosRaw.concat(batchData);
+      batchPromises.push(fetchAll(batchQuery));
     }
+    const results = await Promise.all(batchPromises);
+    results.forEach(batchData => {
+      evolutions = evolutions.concat(batchData);
+    });
   }
+
+  const periodEvos = evolutions.filter(e => {
+    const d = new Date(e.created_at);
+    return d >= startDate && d <= endDate;
+  });
+
+  // --- INÍCIO DA CORREÇÃO DE INCONSISTÊNCIAS DE LEITOS DUPLICADOS E STATUS ---
+  const allDesfechosRaw = evolutions.filter(e => 
+    e.desfecho_plantao && 
+    !['CONTINUANTE', 'Nenhum', 'Em Unidade'].includes(e.desfecho_plantao.trim())
+  ).map(e => ({
+    admission_id: e.admission_id,
+    desfecho_plantao: e.desfecho_plantao,
+    created_at: e.created_at,
+    posto: e.posto
+  }));
 
   const normalizeDesfecho = (d: string) => {
     if (!d) return d;
@@ -642,7 +651,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     return adm;
   });
 
-  const periodEvos = evolutions; // Já filtrado na query
+
 
   // 1. Processar Desfechos (Evoluções + Admissões Diretas)
   const generalOutcomes: Record<string, number> = {};
@@ -684,7 +693,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     const uniqueMap = new Map<string, any>();
     evos.filter(condition).forEach(e => {
       const d = new Date(e.created_at);
-      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const dateStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
       
       // Normaliza o posto para evitar duplicidade por erro de digitação (espaços, caixa alta/baixa)
       let currentPosto = (e.posto || '').toString().trim().toUpperCase();
@@ -994,7 +1003,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     const outcomesOnDay = Array.from(officialOutcomeEvoMap.values()).filter(e => {
       const evoDate = new Date(e.created_at);
       const isCorrectPosto = !targetPosto || normalize(e.posto || admissionsWithCorrectStatus.find(a => a.id === e.admission_id)?.posto) === targetPosto;
-      return evoDate.getFullYear() === year && evoDate.getMonth() === month && evoDate.getDate() === d && isCorrectPosto;
+      return evoDate.getUTCFullYear() === year && evoDate.getUTCMonth() === month && evoDate.getUTCDate() === d && isCorrectPosto;
     });
 
     const dayOutcomesMap: Record<string, number> = {};
@@ -1005,19 +1014,19 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     const admissionsOnDay = admissionsWithCorrectStatus.filter(adm => {
       const admitDate = new Date(adm.created_at);
       const isCorrectPosto = !targetPosto || normalize(adm.posto) === targetPosto;
-      return admitDate.getDate() === d && admitDate.getMonth() === month && admitDate.getFullYear() === year && isCorrectPosto;
+      return admitDate.getUTCDate() === d && admitDate.getUTCMonth() === month && admitDate.getUTCFullYear() === year && isCorrectPosto;
     });
 
     const treSuccessOnDay = treSuccessEvos.filter(e => {
       const evoDate = new Date(e.created_at);
       const isCorrectPosto = !targetPosto || normalize(e.assignedPosto) === targetPosto;
-      return evoDate.getDate() === d && evoDate.getMonth() === month && evoDate.getFullYear() === year && isCorrectPosto;
+      return evoDate.getUTCDate() === d && evoDate.getUTCMonth() === month && evoDate.getUTCFullYear() === year && isCorrectPosto;
     });
     
     const treNotPerformedOnDay = treFailEvos.filter(e => {
       const evoDate = new Date(e.created_at);
       const isCorrectPosto = !targetPosto || normalize(e.assignedPosto) === targetPosto;
-      return evoDate.getDate() === d && evoDate.getMonth() === month && evoDate.getFullYear() === year && isCorrectPosto;
+      return evoDate.getUTCDate() === d && evoDate.getUTCMonth() === month && evoDate.getUTCFullYear() === year && isCorrectPosto;
     });
 
     const treFailOnDay = treNotPerformedOnDay.filter(e => e.motivo_nao_tre === 'Falha no TRE');
@@ -1026,13 +1035,13 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     const extubationsOnDay = extubationsEvos.filter(e => {
       const evoDate = new Date(e.created_at);
       const isCorrectPosto = !targetPosto || normalize(e.assignedPosto) === targetPosto;
-      return evoDate.getDate() === d && evoDate.getMonth() === month && evoDate.getFullYear() === year && isCorrectPosto;
+      return evoDate.getUTCDate() === d && evoDate.getUTCMonth() === month && evoDate.getUTCFullYear() === year && isCorrectPosto;
     });
     
     const failuresOnDay = failuresEvos.filter(e => {
       const evoDate = new Date(e.created_at);
       const isCorrectPosto = !targetPosto || normalize(e.assignedPosto) === targetPosto;
-      return evoDate.getDate() === d && evoDate.getMonth() === month && evoDate.getFullYear() === year && isCorrectPosto;
+      return evoDate.getUTCDate() === d && evoDate.getUTCMonth() === month && evoDate.getUTCFullYear() === year && isCorrectPosto;
     });
 
     dailyStats[d] = {
