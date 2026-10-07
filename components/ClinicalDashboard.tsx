@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import RespSupportCalendarModal from './RespSupportCalendarModal';
+import { RespiratoryReportModal } from './RespiratoryReportModal';
 
 interface Props {
   periodLabel: string;
@@ -1260,6 +1261,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, 
     const [showVniModal, setShowVniModal] = useState(false);
     const [showStayDetailsModal, setShowStayDetailsModal] = useState<any>(null);
     const [showReportModal, setShowReportModal] = useState(false);
+    const [showRespiratoryReportModal, setShowRespiratoryReportModal] = useState(false);
   
   const [filterOutcome, setFilterOutcome] = useState('todos');
   const [viewMode, setViewMode] = useState<'atuais' | 'mensais'>('atuais');
@@ -1344,12 +1346,21 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, 
           <div className="space-y-12">
             {/* Seção Dados Atuais */}
             <section className="space-y-6">
-              <div className="flex items-center gap-4 px-2">
-                <div className="w-2 h-8 bg-indigo-600 rounded-full"></div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Censo e Suporte Respiratório (Hoje)</h3>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores em tempo real das últimas 24h</p>
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-2">
+                <div className="flex items-center gap-4">
+                  <div className="w-2 h-8 bg-indigo-600 rounded-full"></div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Censo e Suporte Respiratório (Hoje)</h3>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores em tempo real das últimas 24h</p>
+                  </div>
                 </div>
+                <button
+                  onClick={() => setShowRespiratoryReportModal(true)}
+                  className="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[10px] uppercase tracking-widest shadow-lg shadow-indigo-600/20 flex items-center gap-2 transition-all self-start md:self-auto"
+                >
+                  <i className="fas fa-file-medical-alt text-xs"></i>
+                  Relatório TQT / TOT / O2 (Nome e Leito)
+                </button>
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
@@ -1699,6 +1710,11 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, 
         onClose={() => setShowTreFailModal(false)} 
         breakdown={data.respSpec.treFailMotives}
         shiftData={data.respSpec.dailyShiftBreakdown?.treFail}
+      />
+      <RespiratoryReportModal 
+        isOpen={showRespiratoryReportModal} 
+        onClose={() => setShowRespiratoryReportModal(false)} 
+        data={data} 
       />
       
       {/* Seção 1: Volume e Fluxo */}

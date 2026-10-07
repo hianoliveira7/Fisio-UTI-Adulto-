@@ -991,14 +991,15 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     });
 
     const getPatientName = (id: string) => admissionsWithCorrectStatus.find(a => a.id === id)?.patient_name || 'Desconhecido';
+    const getPatientBed = (id: string) => admissionsWithCorrectStatus.find(a => a.id === id)?.leito || '--';
 
-    const intubatedDetails = dayPatientDays.filter(pd => pd.isVm).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto }));
-    const totDetails = dayPatientDays.filter(pd => pd.isVm && !pd.isTqt).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto }));
-    const tqtDetails = dayPatientDays.filter(pd => pd.isTqt).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto }));
-    const tqtVmDetails = dayPatientDays.filter(pd => pd.isTqt && pd.isVm).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto }));
-    const tqtOutsideVmDetails = dayPatientDays.filter(pd => pd.isTqt && !pd.isVm).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto }));
-    const o2Details = dayPatientDays.filter(pd => pd.isO2).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto }));
-    const vniDetails = dayPatientDays.filter(pd => pd.isVni).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto }));
+    const intubatedDetails = dayPatientDays.filter(pd => pd.isVm).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) }));
+    const totDetails = dayPatientDays.filter(pd => pd.isVm && !pd.isTqt).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) }));
+    const tqtDetails = dayPatientDays.filter(pd => pd.isTqt).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) }));
+    const tqtVmDetails = dayPatientDays.filter(pd => pd.isTqt && pd.isVm).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) }));
+    const tqtOutsideVmDetails = dayPatientDays.filter(pd => pd.isTqt && !pd.isVm).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) }));
+    const o2Details = dayPatientDays.filter(pd => pd.isO2).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) }));
+    const vniDetails = dayPatientDays.filter(pd => pd.isVni).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) }));
 
     const outcomesOnDay = Array.from(officialOutcomeEvoMap.values()).filter(e => {
       const evoDate = new Date(e.created_at);
@@ -1064,7 +1065,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       vniDetails,
       tqtVmCount: tqtVmDetails.length,
       tqtOutsideVmCount: tqtOutsideVmDetails.length,
-      tqtArAmbienteDetails: dayPatientDays.filter(pd => pd.isTqt && !pd.isVm && !pd.isO2 && !pd.isVni).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto })),
+      tqtArAmbienteDetails: dayPatientDays.filter(pd => pd.isTqt && !pd.isVm && !pd.isO2 && !pd.isVni).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) })),
       tqtArAmbienteCount: dayPatientDays.filter(pd => pd.isTqt && !pd.isVm && !pd.isO2 && !pd.isVni).length,
       treSuccessCount: treSuccessOnDay.length,
       treFailCount: treFailOnDay.length,
