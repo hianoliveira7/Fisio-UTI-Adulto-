@@ -199,7 +199,10 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     });
     // Check initial state
     setAudioContextState(audioEngine.getContextState());
-    return () => unsub();
+    return () => {
+      unsub();
+      audioEngine.stopAll();
+    };
   }, []);
 
   // Pulse Oximeter Rhythm Interval (simulating ICU pulse beep if enabled)

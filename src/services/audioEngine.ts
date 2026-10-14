@@ -91,7 +91,6 @@ class VentilatorAudioEngine {
           await ctx.resume();
         }
         this.notifyState();
-        this.syncAmbianceState();
       } catch {
         // Fallback
       }
@@ -102,6 +101,21 @@ class VentilatorAudioEngine {
       window.addEventListener(ev, unlock, { capture: true, passive: true });
       document.addEventListener(ev, unlock, { capture: true, passive: true });
     });
+  }
+
+  public startSimulatorAmbiance() {
+    const ctx = this.getOrCreateContext();
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(() => {
+          this.syncAmbianceState();
+          this.notifyState();
+        });
+      } else {
+        this.syncAmbianceState();
+        this.notifyState();
+      }
+    }
   }
 
   private getOrCreateContext(): AudioContext | null {
@@ -139,7 +153,6 @@ class VentilatorAudioEngine {
 
         this.ctx.onstatechange = () => {
           this.notifyState();
-          this.syncAmbianceState();
         };
       }
     }
@@ -230,6 +243,21 @@ class VentilatorAudioEngine {
 
   public isEnabled(): boolean {
     return this.settings.soundEnabled && !this.isMuted;
+  }
+
+  public stopAll() {
+    this.stopAlarm();
+    this.stopIcuBackgroundHum();
+    this.stopInfusionPumpSchedule();
+    this.stopDistantIcuEchoSchedule();
+    if (this.ctx && this.ctx.state === 'running') {
+      try {
+        this.ctx.suspend();
+      } catch {
+        // ignore
+      }
+    }
+    this.notifyState();
   }
 
   public setMasterVolume(vol: number) {

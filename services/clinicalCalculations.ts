@@ -14,6 +14,7 @@ export interface PatientDay {
   isTqt: boolean;
   isO2: boolean;
   isVni: boolean;
+  isArAmbiente?: boolean;
   o2Interface?: string;
   posto: string;
   fraction: number; // Fraction of the day the patient was present (0 to 1)
@@ -25,6 +26,8 @@ export interface MonthlyMetrics {
   o2Days: number;
   tqtDays: number;
   tqtOutsideVmDays: number;
+  arAmbienteDays?: number;
+  totalArAmbienteDays?: number;
   occupancyRate: number; // Based on a fixed capacity or just average
   avgOccupancy: number;
   avgVmPatients: number;
@@ -101,6 +104,8 @@ export const calculatePatientDays = (
       let isO2 = (baselineState.outro_disp && baselineState.outro_disp !== 'Ar Ambiente' && !isVni && !isVm) ||
                  evosOnDay.some(e => e.outro_disp && e.outro_disp !== 'Ar Ambiente' && !e.is_vni && !e.is_vm);
       
+      let isArAmbiente = !isVm && !isTqt && !isO2 && !isVni;
+
       let o2Interface = isO2 ? (evosOnDay.find(e => e.outro_disp && e.outro_disp !== 'Ar Ambiente')?.outro_disp || baselineState.outro_disp) : undefined;
 
       // Calculate fraction of the day present
@@ -117,6 +122,7 @@ export const calculatePatientDays = (
         isTqt,
         isO2,
         isVni,
+        isArAmbiente,
         o2Interface,
         posto: baselineState.posto || adm.posto,
         fraction
@@ -137,6 +143,7 @@ export const aggregateMonthlyMetrics = (patientDays: PatientDay[]): MonthlyMetri
   const vniDays = patientDays.filter(d => d.isVni).length;
   const tqtDays = patientDays.filter(d => d.isTqt).length;
   const tqtOutsideVmDays = patientDays.filter(d => d.isTqt && !d.isVm).length;
+  const arAmbienteDays = patientDays.filter(d => d.isArAmbiente ?? (!d.isVm && !d.isTqt && !d.isO2 && !d.isVni)).length;
 
   // Unique days in the sample to calculate averages
   const uniqueDays = new Set(patientDays.map(d => format(d.date, 'yyyy-MM-dd'))).size || 1;
@@ -153,6 +160,8 @@ export const aggregateMonthlyMetrics = (patientDays: PatientDay[]): MonthlyMetri
     o2Days,
     tqtDays,
     tqtOutsideVmDays,
+    arAmbienteDays,
+    totalArAmbienteDays: arAmbienteDays,
     avgOccupancy: sumFractions / uniqueDays,
     avgVmPatients: sumVmFractions / uniqueDays,
     avgO2Patients: sumO2Fractions / uniqueDays,

@@ -1067,6 +1067,34 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       tqtOutsideVmCount: tqtOutsideVmDetails.length,
       tqtArAmbienteDetails: dayPatientDays.filter(pd => pd.isTqt && !pd.isVm && !pd.isO2 && !pd.isVni).map(pd => ({ patient: getPatientName(pd.admissionId), posto: pd.posto, leito: pd.bed || getPatientBed(pd.admissionId) })),
       tqtArAmbienteCount: dayPatientDays.filter(pd => pd.isTqt && !pd.isVm && !pd.isO2 && !pd.isVni).length,
+      arAmbienteDetails: (() => {
+        const list = dayPatientDays.filter(pd => !pd.isVm && !pd.isTqt && !pd.isO2 && !pd.isVni).map(pd => ({ 
+          patient: getPatientName(pd.admissionId), 
+          posto: pd.posto, 
+          leito: pd.bed || getPatientBed(pd.admissionId),
+          admissionId: pd.admissionId
+        }));
+        const trackedIds = new Set([
+          ...totDetails.map((p: any) => p.admissionId || p.patient),
+          ...tqtVmDetails.map((p: any) => p.admissionId || p.patient),
+          ...tqtOutsideVmDetails.map((p: any) => p.admissionId || p.patient),
+          ...o2Details.map((p: any) => p.admissionId || p.patient),
+          ...list.map((p: any) => p.admissionId || p.patient)
+        ]);
+        activePatientsOnDay.forEach(adm => {
+          if (!trackedIds.has(adm.id) && !trackedIds.has(adm.patient_name)) {
+            list.push({
+              patient: adm.patient_name,
+              posto: adm.posto,
+              leito: adm.leito || '--',
+              admissionId: adm.id
+            });
+            trackedIds.add(adm.id);
+          }
+        });
+        return list;
+      })(),
+      arAmbienteCount: dayPatientDays.filter(pd => !pd.isVm && !pd.isTqt && !pd.isO2 && !pd.isVni).length,
       treSuccessCount: treSuccessOnDay.length,
       treFailCount: treFailOnDay.length,
       treNotPerformedCount: treActuallyNotPerformedOnDay.length,
@@ -1364,6 +1392,82 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     });
   }
 
+  // 8. Lista Completa de Todos os Pacientes no Mês (com indicação se ainda está no setor, óbito ou alta)
+  const monthPatients: any[] = [];
+  const relevantMonthAdms = admissionsWithCorrectStatus.filter(adm => {
+    const isCorrectPosto = !targetPosto || normalize(adm.posto) === targetPosto;
+    return isCorrectPosto;
+  });
+
+  relevantMonthAdms.forEach(adm => {
+    const admitDate = new Date(adm.created_at);
+    const outcomeDate = adm.outcome_date ? new Date(adm.outcome_date) : null;
+    
+    // Verifica se esteve presente durante o mês selecionado
+    if (admitDate > endDate) return;
+    if (outcomeDate && outcomeDate < startDate) return;
+
+    // Determina o status no mês
+    let status: 'No setor' | 'Alta' | 'Óbito' | 'Transferência' = 'No setor';
+    let outcomeType = '';
+    
+    if (outcomeDate && outcomeDate <= endDate) {
+      const dNorm = (adm.desfecho_plantao || '').toUpperCase();
+      if (dNorm.includes('OBITO') || dNorm.includes('ÓBITO')) {
+        status = 'Óbito';
+        outcomeType = 'Óbito';
+      } else if (dNorm.includes('ALTA')) {
+        status = 'Alta';
+        outcomeType = 'Alta';
+      } else if (dNorm.includes('TRANSF')) {
+        status = 'Transferência';
+        outcomeType = 'Transferência';
+      } else {
+        status = (adm.desfecho_plantao || 'Alta') as any;
+        outcomeType = adm.desfecho_plantao || 'Alta';
+      }
+    } else {
+      status = 'No setor';
+    }
+
+    // Identifica o perfil de suporte respiratório do paciente no mês
+    const patientDaysInMonth = filteredPatientDays.filter(pd => pd.admissionId === adm.id);
+    const hadTot = patientDaysInMonth.some(pd => pd.isVm && !pd.isTqt);
+    const hadTqtVm = patientDaysInMonth.some(pd => pd.isTqt && pd.isVm);
+    const hadTqtAr = patientDaysInMonth.some(pd => pd.isTqt && !pd.isVm && !pd.isO2);
+    const hadO2 = patientDaysInMonth.some(pd => pd.isO2);
+
+    let respiratoryCategory = 'Ar Ambiente';
+    if (hadTot) respiratoryCategory = 'TOT / IOT';
+    else if (hadTqtVm) respiratoryCategory = 'TQT / VM';
+    else if (hadTqtAr) respiratoryCategory = 'TQT / Ar Amb.';
+    else if (hadO2) respiratoryCategory = 'Oxigênio';
+
+    monthPatients.push({
+      id: adm.id,
+      patient: adm.patient_name,
+      posto: (adm.posto || '').toString().trim() || 'N/I',
+      leito: adm.leito || '--',
+      status,
+      outcomeType,
+      admitDate: adm.created_at,
+      outcomeDate: adm.outcome_date || null,
+      respiratoryCategory,
+      hadTot,
+      hadTqtVm,
+      hadTqtAr,
+      hadO2,
+      isArAmbiente: respiratoryCategory === 'Ar Ambiente',
+      stayDays: Math.max(1, differenceInDays(outcomeDate && outcomeDate <= endDate ? outcomeDate : new Date(), admitDate))
+    });
+  });
+
+  monthPatients.sort((a, b) => {
+    if (a.status === 'No setor' && b.status !== 'No setor') return -1;
+    if (a.status !== 'No setor' && b.status === 'No setor') return 1;
+    return a.patient.localeCompare(b.patient);
+  });
+
   const today = new Date();
   const isCurrentMonth = today.getMonth() === month && today.getFullYear() === year;
   const currentDay = isCurrentMonth ? today.getDate() : 0;
@@ -1377,6 +1481,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     year,
     dailyStats,
     todayStats,
+    monthPatients,
     monthlyMetrics,
     general: { 
       totalAdmitted, 

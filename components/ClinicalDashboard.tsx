@@ -1711,11 +1711,14 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, 
         breakdown={data.respSpec.treFailMotives}
         shiftData={data.respSpec.dailyShiftBreakdown?.treFail}
       />
-      <RespiratoryReportModal 
-        isOpen={showRespiratoryReportModal} 
-        onClose={() => setShowRespiratoryReportModal(false)} 
-        data={data} 
-      />
+      {showRespiratoryReportModal && (
+        <RespiratoryReportModal 
+          isOpen={showRespiratoryReportModal} 
+          onClose={() => setShowRespiratoryReportModal(false)} 
+          data={data} 
+          initialPosto={indicatorType === 'global' ? 'all' : (dashPosto || 'all')}
+        />
+      )}
       
       {/* Seção 1: Volume e Fluxo */}
       {/* Esta seção foi movida para dentro do render condicional do viewMode */}
