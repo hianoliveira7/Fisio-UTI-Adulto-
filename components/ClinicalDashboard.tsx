@@ -1,14 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import RespSupportCalendarModal from './RespSupportCalendarModal';
 import { RespiratoryReportModal } from './RespiratoryReportModal';
+import { ClinicalCorrelationCharts } from './ClinicalCorrelationCharts';
+import { fetchHistoricalTrends, HistoricalAnalyticsResult } from '../services/historicalAnalytics';
 
 interface Props {
   periodLabel: string;
   data: any | null;
   indicatorType?: 'posto' | 'global';
   dashPosto?: string;
+  dashMonth?: number;
+  dashYear?: number;
 }
 
 const DataCard = ({ title, value, subValue, icon, color, list, onClick, description, purpose, goal, status }: any) => {
@@ -1248,51 +1252,105 @@ const ReportModal = ({ isOpen, onClose, data, periodLabel }: any) => {
   );
 };
 
-const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, dashPosto }) => {
-    const [showCensusModal, setShowCensusModal] = useState(false);
-    const [showExtubationModal, setShowExtubationModal] = useState(false);
-    const [showIntubationModal, setShowIntubationModal] = useState(false);
-    const [showReintubationModal, setShowReintubationModal] = useState(false);
-    const [showFailureModal, setShowFailureModal] = useState(false);
-    const [showTreFailModal, setShowTreFailModal] = useState(false);
-    const [showIntubatedModal, setShowIntubatedModal] = useState(false);
-    const [showO2Modal, setShowO2Modal] = useState(false);
-    const [showTqtModal, setShowTqtModal] = useState(false);
-    const [showVniModal, setShowVniModal] = useState(false);
-    const [showStayDetailsModal, setShowStayDetailsModal] = useState<any>(null);
-    const [showReportModal, setShowReportModal] = useState(false);
-    const [showRespiratoryReportModal, setShowRespiratoryReportModal] = useState(false);
-  
+const ClinicalDashboard: React.FC<Props> = ({ 
+  data, 
+  periodLabel, 
+  indicatorType, 
+  dashPosto,
+  dashMonth,
+  dashYear
+}) => {
+  // Modais de detalhamento
+  const [showCensusModal, setShowCensusModal] = useState(false);
+  const [showExtubationModal, setShowExtubationModal] = useState(false);
+  const [showIntubationModal, setShowIntubationModal] = useState(false);
+  const [showReintubationModal, setShowReintubationModal] = useState(false);
+  const [showFailureModal, setShowFailureModal] = useState(false);
+  const [showTreFailModal, setShowTreFailModal] = useState(false);
+  const [showIntubatedModal, setShowIntubatedModal] = useState(false);
+  const [showO2Modal, setShowO2Modal] = useState(false);
+  const [showTqtModal, setShowTqtModal] = useState(false);
+  const [showVniModal, setShowVniModal] = useState(false);
+  const [showStayDetailsModal, setShowStayDetailsModal] = useState<any>(null);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [showRespiratoryReportModal, setShowRespiratoryReportModal] = useState(false);
+
+  // Navegação Principal Reformulada: 4 Abas Executivas Claras
+  const [activeTab, setActiveTab] = useState<'geral' | 'correlacoes' | 'desmame' | 'censo_audit'>('geral');
+  const [patientSearchTerm, setPatientSearchTerm] = useState('');
   const [filterOutcome, setFilterOutcome] = useState('todos');
-  const [viewMode, setViewMode] = useState<'atuais' | 'mensais'>('atuais');
+
+  // Estado e busca de Dados Históricos para Correlações
+  const [historicalData, setHistoricalData] = useState<HistoricalAnalyticsResult | null>(null);
+  const [isLoadingHistorical, setIsLoadingHistorical] = useState(false);
+
+  const currentYear = dashYear || data?.year || new Date().getFullYear();
+  const currentMonth = dashMonth !== undefined ? dashMonth : (data?.month !== undefined ? data.month : new Date().getMonth());
   const currentPostoFilter = indicatorType === 'global' ? 'todos' : (dashPosto || 'todos');
 
+  // Carregar dados de correlação multi-temporal
+  useEffect(() => {
+    let isMounted = true;
+    setIsLoadingHistorical(true);
+
+    fetchHistoricalTrends(currentYear, currentPostoFilter)
+      .then(res => {
+        if (isMounted) {
+          setHistoricalData(res);
+        }
+      })
+      .catch(err => {
+        console.error('Erro ao carregar dados de correlação histórica:', err);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingHistorical(false);
+      });
+
+    return () => { isMounted = false; };
+  }, [currentYear, currentPostoFilter]);
+
   if (!data) return (
-    <div className="p-20 text-center bg-white dark:bg-slate-900 rounded-[3rem] border-2 border-dashed border-slate-200">
-       <i className="fas fa-chart-line text-4xl text-slate-200 mb-4"></i>
-       <p className="font-bold text-slate-400">Processando indicadores...</p>
+    <div className="p-20 text-center bg-white dark:bg-slate-900 rounded-[3rem] border-2 border-dashed border-slate-200 dark:border-slate-800">
+       <i className="fas fa-chart-line text-4xl text-slate-300 dark:text-slate-700 mb-4 animate-pulse"></i>
+       <p className="font-bold text-slate-400">Processando indicadores clínicos...</p>
     </div>
   );
 
   const totalReintubations = Object.values(data.respSpec.reintMotives || {}).reduce((acc: any, curr: any) => acc + curr, 0);
   
-  // Usando os indicadores mensais calculados com precisão no backend
+  // Indicadores Mensais Centrais
   const { monthlyMetrics } = data;
-  const avgOccupancy = monthlyMetrics?.avgOccupancy?.toFixed(1) || '0';
-  const avgVentilation = monthlyMetrics?.avgVm?.toFixed(1) || '0';
-  const avgO2 = monthlyMetrics?.avgO2?.toFixed(1) || '0';
-  const avgTqtOutsideVm = monthlyMetrics?.avgTqtOutsideVm?.toFixed(1) || '0';
-  const o2UtilizationRate = monthlyMetrics?.o2UtilizationRate?.toFixed(1) || '0';
-  const tqtOutsideVmIncidence = monthlyMetrics?.tqtOutsideVmIncidence?.toFixed(1) || '0';
+  const avgOccupancy = monthlyMetrics?.avgOccupancy ? monthlyMetrics.avgOccupancy.toFixed(1) : (data.general?.currentlyActive || '0');
+  const avgVentilation = monthlyMetrics?.avgVm ? monthlyMetrics.avgVm.toFixed(1) : '0';
+  const avgO2 = monthlyMetrics?.avgO2 ? monthlyMetrics.avgO2.toFixed(1) : '0';
+  const avgTqtOutsideVm = monthlyMetrics?.avgTqtOutsideVm ? monthlyMetrics.avgTqtOutsideVm.toFixed(1) : '0';
+  const vmDensity = data.respSpec?.vmDensity || '0';
+  const extubationSuccessRate = data.respSpec?.extubationSuccessRate || '0';
+  const reintubationRate48h = data.respSpec?.reintubationRate48h || '0';
+  const accidentalExtubations = data.respSpec?.accidentalExtubations || 0;
 
-  const filteredPatientDetails = (data.performance.patientDetails || []).filter((p: any) => {
-    const matchesOutcome = filterOutcome === 'todos' || 
-      (filterOutcome === 'Em Unidade' && p.isActive) || 
-      (filterOutcome === 'Desfecho' && !p.isActive);
-    return matchesOutcome;
+  // Filtro de Pacientes para a Tabela Operacional
+  const allPatientDetails: any[] = data.performance?.patientDetails || [];
+  const filteredPatientDetails = allPatientDetails.filter((p: any) => {
+    // Filtro por status
+    if (filterOutcome === 'Em Unidade' && !p.isActive) return false;
+    if (filterOutcome === 'Desfecho' && p.isActive) return false;
+    if (filterOutcome === 'VM' && p.respiratoryStatus !== 'VM') return false;
+    if (filterOutcome === 'Ar Ambiente' && p.respiratoryStatus !== 'Ar Ambiente') return false;
+    if (filterOutcome === 'Altas' && (p.isActive || p.respiratoryStatus === 'Óbito')) return false;
+    if (filterOutcome === 'Óbitos' && (p.isActive || p.respiratoryStatus !== 'Óbito')) return false;
+
+    // Filtro por busca
+    if (patientSearchTerm.trim()) {
+      const q = patientSearchTerm.toLowerCase();
+      const matchName = (p.name || '').toLowerCase().includes(q);
+      const matchBed = String(p.leito || '').toLowerCase().includes(q);
+      if (!matchName && !matchBed) return false;
+    }
+    return true;
   });
 
-  // Filtros para Dados Atuais
+  // Filtros para Dados Atuais (Hoje)
   const getTodayStatCount = (details: any[]) => {
     if (currentPostoFilter === 'todos') return details?.length || 0;
     return details?.filter((d: any) => String(d.posto) === currentPostoFilter).length || 0;
@@ -1303,396 +1361,706 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, 
   const todayO2Count = getTodayStatCount(todayStats.o2Details);
   const todayTqtVmCount = getTodayStatCount(todayStats.tqtVmDetails);
   const todayTqtArCount = getTodayStatCount(todayStats.tqtArAmbienteDetails);
+  const todayArAmbienteCount = getTodayStatCount(todayStats.arAmbienteDetails);
   const todayCensoCount = currentPostoFilter === 'todos' 
-    ? data.general.currentlyActive 
+    ? (data.general?.currentlyActive || 0)
     : (data.breakdownByPosto?.[currentPostoFilter]?.activePatients || 0);
+
+  const totalDeaths = data.general?.totalDeaths !== undefined 
+    ? data.general.totalDeaths 
+    : ((data.general?.deathsVm || 0) + (data.general?.deathsNonVm || 0));
+  const totalDischarges = data.general?.totalDischarges !== undefined 
+    ? data.general.totalDischarges 
+    : (data.general?.outcomesTotal?.['Alta'] || 0);
+  const generalMortalityRate = data.general?.mortalityRate || '0';
 
   return (
     <>
-      <div className="space-y-12 animate-fadeIn pb-24">
+      <div className="space-y-8 animate-fadeIn pb-24">
+        {/* Modais do Sistema */}
         <CensusModal isOpen={showCensusModal} onClose={() => setShowCensusModal(false)} data={data} />
         <ReportModal isOpen={showReportModal} onClose={() => setShowReportModal(false)} data={data} periodLabel={periodLabel} />
         <StayDetailsModal isOpen={!!showStayDetailsModal} onClose={() => setShowStayDetailsModal(null)} patient={showStayDetailsModal} />
         
-        {/* Seletor de Modo de Visualização */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 px-2">
-          <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-1.5 rounded-3xl border-2 border-slate-100 dark:border-slate-700 shadow-xl">
+        {/* ========================================================================= */}
+        {/* BARRA DE NAVEGAÇÃO SUPERIOR REESTRUTURADA: 4 ABAS CLARAS E DIRETAS       */}
+        {/* ========================================================================= */}
+        <div className="bg-white dark:bg-slate-900 p-2.5 md:p-3 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          
+          {/* Abas Principais */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none p-1 bg-slate-100 dark:bg-slate-800/80 rounded-2xl">
             <button
-              onClick={() => setViewMode('atuais')}
-              className={`px-8 py-3 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] transition-all flex items-center gap-3 ${
-                viewMode === 'atuais' 
-                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' 
-                  : 'text-slate-400 hover:text-slate-600 hover:bg-slate-50'
+              onClick={() => setActiveTab('geral')}
+              className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                activeTab === 'geral' 
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30' 
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <i className="fas fa-clock text-sm"></i>
-              Dados Atuais
+              <i className="fas fa-th-large text-xs"></i>
+              <span>Visão Geral & KPIs</span>
             </button>
+
             <button
-              onClick={() => setViewMode('mensais')}
-              className={`px-8 py-3 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] transition-all flex items-center gap-3 ${
-                viewMode === 'mensais' 
-                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' 
-                  : 'text-slate-400 hover:text-slate-600 hover:bg-slate-50'
+              onClick={() => setActiveTab('correlacoes')}
+              className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                activeTab === 'correlacoes' 
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30' 
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <i className="fas fa-calendar-alt text-sm"></i>
-              Dados do Mês
+              <i className="fas fa-chart-line text-xs"></i>
+              <span>Gráficos & Correlações</span>
+              <span className="px-1.5 py-0.2 rounded-md bg-amber-400 text-slate-900 text-[9px] font-black">NOVO</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('desmame')}
+              className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                activeTab === 'desmame' 
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30' 
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <i className="fas fa-lungs text-xs"></i>
+              <span>Desmame & Segurança</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('censo_audit')}
+              className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                activeTab === 'censo_audit' 
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30' 
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <i className="fas fa-users text-xs"></i>
+              <span>Censo de Pacientes</span>
+              <span className="px-1.5 py-0.2 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[9px] font-black">
+                {allPatientDetails.length}
+              </span>
             </button>
           </div>
+
+          {/* Botões de Ação Imediata */}
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              onClick={() => setShowRespiratoryReportModal(true)}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase tracking-wider shadow-sm flex items-center gap-2 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+              title="Abrir relatório de pacientes em TOT, TQT, O2 e Ar Ambiente com leitos"
+            >
+              <i className="fas fa-file-medical-alt text-xs"></i>
+              <span>Relatório TQT / TOT / O2 / Ar</span>
+            </button>
+
+            <button
+              onClick={() => setShowReportModal(true)}
+              className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center transition-all text-slate-600 dark:text-slate-300 cursor-pointer"
+              title="Imprimir relatório analítico"
+            >
+              <i className="fas fa-print text-xs"></i>
+            </button>
+          </div>
+
         </div>
 
-        {viewMode === 'atuais' ? (
-          <div className="space-y-12">
-            {/* Seção Dados Atuais */}
-            <section className="space-y-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-2">
-                <div className="flex items-center gap-4">
-                  <div className="w-2 h-8 bg-indigo-600 rounded-full"></div>
-                  <div>
-                    <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Censo e Suporte Respiratório (Hoje)</h3>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores em tempo real das últimas 24h</p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setShowRespiratoryReportModal(true)}
-                  className="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[10px] uppercase tracking-widest shadow-lg shadow-indigo-600/20 flex items-center gap-2 transition-all self-start md:self-auto"
-                >
-                  <i className="fas fa-file-medical-alt text-xs"></i>
-                  Relatório TQT / TOT / O2 (Nome e Leito)
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
-                <DataCard 
-                  title="Censo Atual" 
-                  value={todayCensoCount} 
-                  icon="fa-hospital-user" 
-                  color="bg-indigo-600" 
-                  description="Número de pacientes ocupando leitos no momento."
-                  purpose="Monitorar ocupação."
-                />
-                <DataCard 
-                  title="Pacientes em VM (Hoje)" 
-                  value={todayVmCount} 
-                  icon="fa-lungs" 
-                  color="bg-rose-500" 
-                  description="Paciente em ventilação mecânica hoje."
-                  onClick={() => setShowIntubatedModal(true)}
-                />
-                <DataCard 
-                  title="Pacientes em O2 (Hoje)" 
-                  value={todayO2Count} 
-                  icon="fa-wind" 
-                  color="bg-emerald-500" 
-                  description="Pacientes em uso de oxigenoterapia hoje."
-                  onClick={() => setShowO2Modal(true)}
-                />
-                <DataCard 
-                  title="TQT em VM (Hoje)" 
-                  value={todayTqtVmCount} 
-                  icon="fa-stethoscopes" 
-                  color="bg-amber-500" 
-                  description="Pacientes traqueostomizados em VM hoje."
-                  onClick={() => setShowTqtModal(true)}
-                />
-                <DataCard 
-                  title="TQT em Ar Ambiente (Hoje)" 
-                  value={todayTqtArCount} 
-                  icon="fa-leaf" 
-                  color="bg-teal-500" 
-                  description="Pacientes traqueostomizados em ar ambiente hoje."
-                />
-              </div>
-            </section>
-
-            {/* Seção Volume e Fluxo para Hoje - Adaptada */}
-            <section className="space-y-6">
-              <div className="flex items-center gap-4 px-2">
-                <div className="w-2 h-8 bg-slate-500 rounded-full"></div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Volume e Fluxo (Mês)</h3>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores acumulados no período selecionado</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
-                <DataCard 
-                  title="Intubações" 
-                  value={data.respSpec.intubations} 
-                  icon="fa-plus-circle" 
-                  color="bg-rose-500" 
-                  subValue={`${data.respSpec.patientsIntubated} pac.`}
-                  onClick={() => setShowIntubationModal(true)}
-                />
-                <DataCard 
-                  title="Extubações" 
-                  value={data.respSpec.extubations} 
-                  icon="fa-check-circle" 
-                  color="bg-emerald-500" 
-                  subValue={`${data.respSpec.patientsExtubated} pac.`}
-                  onClick={() => setShowExtubationModal(true)}
-                />
-                <DataCard 
-                  title="Reintubações 48h" 
-                  value={data.respSpec.reintubations} 
-                  icon="fa-redo" 
-                  color="bg-orange-500" 
-                  subValue={`${data.respSpec.patientsReintubated} pac.`}
-                  onClick={() => setShowReintubationModal(true)}
-                />
-                <DataCard 
-                  title="Falhas no Desmame" 
-                  value={data.respSpec.failures} 
-                  icon="fa-times-circle" 
-                  color="bg-amber-500" 
-                  subValue={`${data.respSpec.patientsWithFailure} pac.`}
-                  onClick={() => setShowFailureModal(true)}
-                />
-                <DataCard 
-                  title="Permanência (VM)" 
-                  value={`${data.respSpec.avgVmDays}d`} 
-                  icon="fa-clock" 
-                  color="bg-indigo-500" 
-                  subValue="Média/Pac." 
-                />
-              </div>
-            </section>
-          </div>
-        ) : (
-          <div className="space-y-12">
-            {/* Seção Dados Mensais */}
-            <section className="space-y-6">
-              <div className="flex items-center justify-between px-2">
-                <div className="flex items-center gap-4">
-                  <div className="w-2 h-8 bg-blue-500 rounded-full shadow-lg shadow-blue-500/20"></div>
-                  <div>
-                    <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Médias e Indicadores Mensais</h3>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Consolidado de médias diárias e taxas de utilização do mês</p>
-                  </div>
-                </div>
+        {/* ========================================================================= */}
+        {/* ABA 1: VISÃO GERAL & KPIS VITAIS                                          */}
+        {/* ========================================================================= */}
+        {activeTab === 'geral' && (
+          <div className="space-y-8 animate-fadeIn">
+            
+            {/* 1. FITA DE KPIS VITAIS (PADRÃO OURO AMIB / ANVISA) */}
+            <section className="space-y-4">
+              <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-3">
-                  <button 
-                    onClick={() => setShowReportModal(true)}
-                    className="px-6 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg shadow-slate-800/20 flex items-center gap-2 group"
-                  >
-                    <i className="fas fa-print group-hover:scale-110 transition-transform"></i>
-                    Imprimir Relatório
-                  </button>
+                  <div className="w-2.5 h-6 bg-indigo-600 rounded-full"></div>
+                  <h3 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                    KPIs Vitais de Qualidade & Segurança (Mês)
+                  </h3>
                 </div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                  Metas Oficiais de UTI Adulto
+                </span>
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
-                <DataCard 
-                  title="Média de Pacientes/Dia" 
-                  value={avgOccupancy} 
-                  icon="fa-chart-line" 
-                  color="bg-blue-600" 
-                />
-                <DataCard 
-                  title="Média Pacientes em VM" 
-                  value={avgVentilation} 
-                  icon="fa-lungs" 
-                  color="bg-rose-400" 
-                />
-                <DataCard 
-                  title="Média Pacientes em O2" 
-                  value={avgO2} 
-                  icon="fa-wind" 
-                  color="bg-emerald-400" 
-                />
-                <DataCard 
-                  title="Taxa de Uso de O2" 
-                  value={`${o2UtilizationRate}%`} 
-                  icon="fa-percentage" 
-                  color="bg-teal-600" 
-                />
-                <DataCard 
-                  title="Média TQT fora da VM" 
-                  value={avgTqtOutsideVm} 
-                  icon="fa-user-minus" 
-                  color="bg-amber-600" 
-                />
-                <DataCard 
-                  title="Incidência TQT fora da VM" 
-                  value={`${tqtOutsideVmIncidence}%`} 
-                  icon="fa-bullseye" 
-                  color="bg-orange-600" 
-                />
-              </div>
-            </section>
 
-            {/* Qualidade e Segurança (Apenas Mensal) */}
-            <section className="space-y-6">
-              <div className="flex items-center gap-4 px-2">
-                <div className="w-2 h-8 bg-emerald-500 rounded-full shadow-lg shadow-emerald-500/20"></div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Qualidade e Segurança</h3>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Métricas de performance e segurança assistencial</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <DataCard 
-                  title="Taxa de Reintubação 48h" 
-                  value={`${data.respSpec.reintubationRate48h}%`} 
-                  icon="fa-percentage" 
-                  color="bg-indigo-500" 
-                  goal="< 10%"
-                  status={parseFloat(data.respSpec.reintubationRate48h) <= 10 ? 'success' : 'danger'}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* 1. Sucesso no Desmame */}
                 <DataCard 
                   title="Sucesso no Desmame" 
-                  value={`${data.respSpec.extubationSuccessRate}%`} 
+                  value={`${extubationSuccessRate}%`} 
                   icon="fa-check-double" 
-                  color="bg-emerald-500" 
+                  color="bg-emerald-600" 
                   goal="> 90%"
-                  status={parseFloat(data.respSpec.extubationSuccessRate) >= 90 ? 'success' : 'warning'}
+                  status={parseFloat(extubationSuccessRate) >= 90 ? 'success' : 'warning'}
+                  subValue={`${data.respSpec?.patientsExtubated || 0} extubados`}
+                  description="Percentual de extubações planejadas sem necessidade de reintubação em 48 horas."
+                  purpose="Avaliar a acurácia dos critérios de desmame e do Teste de Respiração Espontânea (TRE)."
+                  onClick={() => setShowExtubationModal(true)}
                 />
+
+                {/* 2. Taxa de Reintubação 48h */}
+                <DataCard 
+                  title="Taxa de Reintubação 48h" 
+                  value={`${reintubationRate48h}%`} 
+                  icon="fa-redo" 
+                  color="bg-rose-600" 
+                  goal="< 10%"
+                  status={parseFloat(reintubationRate48h) <= 10 ? 'success' : 'danger'}
+                  subValue={`${data.respSpec?.reintubations || 0} eventos`}
+                  description="Proporção de pacientes extubados que precisaram ser reintubados em até 48h."
+                  purpose="Indicador de segurança sentinela da equipe multiprofissional da UTI."
+                  onClick={() => setShowReintubationModal(true)}
+                />
+
+                {/* 3. Densidade de VM */}
+                <DataCard 
+                  title="Densidade de VM" 
+                  value={`${vmDensity}%`} 
+                  icon="fa-chart-pie" 
+                  color="bg-indigo-600" 
+                  subValue="Dias-VM / Dias-Pac."
+                  description="Percentual de dias de ventilação mecânica invasiva sobre o total de dias de internação."
+                  purpose="Monitorar a carga de complexidade ventilatória e o risco de PAV (Pneumonia Associada à VM)."
+                />
+
+                {/* 4. Extubações Acidentais */}
                 <DataCard 
                   title="Extubações Acidentais" 
-                  value={data.respSpec.accidentalExtubations} 
+                  value={accidentalExtubations} 
                   icon="fa-exclamation-triangle" 
                   color="bg-rose-700" 
-                  goal="Zero"
-                  status={data.respSpec.accidentalExtubations === 0 ? 'success' : 'danger'}
-                />
-                <DataCard 
-                  title="Densidade de Uso de VM" 
-                  value={`${data.respSpec.vmDensity}%`} 
-                  icon="fa-chart-pie" 
-                  color="bg-slate-600" 
+                  goal="Zero Eventos"
+                  status={accidentalExtubations === 0 ? 'success' : 'danger'}
+                  subValue="Meta Zero"
+                  description="Desconexões não planejadas de vias aéreas artificiais por tração acidental."
+                  purpose="Prevenção de eventos adversos e segurança na fixação e sedoanalgesia."
                 />
               </div>
             </section>
 
-            {/* Eficiência do Desmame (Apenas Mensal) */}
-            <section className="space-y-6">
-              <div className="flex items-center gap-4 px-2">
-                <div className="w-2 h-8 bg-amber-500 rounded-full shadow-lg shadow-amber-500/20"></div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Eficiência do Desmame</h3>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Análise de processos de liberação ventilatória</p>
+            {/* 2. CENSO E PERFIL RESPIRATÓRIO (HOJE vs MÉDIAS DO MÊS) */}
+            <section className="space-y-4">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-3">
+                  <div className="w-2.5 h-6 bg-blue-600 rounded-full"></div>
+                  <h3 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                    Censo & Perfil Respiratório (Hoje vs Médias do Período)
+                  </h3>
                 </div>
+                <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">
+                  Tempo Real + Histórico Consolidado
+                </span>
               </div>
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div 
-                  onClick={() => setShowTreFailModal(true)}
-                  className="lg:col-span-2 bg-slate-900 p-10 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between group cursor-pointer hover:ring-4 hover:ring-indigo-500/30 transition-all relative overflow-hidden"
-                >
-                  <div className="relative z-10">
-                    <div className="flex justify-between items-center mb-8">
-                      <h4 className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.2em]">Teste de Respiração Espontânea (TRE)</h4>
-                    </div>
-                    <div className="grid grid-cols-2 gap-12 mb-10">
-                      <div className="space-y-2">
-                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Média de Dias até o 1º TRE</p>
-                        <p className="text-5xl font-black tracking-tighter">{data.respSpec.avgTimeToTre} <span className="text-sm font-normal opacity-50 tracking-normal">dias</span></p>
-                      </div>
-                      <div className="space-y-2">
-                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Tempo Médio de Desmame</p>
-                        <p className="text-5xl font-black tracking-tighter">{data.respSpec.avgWeaningTime} <span className="text-sm font-normal opacity-50 tracking-normal">dias</span></p>
-                      </div>
-                    </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                {/* Censo Total */}
+                <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+                  <div className="flex justify-between items-start mb-3">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Censo de Leitos</span>
+                    <i className="fas fa-hospital-user text-indigo-500 text-base"></i>
+                  </div>
+                  <div>
+                    <div className="text-2xl font-black text-slate-900 dark:text-white">{todayCensoCount}</div>
+                    <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-1">
+                      Média do mês: <strong className="text-indigo-600">{avgOccupancy}</strong> pac/dia
+                    </p>
                   </div>
                 </div>
-                <DataCard 
-                  title="Crônicos (VM > 14d)" 
-                  value={data.respSpec.moradores.length} 
-                  icon="fa-user-clock" 
-                  color="bg-slate-700" 
-                  subValue="VM Prolongada"
-                />
+
+                {/* Ventilação Mecânica */}
+                <div 
+                  onClick={() => setShowIntubatedModal(true)}
+                  className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between cursor-pointer hover:border-rose-400 transition-all"
+                >
+                  <div className="flex justify-between items-start mb-3">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-rose-600">Em VM (Hoje)</span>
+                    <i className="fas fa-lungs text-rose-500 text-base"></i>
+                  </div>
+                  <div>
+                    <div className="text-2xl font-black text-rose-600">{todayVmCount}</div>
+                    <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-1">
+                      Média do mês: <strong className="text-rose-600">{avgVentilation}</strong> pac/dia
+                    </p>
+                  </div>
+                </div>
+
+                {/* Oxigenoterapia */}
+                <div 
+                  onClick={() => setShowO2Modal(true)}
+                  className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between cursor-pointer hover:border-blue-400 transition-all"
+                >
+                  <div className="flex justify-between items-start mb-3">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-blue-600">Em Oxigênio</span>
+                    <i className="fas fa-wind text-blue-500 text-base"></i>
+                  </div>
+                  <div>
+                    <div className="text-2xl font-black text-blue-600">{todayO2Count}</div>
+                    <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-1">
+                      Média do mês: <strong className="text-blue-600">{avgO2}</strong> pac/dia
+                    </p>
+                  </div>
+                </div>
+
+                {/* TQT em Ar Ambiente */}
+                <div 
+                  onClick={() => setShowTqtModal(true)}
+                  className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between cursor-pointer hover:border-teal-400 transition-all"
+                >
+                  <div className="flex justify-between items-start mb-3">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-teal-600">TQT Fora de VM</span>
+                    <i className="fas fa-leaf text-teal-500 text-base"></i>
+                  </div>
+                  <div>
+                    <div className="text-2xl font-black text-teal-600">{todayTqtArCount}</div>
+                    <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-1">
+                      Média do mês: <strong className="text-teal-600">{avgTqtOutsideVm}</strong> pac/dia
+                    </p>
+                  </div>
+                </div>
+
+                {/* Ar Ambiente Pleno */}
+                <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between col-span-2 sm:col-span-1">
+                  <div className="flex justify-between items-start mb-3">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600">Ar Ambiente</span>
+                    <i className="fas fa-sun text-emerald-500 text-base"></i>
+                  </div>
+                  <div>
+                    <div className="text-2xl font-black text-emerald-600">{todayArAmbienteCount}</div>
+                    <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-1">
+                      Respiração espontânea livre
+                    </p>
+                  </div>
+                </div>
               </div>
             </section>
 
-            {/* Desfechos e Permanência */}
-            <section className="space-y-6">
-              <div className="flex items-center gap-4 px-2">
-                <div className="w-2 h-8 bg-rose-500 rounded-full shadow-lg shadow-rose-500/20"></div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Desfechos e Permanência</h3>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Métricas de mortalidade e tempo de internação</p>
-                </div>
+            {/* 3. FLUXO ASSISTENCIAL & DESFECHOS */}
+            <section className="space-y-4">
+              <div className="flex items-center gap-3 px-1">
+                <div className="w-2.5 h-6 bg-slate-600 rounded-full"></div>
+                <h3 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                  Volume de Atendimento, Desfechos & Permanência ({periodLabel})
+                </h3>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <DataCard 
-                  title="Óbitos em VM" 
-                  value={data.general.deathsVm} 
-                  icon="fa-skull-crossbones" 
-                  color="bg-rose-600" 
-                />
-                <DataCard 
-                  title="Óbitos sem VM" 
-                  value={data.general.deathsNonVm} 
-                  icon="fa-user-minus" 
-                  color="bg-slate-500" 
-                />
-                <DataCard 
-                  title="Permanência (Altas)" 
-                  value={`${data.general.avgStayAlta}d`} 
-                  icon="fa-home" 
-                  color="bg-blue-500" 
-                />
-                <DataCard 
-                  title="Permanência (Óbitos)" 
-                  value={`${data.general.avgStayObito}d`} 
-                  icon="fa-clock" 
-                  color="bg-slate-400" 
-                />
+
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <p className="text-[10px] font-black uppercase text-slate-400">Admissões</p>
+                  <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{data.general?.totalAdmitted || 0}</p>
+                </div>
+
+                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <p className="text-[10px] font-black uppercase text-blue-600">Altas no Mês</p>
+                  <p className="text-xl font-black text-blue-600 mt-1">{totalDischarges}</p>
+                </div>
+
+                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <p className="text-[10px] font-black uppercase text-rose-600">Óbitos no Mês</p>
+                  <p className="text-xl font-black text-rose-600 mt-1">{totalDeaths}</p>
+                  <span className="text-[9px] font-bold text-slate-400">
+                    {data.general?.deathsVm || 0} em VM • {data.general?.deathsNonVm || 0} s/ VM
+                  </span>
+                </div>
+
+                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <p className="text-[10px] font-black uppercase text-slate-500">Mortalidade (%)</p>
+                  <p className="text-xl font-black text-slate-700 dark:text-slate-200 mt-1">{generalMortalityRate}%</p>
+                </div>
+
+                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <p className="text-[10px] font-black uppercase text-slate-400">Permanência (Altas)</p>
+                  <p className="text-xl font-black text-blue-600 mt-1">{data.general?.avgStayAlta || '-'}d</p>
+                </div>
+
+                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <p className="text-[10px] font-black uppercase text-slate-400">Permanência (Óbitos)</p>
+                  <p className="text-xl font-black text-rose-600 mt-1">{data.general?.avgStayObito || '-'}d</p>
+                </div>
               </div>
             </section>
 
-            {/* Performance Funcional */}
-            <section className="space-y-6">
-              <div className="flex items-center gap-4 px-2">
-                <div className="w-2 h-8 bg-purple-500 rounded-full shadow-lg shadow-purple-500/20"></div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Performance Funcional</h3>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Indicadores de reabilitação e força muscular</p>
+            {/* 4. RESUMO POR POSTO (QUANDO NA VISÃO GLOBAL) */}
+            {data.isGlobal && data.breakdownByPosto && (
+              <section className="space-y-4 pt-4 border-t border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-3 px-1">
+                  <div className="w-2.5 h-6 bg-indigo-500 rounded-full"></div>
+                  <h3 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                    Distribuição Comparativa dos 5 Postos da UTI
+                  </h3>
                 </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <DataCard 
-                  title="Ganho Médio IMS" 
-                  value={parseFloat(data.performance.avgImsChange || '0') > 0 ? `+${data.performance.avgImsChange}` : data.performance.avgImsChange || '0'} 
-                  icon="fa-running" 
-                  color="bg-indigo-600" 
-                />
-                <DataCard 
-                  title="Ganho Médio MRC" 
-                  value={parseFloat(data.performance.avgMrcChange || '0') > 0 ? `+${data.performance.avgMrcChange}` : data.performance.avgMrcChange || '0'} 
-                  icon="fa-dumbbell" 
-                  color="bg-purple-600" 
-                />
-              </div>
-            </section>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                  {Object.entries(data.breakdownByPosto).sort(([a], [b]) => a.localeCompare(b)).map(([posto, stats]: [string, any]) => (
+                    <div key={posto} className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <span className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-black text-xs">
+                            {posto}
+                          </span>
+                          <span className="text-xs font-black text-slate-800 dark:text-white uppercase">Posto {posto}</span>
+                        </div>
+                        <span className="text-[10px] font-bold text-slate-500">{stats.activePatients} Ativos</span>
+                      </div>
+
+                      <div className="space-y-1.5 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-slate-400 text-[10px] uppercase">Em VM (Mês):</span>
+                          <span className="font-black text-rose-600">{stats.vmPatients || 0}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400 text-[10px] uppercase">Dias de O2:</span>
+                          <span className="font-black text-blue-600">{stats.o2Days || 0}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400 text-[10px] uppercase">Altas / Óbitos:</span>
+                          <span className="font-bold text-slate-700 dark:text-slate-300">{stats.discharges || 0} / {stats.deaths || 0}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
           </div>
         )}
 
+        {/* ========================================================================= */}
+        {/* ABA 2: GRÁFICOS & CORRELAÇÕES (O GRANDE CENTRO DE ANÁLISE SOLICITADO!)   */}
+        {/* ========================================================================= */}
+        {activeTab === 'correlacoes' && (
+          <div className="animate-fadeIn">
+            <ClinicalCorrelationCharts 
+              historicalData={historicalData}
+              dailyStats={data.dailyStats}
+              periodLabel={periodLabel}
+              selectedMonth={currentMonth}
+              selectedYear={currentYear}
+              selectedPosto={currentPostoFilter}
+              isLoading={isLoadingHistorical}
+              patientDetails={data.performance?.patientDetails || []}
+              avgImsChange={data.performance?.avgImsChange}
+              avgMrcChange={data.performance?.avgMrcChange}
+            />
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* ABA 3: DESMAME, EFICIÊNCIA & SEGURANÇA                                   */}
+        {/* ========================================================================= */}
+        {activeTab === 'desmame' && (
+          <div className="space-y-8 animate-fadeIn">
+            
+            {/* Liberação Ventilatória & Teste de Respiração Espontânea (TRE) */}
+            <section className="space-y-4">
+              <div className="flex items-center gap-3 px-1">
+                <div className="w-2.5 h-6 bg-amber-500 rounded-full"></div>
+                <h3 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                  Processo de Liberação Ventilatória & Protocolo de TRE
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div 
+                  onClick={() => setShowTreFailModal(true)}
+                  className="lg:col-span-2 bg-slate-900 p-8 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between group cursor-pointer hover:ring-4 hover:ring-indigo-500/30 transition-all relative overflow-hidden"
+                >
+                  <div className="relative z-10">
+                    <div className="flex justify-between items-center mb-6">
+                      <h4 className="text-xs font-black text-indigo-400 uppercase tracking-widest">
+                        Indicadores de Desmame (TRE)
+                      </h4>
+                      <span className="text-[10px] font-bold text-slate-400 bg-white/10 px-3 py-1 rounded-full flex items-center gap-1.5">
+                        <i className="fas fa-info-circle text-xs"></i> Clique para ver motivos de falha
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 mb-6">
+                      <div className="space-y-1 bg-white/5 p-4 rounded-2xl border border-white/5">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Média de Dias até o 1º TRE</p>
+                        <p className="text-4xl font-black tracking-tight text-white">{data.respSpec?.avgTimeToTre || '-'} <span className="text-sm font-normal text-slate-400">dias</span></p>
+                        <p className="text-[9px] text-slate-400 mt-1">Tempo transcorrido da intubação até a 1ª elegibilidade</p>
+                      </div>
+
+                      <div className="space-y-1 bg-white/5 p-4 rounded-2xl border border-white/5">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tempo Médio de Desmame</p>
+                        <p className="text-4xl font-black tracking-tight text-emerald-400">{data.respSpec?.avgWeaningTime || '-'} <span className="text-sm font-normal text-slate-400">dias</span></p>
+                        <p className="text-[9px] text-slate-400 mt-1">Do 1º teste com sucesso até a retirada da prótese</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Moradores / VM Prolongada */}
+                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-3 mb-4">
+                      <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 flex items-center justify-center">
+                        <i className="fas fa-user-clock text-lg"></i>
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-black uppercase text-slate-800 dark:text-white">Crônicos (VM &gt; 14 dias)</h4>
+                        <p className="text-[10px] text-slate-400 font-bold">Ventilação Mecânica Prolongada</p>
+                      </div>
+                    </div>
+                    <div className="text-3xl font-black text-slate-900 dark:text-white">
+                      {data.respSpec?.moradores?.length || 0} <span className="text-xs font-bold text-slate-400">pacientes</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 max-h-36 overflow-y-auto">
+                    {data.respSpec?.moradores && data.respSpec.moradores.length > 0 ? (
+                      data.respSpec.moradores.map((m: any, idx: number) => (
+                        <div key={idx} className="flex justify-between items-center text-xs p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                          <span className="font-bold text-slate-700 dark:text-slate-300 truncate mr-2">{m.name}</span>
+                          <span className="text-rose-600 font-black shrink-0 text-[10px]">{m.days}d em VM</span>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-[10px] text-slate-400 italic text-center py-2">Nenhum paciente crônico no período.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Performance Funcional (Escala IMS e MRC) */}
+            <section className="space-y-4">
+              <div className="flex items-center gap-3 px-1">
+                <div className="w-2.5 h-6 bg-purple-600 rounded-full"></div>
+                <h3 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                  Performance Funcional & Reabilitação Motora
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-purple-600">Escala de Mobilidade (IMS)</span>
+                    <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                      {parseFloat(data.performance?.avgImsChange || '0') > 0 ? `+${data.performance.avgImsChange}` : data.performance?.avgImsChange || '0'} pts
+                    </div>
+                    <p className="text-[10px] font-bold text-slate-400 mt-1">Variação média de mobilidade do paciente durante a UTI</p>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 flex items-center justify-center text-xl">
+                    <i className="fas fa-running"></i>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600">Força Muscular (MRC)</span>
+                    <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                      {parseFloat(data.performance?.avgMrcChange || '0') > 0 ? `+${data.performance.avgMrcChange}` : data.performance?.avgMrcChange || '0'} pts
+                    </div>
+                    <p className="text-[10px] font-bold text-slate-400 mt-1">Ganho de força muscular periférica em membros</p>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 flex items-center justify-center text-xl">
+                    <i className="fas fa-dumbbell"></i>
+                  </div>
+                </div>
+              </div>
+
+              {/* Botão de Atalho para Gráficos de Funcionalidade */}
+              <div className="flex justify-end pt-2">
+                <button
+                  onClick={() => setActiveTab('correlacoes')}
+                  className="px-4 py-2.5 rounded-2xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+                >
+                  <i className="fas fa-walking text-xs"></i>
+                  <span>Ver Gráficos & Correlações Completas de Admissão vs Alta</span>
+                  <i className="fas fa-arrow-right text-[10px]"></i>
+                </button>
+              </div>
+            </section>
+
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* ABA 4: CENSO & DETALHAMENTO OPERACIONAL                                  */}
+        {/* ========================================================================= */}
+        {activeTab === 'censo_audit' && (
+          <div className="space-y-6 animate-fadeIn">
+            
+            {/* Barra de Filtros e Busca */}
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+              
+              {/* Filtro Rápido de Status */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider mr-1">Filtrar:</span>
+                {[
+                  { id: 'todos', label: 'Todos' },
+                  { id: 'Em Unidade', label: 'Em Unidade (No Setor)' },
+                  { id: 'Altas', label: 'Altas' },
+                  { id: 'Óbitos', label: 'Óbitos' },
+                  { id: 'VM', label: 'Em VM' },
+                  { id: 'Ar Ambiente', label: 'Em Ar Ambiente' }
+                ].map(tab => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setFilterOutcome(tab.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase transition-all cursor-pointer ${
+                      filterOutcome === tab.id 
+                        ? 'bg-indigo-600 text-white shadow-sm' 
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Busca por Nome ou Leito */}
+              <div className="relative min-w-[240px]">
+                <i className="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                <input 
+                  type="text" 
+                  value={patientSearchTerm}
+                  onChange={e => setPatientSearchTerm(e.target.value)}
+                  placeholder="Buscar paciente ou leito..."
+                  className="w-full pl-9 pr-8 py-2 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-indigo-500 border-0"
+                />
+                {patientSearchTerm && (
+                  <button 
+                    onClick={() => setPatientSearchTerm('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+                  >
+                    <i className="fas fa-times-circle"></i>
+                  </button>
+                )}
+              </div>
+
+            </div>
+
+            {/* Tabela de Pacientes */}
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+              <div className="p-4 px-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs">
+                <span className="font-bold text-slate-400">
+                  Exibindo <strong className="text-slate-800 dark:text-white">{filteredPatientDetails.length}</strong> de {allPatientDetails.length} paciente(s)
+                </span>
+                <span className="text-[10px] font-black uppercase text-indigo-600 tracking-wider">
+                  {periodLabel}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto max-h-[600px]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-6 py-4">Paciente</th>
+                      <th className="px-6 py-4 text-center">Posto / Leito</th>
+                      <th className="px-6 py-4 text-center">Status</th>
+                      <th className="px-6 py-4 text-center">Suporte Respiratório</th>
+                      <th className="px-6 py-4 text-center">Dias VM</th>
+                      <th className="px-6 py-4 text-center">Permanência</th>
+                      <th className="px-6 py-4 text-center">Variação IMS</th>
+                      <th className="px-6 py-4 text-center">Variação MRC</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-bold">
+                    {filteredPatientDetails.length > 0 ? (
+                      filteredPatientDetails.map((p: any) => {
+                        const isVm = p.respiratoryStatus === 'VM';
+                        const isArAmb = p.respiratoryStatus === 'Ar Ambiente';
+
+                        return (
+                          <tr key={p.id} className="hover:bg-indigo-50/30 dark:hover:bg-indigo-950/20 transition-colors">
+                            <td className="px-6 py-3.5">
+                              <p className="font-black text-slate-900 dark:text-white uppercase">{p.name}</p>
+                            </td>
+                            <td className="px-6 py-3.5 text-center">
+                              <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-black">
+                                P-{p.posto || 'N/I'} • L-{p.leito || 'S/L'}
+                              </span>
+                            </td>
+                            <td className="px-6 py-3.5 text-center">
+                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                                p.isActive 
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' 
+                                  : p.respiratoryStatus === 'Óbito'
+                                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                    : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                              }`}>
+                                {p.isActive ? 'No Setor' : (p.respiratoryStatus === 'Óbito' ? 'Óbito' : 'Alta')}
+                              </span>
+                            </td>
+                            <td className="px-6 py-3.5 text-center">
+                              <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black ${
+                                isVm 
+                                  ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' 
+                                  : isArAmb
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                    : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                              }`}>
+                                {p.respiratoryStatus || 'Ar Ambiente'}
+                              </span>
+                            </td>
+                            <td className="px-6 py-3.5 text-center text-slate-800 dark:text-slate-100 font-black">{p.vmDays || 0}d</td>
+                            <td className="px-6 py-3.5 text-center text-slate-700 dark:text-slate-300">{p.stayDays || 1}d</td>
+                            <td className="px-6 py-3.5 text-center">
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                (p.imsVar || 0) >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                              }`}>
+                                {(p.imsVar || 0) >= 0 ? `+${p.imsVar || 0}` : p.imsVar}
+                              </span>
+                            </td>
+                            <td className="px-6 py-3.5 text-center">
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                (p.mrcVar || 0) >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                              }`}>
+                                {(p.mrcVar || 0) >= 0 ? `+${p.mrcVar || 0}` : p.mrcVar}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
+                          <i className="fas fa-folder-open text-2xl mb-2 opacity-40"></i>
+                          <p className="text-xs font-bold">Nenhum paciente encontrado para os filtros selecionados.</p>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+        )}
+
+      {/* ========================================================================= */}
+      {/* MODAIS COMPLEMENTARES DE ANÁLISE DETALHADA                                */}
+      {/* ========================================================================= */}
       <ExtubationModal 
         isOpen={showExtubationModal} 
         onClose={() => setShowExtubationModal(false)} 
-        breakdown={data.respSpec.extubationsBreakdown}
-        total={data.respSpec.extubations}
+        breakdown={data.respSpec?.extubationsBreakdown}
+        total={data.respSpec?.extubations}
         shiftData={data.dailyShiftBreakdown?.extubation}
       />
       <FailureModal 
         isOpen={showFailureModal} 
         onClose={() => setShowFailureModal(false)} 
-        breakdown={data.respSpec.failuresBreakdown}
-        total={data.respSpec.failures}
+        breakdown={data.respSpec?.failuresBreakdown}
+        total={data.respSpec?.failures}
         shiftData={data.dailyShiftBreakdown?.failure}
       />
       <ReintubationModal 
         isOpen={showReintubationModal} 
         onClose={() => setShowReintubationModal(false)} 
-        breakdown={data.respSpec.reintMotives}
-        total={data.respSpec.reintubations}
+        breakdown={data.respSpec?.reintMotives}
+        total={data.respSpec?.reintubations}
         shiftData={data.dailyShiftBreakdown?.reintubation}
       />
       <IntubationModal 
         isOpen={showIntubationModal} 
         onClose={() => setShowIntubationModal(false)} 
-        breakdown={data.respSpec.intubationMotives}
-        total={data.respSpec.intubations}
+        breakdown={data.respSpec?.intubationMotives}
+        total={data.respSpec?.intubations}
         shiftData={data.dailyShiftBreakdown?.intubation}
       />
       <RespSupportCalendarModal
@@ -1708,8 +2076,8 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, 
       <TreFailModal 
         isOpen={showTreFailModal} 
         onClose={() => setShowTreFailModal(false)} 
-        breakdown={data.respSpec.treFailMotives}
-        shiftData={data.respSpec.dailyShiftBreakdown?.treFail}
+        breakdown={data.respSpec?.treFailMotives}
+        shiftData={data.respSpec?.dailyShiftBreakdown?.treFail}
       />
       {showRespiratoryReportModal && (
         <RespiratoryReportModal 
@@ -1719,187 +2087,7 @@ const ClinicalDashboard: React.FC<Props> = ({ data, periodLabel, indicatorType, 
           initialPosto={indicatorType === 'global' ? 'all' : (dashPosto || 'all')}
         />
       )}
-      
-      {/* Seção 1: Volume e Fluxo */}
-      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
 
-      {/* Seção 2: Qualidade e Segurança */}
-      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
-
-      {/* Seção 3: Eficiência do Desmame */}
-      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
-
-      {/* Seção 4: Desfechos e Permanência */}
-      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
-
-      {/* Seção 5: Performance Funcional */}
-      {/* Esta seção foi movida para dentro do render condicional do viewMode */}
-
-      {/* Seção 6: Resumo por Posto (Apenas Visão Global) */}
-      {data.isGlobal && data.breakdownByPosto && (
-        <section className="space-y-6">
-          <div className="flex items-center gap-4 px-2">
-            <div className="w-2 h-8 bg-indigo-500 rounded-full shadow-lg shadow-indigo-500/20"></div>
-            <div>
-              <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Resumo por Posto</h3>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Visão comparativa entre as unidades</p>
-            </div>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {Object.entries(data.breakdownByPosto).sort(([a], [b]) => a.localeCompare(b)).map(([posto, stats]: [string, any]) => (
-              <div key={posto} className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-all">
-                <div className="flex items-center justify-between mb-8">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center text-indigo-600 font-black text-lg">
-                      {posto}
-                    </div>
-                    <div>
-                      <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Posto {posto}</h4>
-                      <p className="text-[10px] font-bold text-slate-800 dark:text-slate-200">{stats.activePatients} Pacientes Ativos</p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end">
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Desfechos</span>
-                    <span className="text-lg font-black text-slate-900 dark:text-white">{stats.outcomes}</span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Altas</p>
-                    <p className="text-xl font-black text-emerald-600">{stats.discharges}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Óbitos</p>
-                    <p className="text-xl font-black text-rose-600">{stats.deaths}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Intubações</p>
-                    <p className="text-xl font-black text-amber-600">{stats.intubations}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Extubações</p>
-                    <p className="text-xl font-black text-indigo-600">{stats.extubations}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Uso O2 (Dias)</p>
-                    <p className="text-xl font-black text-emerald-600">{stats.o2Days}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Uso VNI (Dias)</p>
-                    <p className="text-xl font-black text-blue-600">{stats.vniDays}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">TQT em VM (Dias)</p>
-                    <p className="text-xl font-black text-rose-600">{stats.tqtVmDays}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">TQT fora VM (Dias)</p>
-                    <p className="text-xl font-black text-amber-600">{stats.tqtOutsideVmDays}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50 col-span-2">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Pacientes em VM (Mês)</p>
-                    <p className="text-xl font-black text-rose-600">{stats.vmPatients}</p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Seção 7: Detalhamento Operacional */}
-      <section className="space-y-6">
-        <div className="flex items-center gap-4 px-2">
-          <div className="w-2 h-8 bg-slate-400 rounded-full shadow-lg shadow-slate-400/20"></div>
-          <div>
-            <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.3em]">Detalhamento Operacional</h3>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Visão individualizada por paciente e leito</p>
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-8 border-b border-slate-100 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-6 bg-slate-50/50 dark:bg-slate-800/20">
-            <div>
-              <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Indicadores por Paciente</h4>
-              <p className="text-[10px] text-slate-500 font-medium mt-1">Total de {filteredPatientDetails.length} registros encontrados</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm">
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-2">Status:</span>
-                <select 
-                  value={filterOutcome}
-                  onChange={(e) => setFilterOutcome(e.target.value)}
-                  className="text-[10px] font-black bg-transparent border-none rounded-xl px-3 py-1.5 focus:ring-0 text-indigo-600"
-                >
-                  <option value="todos">Todos</option>
-                  <option value="Em Unidade">Em Unidade</option>
-                  <option value="Desfecho">Com Desfecho</option>
-                </select>
-              </div>
-            </div>
-          </div>
-          <div className="overflow-x-auto max-h-[600px]">
-            <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm">
-                <tr>
-                  <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Paciente</th>
-                  <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">Posto/Leito</th>
-                  <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">Status</th>
-                  <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">Dias VM</th>
-                  <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">Permanência</th>
-                  <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">IMS</th>
-                  <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">MRC</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredPatientDetails.length > 0 ? filteredPatientDetails.map((p: any) => (
-                  <tr key={p.id} className="hover:bg-indigo-50/30 dark:hover:bg-indigo-900/10 transition-colors group">
-                    <td className="px-8 py-5">
-                      <p className="text-xs font-black text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 transition-colors">{p.name}</p>
-                    </td>
-                    <td className="px-8 py-5 text-center">
-                      <span className="text-[10px] font-black uppercase text-slate-400 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 rounded-lg">P-{p.posto} L-{p.leito}</span>
-                    </td>
-                    <td className="px-8 py-5 text-center">
-                      <span className={`px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-widest ${p.respiratoryStatus === 'VM' ? 'bg-rose-100 text-rose-600 dark:bg-rose-900/30' : 'bg-blue-100 text-blue-600 dark:bg-blue-900/30'}`}>
-                        {p.respiratoryStatus}
-                      </span>
-                    </td>
-                    <td className="px-8 py-5 text-center text-xs font-black text-slate-700 dark:text-slate-200">{p.vmDays}</td>
-                    <td className="px-8 py-5 text-center text-xs font-black text-slate-700 dark:text-slate-200">{p.stayDays}</td>
-                    <td className="px-8 py-5 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <span className="text-xs font-black">{p.imsVar}</span>
-                        <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-md ${p.imsVar >= 0 ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'}`}>
-                          {p.imsVar >= 0 ? '+' : ''}{p.imsVar}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-8 py-5 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <span className="text-xs font-black">{p.mrcVar}</span>
-                        <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-md ${p.mrcVar >= 0 ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'}`}>
-                          {p.mrcVar >= 0 ? '+' : ''}{p.mrcVar}
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                )) : (
-                  <tr>
-                    <td colSpan={7} className="px-8 py-20 text-center">
-                      <div className="flex flex-col items-center gap-3 text-slate-300">
-                        <i className="fas fa-folder-open text-4xl"></i>
-                        <p className="text-xs font-bold uppercase tracking-widest">Nenhum dado disponível para os filtros selecionados.</p>
-                      </div>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
     </div>
   </>
 );

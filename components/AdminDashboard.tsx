@@ -693,6 +693,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
               periodLabel={`${monthName(dashMonth)} ${dashYear}`} 
               indicatorType={indicatorType}
               dashPosto={dashPosto}
+              dashMonth={dashMonth}
+              dashYear={dashYear}
             />
           </div>
         )}

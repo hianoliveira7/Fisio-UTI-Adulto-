@@ -523,10 +523,11 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     return allData;
   };
   
+  const startDateStr = startDate.toISOString().split('T')[0];
   let admQuery = supabase.from('admissions')
     .select('*')
     .lte('created_at', endDateIso)
-    .or(`outcome_date.is.null,outcome_date.gte.${startDateIso}`)
+    .or(`outcome_date.is.null,outcome_date.gte.${startDateStr}`)
     .order('created_at', { ascending: false });
 
   const admissions = await fetchAll(admQuery);
@@ -786,8 +787,13 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
   const totalReintubations = reintubationsEvos.length;
   const totalFailures = failuresEvos.length;
 
-  const reintubationRate48h = totalExtubations > 0 ? ((totalReintubations / totalExtubations) * 100).toFixed(1) : '0';
-  const extubationSuccessRate = totalExtubationsPlanned > 0 ? (((totalExtubationsPlanned - totalFailures) / totalExtubationsPlanned) * 100).toFixed(1) : '0';
+  const reintubationRate48h = totalExtubations > 0 
+    ? Math.min(100, Math.max(0, (totalReintubations / totalExtubations) * 100)).toFixed(1) 
+    : '0';
+  const plannedSafe = totalExtubationsPlanned > 0 ? totalExtubationsPlanned : totalExtubations;
+  const extubationSuccessRate = plannedSafe > 0 
+    ? Math.min(100, Math.max(0, ((plannedSafe - Math.min(plannedSafe, totalReintubations)) / plannedSafe) * 100)).toFixed(1) 
+    : '0';
 
   // 2. Breakdown por Turno (Censo Diário)
   const dailyShiftBreakdown: any = {
@@ -1184,9 +1190,17 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       stayDays,
       vmDays: vmDaysInMonth,
       totalVmDays: totalVmDaysEstimate,
+      admissionIms: baseIms,
+      dischargeIms: evoIms,
       imsVar,
+      admissionMrc: baseMrc,
+      dischargeMrc: evoMrc,
       mrcVar,
       isActive: adm.is_active,
+      status: adm.is_active ? 'No setor' : (adm.desfecho_plantao || 'Alta'),
+      outcomeType: adm.is_active ? 'Ativo' : (adm.desfecho_plantao?.toUpperCase().includes('OBITO') ? 'Óbito' : 'Alta'),
+      hasIms: !isNaN(admIms) || validImsEvos.length > 0,
+      hasMrc: !isNaN(admMrc) || validMrcEvos.length > 0,
       respiratoryStatus,
       admissionDate: adm.created_at,
       outcomeDate: adm.outcome_date
@@ -1496,6 +1510,11 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
       avgAgeVm,
       deathsVm,
       deathsNonVm,
+      totalDeaths: deathsVm + deathsNonVm,
+      totalDischarges: stayAlta.length,
+      mortalityRate: (deathsVm + deathsNonVm + stayAlta.length) > 0 
+        ? (((deathsVm + deathsNonVm) / (deathsVm + deathsNonVm + stayAlta.length)) * 100).toFixed(1) 
+        : '0',
       avgStayAlta,
       avgStayObito
     },
@@ -1923,3 +1942,6 @@ export const sendPrivateMessage = async (senderId: string, recipientId: string, 
   
   if (error) throw error;
 };
+
+export { fetchHistoricalTrends } from './historicalAnalytics';
+export type { HistoricalAnalyticsResult, MonthlyTrendItem, PostoComparisonItem, YearComparisonItem } from './historicalAnalytics';

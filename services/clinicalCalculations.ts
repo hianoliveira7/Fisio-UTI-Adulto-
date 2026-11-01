@@ -62,6 +62,24 @@ export const calculatePatientDays = (
   const periodStart = startDate;
   const periodEnd = endDate;
 
+  // Pré-indexar evoluções por admission_id com timestamps numéricos pré-calculados
+  const evosByAdmission = new Map<string, any[]>();
+  evolutions.forEach(e => {
+    const timeMs = e._timeMs ?? new Date(e.created_at).getTime();
+    const evoWithTime = e._timeMs ? e : { ...e, _timeMs: timeMs };
+    let list = evosByAdmission.get(e.admission_id);
+    if (!list) {
+      list = [];
+      evosByAdmission.set(e.admission_id, list);
+    }
+    list.push(evoWithTime);
+  });
+
+  // Ordena a lista de cada paciente por data uma única vez
+  evosByAdmission.forEach(list => {
+    list.sort((a, b) => a._timeMs - b._timeMs);
+  });
+
   admissions.forEach(adm => {
     const admitDate = new Date(adm.created_at);
     const outcomeDate = adm.outcome_date ? new Date(adm.outcome_date) : new Date(); // Use now if still active
@@ -73,44 +91,57 @@ export const calculatePatientDays = (
     if (start > end) return; // Admission outside period
 
     const days = eachDayOfInterval({ start: startOfDay(start), end: startOfDay(end) });
-
-    const pEvos = evolutions
-      .filter(e => e.admission_id === adm.id)
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    const pEvos = evosByAdmission.get(adm.id) || [];
 
     days.forEach((day: Date) => {
       const dayEnd = endOfDay(day);
       const dayStart = startOfDay(day);
+      const dayStartMs = dayStart.getTime();
+      const dayEndMs = dayEnd.getTime();
 
-      // Find the state of the patient on this day.
-      // We look for the last evolution BEFORE or ON this day.
-      const evosBeforeOrOnDay = pEvos.filter(e => new Date(e.created_at) <= dayEnd);
-      const lastEvoBeforeDay = evosBeforeOrOnDay[evosBeforeOrOnDay.length - 1];
+      // Encontra a última evolução ANTES ou NESTE dia sem criar novos objetos Date
+      let lastEvoBeforeDay: any = null;
+      for (let i = pEvos.length - 1; i >= 0; i--) {
+        if (pEvos[i]._timeMs <= dayEndMs) {
+          lastEvoBeforeDay = pEvos[i];
+          break;
+        }
+      }
       
       // Baseline state
       const baselineState = lastEvoBeforeDay || adm;
 
-      // Standard clinical practice: if any part of the day was in VM/TQT/VNI, it counts for the whole day.
-      const evosOnDay = pEvos.filter(e => 
-        isWithinInterval(new Date(e.created_at), { start: dayStart, end: dayEnd })
-      );
+      // Avalia evoluções ocorridas no próprio dia
+      let hasVmOnDay = false;
+      let hasTqtOnDay = false;
+      let hasVniOnDay = false;
+      let hasO2OnDay = false;
+      let dayO2Disp: string | undefined = undefined;
 
-      let isVm = !!baselineState.is_vm || evosOnDay.some(e => !!e.is_vm);
-      let isTqt = baselineState.tipo_via_aerea === 'TQT' || !!baselineState.tqt_ar_ambiente || 
-                  evosOnDay.some(e => e.tipo_via_aerea === 'TQT' || !!e.tqt_ar_ambiente);
-      let isVni = !!baselineState.is_vni || (baselineState.outro_disp && baselineState.outro_disp.includes('VNI')) ||
-                  evosOnDay.some(e => !!e.is_vni || (e.outro_disp && e.outro_disp.includes('VNI')));
-      
-      let isO2 = (baselineState.outro_disp && baselineState.outro_disp !== 'Ar Ambiente' && !isVni && !isVm) ||
-                 evosOnDay.some(e => e.outro_disp && e.outro_disp !== 'Ar Ambiente' && !e.is_vni && !e.is_vm);
-      
+      for (let i = 0; i < pEvos.length; i++) {
+        const evo = pEvos[i];
+        if (evo._timeMs >= dayStartMs && evo._timeMs <= dayEndMs) {
+          if (evo.is_vm) hasVmOnDay = true;
+          if (evo.tipo_via_aerea === 'TQT' || evo.tqt_ar_ambiente) hasTqtOnDay = true;
+          if (evo.is_vni || (evo.outro_disp && evo.outro_disp.includes('VNI'))) hasVniOnDay = true;
+          if (evo.outro_disp && evo.outro_disp !== 'Ar Ambiente' && !evo.is_vni && !evo.is_vm) {
+            hasO2OnDay = true;
+            dayO2Disp = evo.outro_disp;
+          }
+        }
+      }
+
+      let isVm = !!baselineState.is_vm || hasVmOnDay;
+      let isTqt = baselineState.tipo_via_aerea === 'TQT' || !!baselineState.tqt_ar_ambiente || hasTqtOnDay;
+      let isVni = !!baselineState.is_vni || (baselineState.outro_disp && baselineState.outro_disp.includes('VNI')) || hasVniOnDay;
+      let isO2 = (baselineState.outro_disp && baselineState.outro_disp !== 'Ar Ambiente' && !isVni && !isVm) || hasO2OnDay;
       let isArAmbiente = !isVm && !isTqt && !isO2 && !isVni;
 
-      let o2Interface = isO2 ? (evosOnDay.find(e => e.outro_disp && e.outro_disp !== 'Ar Ambiente')?.outro_disp || baselineState.outro_disp) : undefined;
+      let o2Interface = isO2 ? (dayO2Disp || baselineState.outro_disp) : undefined;
 
       // Calculate fraction of the day present
-      const overlapStart = Math.max(start.getTime(), dayStart.getTime());
-      const overlapEnd = Math.min(end.getTime(), dayEnd.getTime());
+      const overlapStart = Math.max(start.getTime(), dayStartMs);
+      const overlapEnd = Math.min(end.getTime(), dayEndMs);
       const fraction = Math.max(0, (overlapEnd - overlapStart) / (24 * 60 * 60 * 1000));
 
       allPatientDays.push({
