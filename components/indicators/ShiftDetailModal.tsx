@@ -17,11 +17,17 @@ import {
 } from '../../types/careIndicators';
 import { formatBrDate, formatBrDateTime } from '../../services/careIndicatorsApi';
 
+import { Trash2, RotateCcw } from 'lucide-react';
+import { UserProfile } from '../../types';
+
 interface Props {
   shift: CareIndicatorShift | null;
   auditLogs?: CareIndicatorAuditLog[];
   onClose: () => void;
   footerActions?: React.ReactNode;
+  currentUser?: UserProfile;
+  indicatorRole?: IndicatorRole;
+  onDeleteShift?: (shift: CareIndicatorShift, andRedo?: boolean) => Promise<void> | void;
 }
 
 export const ShiftStatusBadge: React.FC<{ status: CareIndicatorShift['status'] }> = ({ status }) => {
@@ -57,8 +63,37 @@ export const ShiftStatusBadge: React.FC<{ status: CareIndicatorShift['status'] }
   }
 };
 
-const ShiftDetailModal: React.FC<Props> = ({ shift, auditLogs = [], onClose, footerActions }) => {
+const ShiftDetailModal: React.FC<Props> = ({
+  shift,
+  auditLogs = [],
+  onClose,
+  footerActions,
+  currentUser,
+  indicatorRole,
+  onDeleteShift,
+}) => {
+  const [confirmMode, setConfirmMode] = React.useState<'delete' | 'redo' | null>(null);
+  const [isDeleting, setIsDeleting] = React.useState(false);
+
   if (!shift) return null;
+
+  const isAuthor = currentUser?.id && shift.professional_id === currentUser.id;
+  const isAdmin = indicatorRole === 'ADMINISTRADOR' || currentUser?.role === 'admin';
+  const canDelete = Boolean(onDeleteShift && (isAuthor || isAdmin));
+
+  const handleExecuteDelete = async () => {
+    if (!onDeleteShift || !confirmMode) return;
+    setIsDeleting(true);
+    try {
+      await onDeleteShift(shift, confirmMode === 'redo');
+      setConfirmMode(null);
+      onClose();
+    } catch {
+      // toast is handled in parent
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const categories: { id: string; title: string; groups: string[] }[] = [
     { id: 'censo', title: 'Censo Assistencial', groups: ['CENSO'] },
@@ -111,6 +146,51 @@ const ShiftDetailModal: React.FC<Props> = ({ shift, auditLogs = [], onClose, foo
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {confirmMode && (
+            <div className="rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-sm font-bold text-rose-900 dark:text-rose-100">
+                    {confirmMode === 'redo'
+                      ? 'Confirmar Exclusão e Refazimento do Registro'
+                      : isAdmin && !isAuthor
+                      ? `Excluir Registro de ${shift.professional_name} (ADM)`
+                      : 'Confirmar Exclusão Definitiva do Registro'}
+                  </h4>
+                  <p className="text-xs text-rose-700 dark:text-rose-300 mt-1 leading-relaxed">
+                    {confirmMode === 'redo'
+                      ? `O registro de ${formatBrDate(shift.shift_date)} (${shift.shift_type} - ${shift.unit_name}) será excluído e você será direcionado para preencher os dados corretos.`
+                      : `Tem certeza que deseja excluir o registro de ${formatBrDate(shift.shift_date)} (${shift.shift_type} - ${shift.unit_name})? A vaga do plantão será liberada e a ação ficará salva no histórico de auditoria.`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => setConfirmMode(null)}
+                  className="h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={handleExecuteDelete}
+                  className="h-10 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {isDeleting
+                    ? 'Excluindo...'
+                    : confirmMode === 'redo'
+                    ? 'Excluir e Abrir Novo Formulário'
+                    : 'Confirmar Exclusão'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {shift.return_justification && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-800 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 mb-1">
@@ -193,15 +273,42 @@ const ShiftDetailModal: React.FC<Props> = ({ shift, auditLogs = [], onClose, foo
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex flex-wrap items-center justify-end gap-3">
-          {footerActions}
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-11 px-5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-          >
-            Fechar
-          </button>
+        <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {canDelete && !confirmMode && (
+              <>
+                {isAuthor && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmMode('redo')}
+                    className="h-10 px-3.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Excluir e Refazer
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setConfirmMode('delete')}
+                  className="h-10 px-3.5 rounded-xl border border-rose-200 dark:border-rose-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {isAdmin && !isAuthor ? 'Excluir Registro (ADM)' : 'Excluir'}
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {footerActions}
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-11 px-5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            >
+              Fechar
+            </button>
+          </div>
         </div>
       </div>
     </div>

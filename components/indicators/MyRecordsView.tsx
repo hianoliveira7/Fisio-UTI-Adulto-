@@ -8,6 +8,9 @@ import {
   Calendar,
   Building2,
   Clock,
+  RotateCcw,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
@@ -15,8 +18,10 @@ import {
   CareIndicatorAuditLog,
   CareIndicatorShift,
   IndicatorRole,
+  IndicatorShiftType,
 } from '../../types/careIndicators';
 import {
+  deleteIndicatorShift,
   fetchIndicatorAuditLogs,
   formatBrDate,
   formatBrDateTime,
@@ -29,6 +34,7 @@ interface Props {
   indicatorRole: IndicatorRole;
   shifts: CareIndicatorShift[];
   onEditShift: (shift: CareIndicatorShift) => void;
+  onRedoShift: (preset: { unit_id: string; shift_date: string; shift_type: IndicatorShiftType }) => void;
   onNewShift: () => void;
   onRefresh: () => Promise<void> | void;
 }
@@ -38,6 +44,7 @@ const MyRecordsView: React.FC<Props> = ({
   indicatorRole,
   shifts,
   onEditShift,
+  onRedoShift,
   onNewShift,
   onRefresh,
 }) => {
@@ -48,6 +55,52 @@ const MyRecordsView: React.FC<Props> = ({
   const [correctionModalShift, setCorrectionModalShift] = useState<CareIndicatorShift | null>(null);
   const [correctionReason, setCorrectionReason] = useState('');
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  const [deleteConfirmShift, setDeleteConfirmShift] = useState<{
+    shift: CareIndicatorShift;
+    andRedo: boolean;
+  } | null>(null);
+  const [isDeletingShift, setIsDeletingShift] = useState(false);
+
+  const handleExecuteDelete = async (shiftToDel?: CareIndicatorShift, andRedoParam?: boolean) => {
+    const targetShift = shiftToDel || deleteConfirmShift?.shift;
+    const redoFlag = andRedoParam !== undefined ? andRedoParam : Boolean(deleteConfirmShift?.andRedo);
+    if (!targetShift) return;
+
+    setIsDeletingShift(true);
+    try {
+      await deleteIndicatorShift({
+        shiftId: targetShift.id,
+        audit: {
+          actor_id: currentUser.id,
+          actor_name: currentUser.full_name,
+          actor_role: indicatorRole,
+          justification: redoFlag
+            ? 'Registro excluído pelo profissional para correção e novo preenchimento.'
+            : 'Registro excluído pelo usuário.',
+        },
+      });
+      setDeleteConfirmShift(null);
+      setSelectedShift(null);
+      await onRefresh();
+      if (redoFlag) {
+        toast.success(
+          `Registro de ${formatBrDate(targetShift.shift_date)} (${targetShift.shift_type}) excluído. Preencha os dados corretos no formulário.`
+        );
+        onRedoShift({
+          unit_id: targetShift.unit_id,
+          shift_date: targetShift.shift_date,
+          shift_type: targetShift.shift_type,
+        });
+      } else {
+        toast.success(`Registro de ${formatBrDate(targetShift.shift_date)} (${targetShift.shift_type}) excluído.`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao excluir registro.');
+      throw err;
+    } finally {
+      setIsDeletingShift(false);
+    }
+  };
 
   const myShifts = useMemo(() => {
     return shifts
@@ -232,7 +285,7 @@ const MyRecordsView: React.FC<Props> = ({
                     Visualizar
                   </button>
 
-                  {canEditDirectly ? (
+                  {canEditDirectly && (
                     <button
                       type="button"
                       onClick={() => onEditShift(shift)}
@@ -241,7 +294,9 @@ const MyRecordsView: React.FC<Props> = ({
                       <Edit3 className="w-4 h-4" />
                       {shift.status === 'DEVOLVIDO_CORRECAO' ? 'Corrigir e Reenviar' : 'Continuar Rascunho'}
                     </button>
-                  ) : (
+                  )}
+
+                  {!canEditDirectly && (
                     <button
                       type="button"
                       onClick={() => {
@@ -254,6 +309,25 @@ const MyRecordsView: React.FC<Props> = ({
                       Solicitar Correção
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmShift({ shift, andRedo: true })}
+                    className="h-10 px-3.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-xs font-bold flex items-center gap-1.5 transition-colors"
+                    title="Exclui este registro feito incorretamente e abre novo formulário para você refazer"
+                  >
+                    <RotateCcw className="w-4 h-4 text-rose-600" />
+                    Excluir e Refazer
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmShift({ shift, andRedo: false })}
+                    className="h-10 w-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors"
+                    title="Excluir Registro"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             );
@@ -265,6 +339,9 @@ const MyRecordsView: React.FC<Props> = ({
       <ShiftDetailModal
         shift={selectedShift}
         auditLogs={selectedAuditLogs}
+        currentUser={currentUser}
+        indicatorRole={indicatorRole}
+        onDeleteShift={handleExecuteDelete}
         onClose={() => setSelectedShift(null)}
         footerActions={
           selectedShift && ['RASCUNHO', 'DEVOLVIDO_CORRECAO'].includes(selectedShift.status) ? (
@@ -282,6 +359,57 @@ const MyRecordsView: React.FC<Props> = ({
           ) : undefined
         }
       />
+
+      {/* Modal de Confirmação de Exclusão / Refazimento */}
+      {deleteConfirmShift && (
+        <div className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                  {deleteConfirmShift.andRedo ? 'Excluir e Refazer Registro' : 'Excluir Registro de Plantão'}
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {formatBrDate(deleteConfirmShift.shift.shift_date)} • Turno {deleteConfirmShift.shift.shift_type} • {deleteConfirmShift.shift.unit_name}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+              {deleteConfirmShift.andRedo
+                ? 'O registro atual deste plantão será excluído e você será direcionado imediatamente ao formulário para inserir os dados corretos. A vaga será liberada.'
+                : 'Tem certeza que deseja excluir permanentemente este registro? A vaga do plantão ficará disponível novamente no sistema.'}
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isDeletingShift}
+                onClick={() => setDeleteConfirmShift(null)}
+                className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingShift}
+                onClick={() => handleExecuteDelete()}
+                className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors shadow-sm"
+              >
+                {deleteConfirmShift.andRedo ? <RotateCcw className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}
+                {isDeletingShift
+                  ? 'Excluindo...'
+                  : deleteConfirmShift.andRedo
+                  ? 'Excluir e Refazer Agora'
+                  : 'Sim, Excluir Registro'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Solicitação Auditável de Correção */}
       {correctionModalShift && (

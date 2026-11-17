@@ -388,6 +388,67 @@ export const saveIndicatorShift = async (params: {
   });
 };
 
+export const deleteIndicatorShift = async (params: {
+  shiftId: string;
+  audit: {
+    actor_id: string;
+    actor_name: string;
+    actor_role: string;
+    justification?: string | null;
+  };
+}): Promise<boolean> => {
+  const native = await isUsingNativeSupabaseTables();
+  if (native) {
+    // 1. Fetch shift snapshot for audit log
+    const { data: existing } = await supabase
+      .from('icu_indicator_shifts')
+      .select('*')
+      .eq('id', params.shiftId)
+      .single();
+
+    // 2. Delete the shift
+    const { error: delErr } = await supabase
+      .from('icu_indicator_shifts')
+      .delete()
+      .eq('id', params.shiftId);
+
+    if (delErr) {
+      if (!isTableMissingError(delErr)) throw delErr;
+      useServerFallbackCache = true;
+    } else {
+      // 3. Register audit log
+      if (existing) {
+        try {
+          await supabase.from('icu_indicator_audit_logs').insert([
+            {
+              shift_id: null,
+              action: 'REGISTRO_EXCLUIDO',
+              actor_id: params.audit.actor_id,
+              actor_name: params.audit.actor_name,
+              actor_role: params.audit.actor_role,
+              previous_status: existing.status,
+              new_status: 'EXCLUIDO',
+              details: `Registro do plantão de ${existing.shift_date} (${existing.shift_type} - ${existing.unit_name}) do profissional ${existing.professional_name} foi excluído por ${params.audit.actor_name}.`,
+              justification: params.audit.justification || null,
+              snapshot_json: existing,
+            },
+          ]);
+        } catch (auditErr) {
+          console.error('Erro ao salvar log de auditoria de exclusão:', auditErr);
+        }
+      }
+      return true;
+    }
+  }
+
+  // Fallback express backend
+  await apiJson(`/api/care-indicators/shifts/${encodeURIComponent(params.shiftId)}`, {
+    method: 'DELETE',
+    body: JSON.stringify(params.audit),
+  });
+  return true;
+};
+
 // ============================================================================
 // MOTOR DE VALIDAÇÃO AUTOMÁTICA (REGRAS CLÍNICAS E DENOMINADORES)
 // ============================================================================

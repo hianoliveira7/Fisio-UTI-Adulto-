@@ -106,7 +106,8 @@ export type AuditActionType =
   | 'CORRECAO_REENVIADA'
   | 'SOLICITACAO_CORRECAO'
   | 'UNIDADE_ATUALIZADA'
-  | 'PERMISSAO_ATUALIZADA';
+  | 'PERMISSAO_ATUALIZADA'
+  | 'REGISTRO_EXCLUIDO';
 
 export interface CareIndicatorAuditLog {
   id: string;

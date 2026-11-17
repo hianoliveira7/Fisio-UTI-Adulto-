@@ -10,14 +10,17 @@ import {
   CheckCircle2,
   User,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { UserProfile } from '../../types';
 import {
   CareIndicatorAuditLog,
   CareIndicatorShift,
   CareUnitConfig,
+  IndicatorRole,
   IndicatorShiftType,
 } from '../../types/careIndicators';
 import {
+  deleteIndicatorShift,
   fetchIndicatorAuditLogs,
   formatBrDate,
   formatBrDateTime,
@@ -27,12 +30,14 @@ import ShiftCoverageCalendar from './ShiftCoverageCalendar';
 
 interface Props {
   currentUser: UserProfile;
+  indicatorRole?: IndicatorRole;
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
   externalUnitId?: string | 'ALL';
   externalShiftType?: 'ALL' | 'Manhã' | 'Noite';
   calendarMonth?: number;
   calendarYear?: number;
+  onRefresh?: () => Promise<void> | void;
 }
 
 const MONTH_NAMES = [

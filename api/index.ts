@@ -415,6 +415,36 @@ app.post('/api/care-indicators/shifts', (req, res) => {
   }
 });
 
+app.delete('/api/care-indicators/shifts/:id', (req, res) => {
+  const store = readStore();
+  const { id } = req.params;
+  const { actor_id, actor_name, actor_role, justification } = req.body || {};
+  const idx = store.shifts.findIndex((s: any) => s.id === id);
+  if (idx === -1) {
+    return res.status(404).json({ error: 'Registro de plantão não encontrado.' });
+  }
+  const deletedShift = store.shifts[idx];
+  store.shifts.splice(idx, 1);
+  if (actor_id) {
+    store.auditLogs.unshift({
+      id: generateUuid(),
+      shift_id: null,
+      action: 'REGISTRO_EXCLUIDO',
+      actor_id,
+      actor_name: actor_name || 'Usuário',
+      actor_role: actor_role || 'FISIOTERAPEUTA',
+      previous_status: deletedShift.status,
+      new_status: 'EXCLUIDO',
+      details: `Registro do plantão de ${deletedShift.shift_date} (${deletedShift.shift_type} - ${deletedShift.unit_name}) do profissional ${deletedShift.professional_name} foi excluído por ${actor_name}.`,
+      justification: justification || null,
+      snapshot_json: deletedShift,
+      created_at: new Date().toISOString(),
+    });
+  }
+  writeStore(store);
+  return res.json({ success: true, deletedId: id });
+});
+
 app.get('/api/care-indicators/audit', (req, res) => {
   const store = readStore();
   const { shift_id } = req.query;

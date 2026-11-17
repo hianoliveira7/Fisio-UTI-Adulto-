@@ -8,18 +8,25 @@ import {
   User,
   BarChart3,
   ShieldCheck,
+  Eye,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
 import {
+  CareIndicatorAuditLog,
   CareIndicatorShift,
   CareUnitConfig,
   DashboardFilters,
   INDICATOR_FIELDS,
+  IndicatorRole,
   NATURE_BADGE_LABELS,
 } from '../../types/careIndicators';
 import {
   computeIndicatorSummary,
+  deleteIndicatorShift,
+  fetchIndicatorAuditLogs,
   filterIndicatorShifts,
   formatBrDate,
   formatDecimal,
@@ -30,10 +37,11 @@ import {
   exportIndicatorsToPdf,
   ReportMetadata,
 } from '../../services/careIndicatorsExport';
-import { ShiftStatusBadge } from './ShiftDetailModal';
+import ShiftDetailModal, { ShiftStatusBadge } from './ShiftDetailModal';
 
 interface Props {
   currentUser: UserProfile;
+  indicatorRole?: IndicatorRole;
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
   externalUnitId?: string;
@@ -41,6 +49,7 @@ interface Props {
   externalMonth?: number | 'ALL';
   externalYear?: number;
   externalStatus?: DashboardFilters['status'];
+  onRefresh?: () => Promise<void> | void;
 }
 
 const MONTH_NAMES = [
@@ -71,6 +80,7 @@ const getWeekAgoIso = () => {
 
 const IndicatorsReportsView: React.FC<Props> = ({
   currentUser,
+  indicatorRole,
   shifts,
   units,
   externalUnitId,
@@ -78,7 +88,51 @@ const IndicatorsReportsView: React.FC<Props> = ({
   externalMonth,
   externalYear,
   externalStatus,
+  onRefresh,
 }) => {
+  const isAdmin = indicatorRole === 'ADMINISTRADOR' || currentUser.role === 'admin';
+  const [selectedShift, setSelectedShift] = useState<CareIndicatorShift | null>(null);
+  const [selectedLogs, setSelectedLogs] = useState<CareIndicatorAuditLog[]>([]);
+  const [deleteModalShift, setDeleteModalShift] = useState<CareIndicatorShift | null>(null);
+  const [isDeletingShift, setIsDeletingShift] = useState(false);
+
+  const handleOpenDetails = async (s: CareIndicatorShift) => {
+    setSelectedShift(s);
+    try {
+      const logs = await fetchIndicatorAuditLogs(s.id);
+      setSelectedLogs(logs);
+    } catch {
+      setSelectedLogs([]);
+    }
+  };
+
+  const handleDeleteShift = async (s?: CareIndicatorShift) => {
+    const target = s || deleteModalShift;
+    if (!target) return;
+    setIsDeletingShift(true);
+    try {
+      await deleteIndicatorShift({
+        shiftId: target.id,
+        audit: {
+          actor_id: currentUser.id,
+          actor_name: currentUser.full_name,
+          actor_role: indicatorRole || 'ADMINISTRADOR',
+          justification: 'Exclusão realizada pelo Administrador.',
+        },
+      });
+      setDeleteModalShift(null);
+      setSelectedShift(null);
+      toast.success(
+        `Registro de ${formatBrDate(target.shift_date)} (${target.shift_type} - ${target.unit_name}) do profissional ${target.professional_name} excluído com sucesso.`
+      );
+      if (onRefresh) await onRefresh();
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao excluir registro.');
+      throw err;
+    } finally {
+      setIsDeletingShift(false);
+    }
+  };
   const now = new Date();
   const [reportKind, setReportKind] = useState<'diario' | 'semanal' | 'mensal'>('mensal');
   const [dailyDate, setDailyDate] = useState(getTodayIso());
@@ -614,6 +668,7 @@ const IndicatorsReportsView: React.FC<Props> = ({
                     <th className="px-4 py-3 text-right">Condutas</th>
                     <th className="px-4 py-3 text-right">TRE</th>
                     <th className="px-4 py-3 text-right">Mobilizados</th>
+                    <th className="px-4 py-3 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -648,6 +703,30 @@ const IndicatorsReportsView: React.FC<Props> = ({
                         <td className="px-4 py-2.5 text-right tabular-nums font-bold text-emerald-600">
                           {s.mobilized_out_of_bed ?? '—'}
                         </td>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5 justify-end">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenDetails(s)}
+                              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition-colors"
+                              title="Visualizar Detalhes"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Ver
+                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteModalShift(s)}
+                                className="h-8 px-2.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-[11px] font-bold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 transition-colors"
+                                title="Excluir Registro de Qualquer Usuário (ADM)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                                Excluir
+                              </button>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     ))}
                 </tbody>
@@ -655,6 +734,64 @@ const IndicatorsReportsView: React.FC<Props> = ({
             </div>
           </div>
         </>
+      )}
+
+      {/* Modal de Detalhamento do Plantão */}
+      <ShiftDetailModal
+        shift={selectedShift}
+        auditLogs={selectedLogs}
+        currentUser={currentUser}
+        indicatorRole={indicatorRole || 'ADMINISTRADOR'}
+        onDeleteShift={handleDeleteShift}
+        onClose={() => setSelectedShift(null)}
+      />
+
+      {/* Modal de Confirmação de Exclusão pelo Administrador */}
+      {deleteModalShift && (
+        <div className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                  Excluir Registro de Plantão (ADM)
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Profissional: <strong>{deleteModalShift.professional_name}</strong>
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {formatBrDate(deleteModalShift.shift_date)} • Turno {deleteModalShift.shift_type} • {deleteModalShift.unit_name}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+              Como administrador, você pode excluir o registro de qualquer usuário. A vaga deste turno no posto selecionado será liberada para novo preenchimento e a ação será registrada no histórico de auditoria.
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isDeletingShift}
+                onClick={() => setDeleteModalShift(null)}
+                className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingShift}
+                onClick={() => handleDeleteShift()}
+                className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors shadow-sm"
+              >
+                <Trash2 className="w-4 h-4" />
+                {isDeletingShift ? 'Excluindo...' : 'Confirmar Exclusão (ADM)'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
