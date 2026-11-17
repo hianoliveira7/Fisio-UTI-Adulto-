@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Sun,
   Moon,
@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
-import { fetchAdmissions } from '../../services/api';
+import { fetchLatestPostoEvolutions } from '../../services/api';
 import {
   CareIndicatorShift,
   CareUnitConfig,
@@ -213,14 +213,28 @@ const ShiftCollectionForm: React.FC<Props> = ({
   };
 
   const [isAutoFetchingCensus, setIsAutoFetchingCensus] = useState(false);
+  const [censusSyncedPosto, setCensusSyncedPosto] = useState<string | null>(null);
+  const lastFetchedPostoRef = useRef<string | null>(null);
 
-  const handleAutoFetchSystemCensus = async () => {
+  // Consulta e preenchimento 100% automático do censo a partir das admissões e evoluções ativas do Posto
+  const autoFetchCensusForUnit = async (targetUnitId: string) => {
+    const unitObj =
+      units.find((u) => u.id === targetUnitId) ||
+      activeUnits.find((u) => u.id === targetUnitId) ||
+      selectedUnit;
+    const postoNum =
+      unitObj?.name.replace(/[^0-9]/g, '') ||
+      targetUnitId.replace(/[^0-9]/g, '') ||
+      '1';
+
     setIsAutoFetchingCensus(true);
     try {
-      const postoNum = selectedUnit?.name.replace(/[^0-9]/g, '') || '1';
-      const admissions = await fetchAdmissions(undefined, postoNum, false);
-      const targetDate = new Date(shiftDate);
-      let hospitalizedCount = 0;
+      const list = await fetchLatestPostoEvolutions(postoNum);
+      const active = (list || []).filter(
+        (item) => item.admission && item.admission.is_active !== false
+      );
+
+      let hospitalizedCount = active.length;
       let mvCount = 0;
       let totCount = 0;
       let tqtCount = 0;
@@ -228,49 +242,83 @@ const ShiftCollectionForm: React.FC<Props> = ({
       let o2Count = 0;
       let nivCount = 0;
 
-      admissions.forEach((adm: any) => {
-        const admDate = new Date(adm.created_at);
-        const outcomeDate = adm.outcome_date ? new Date(adm.outcome_date) : null;
-        if (admDate <= targetDate && (!outcomeDate || outcomeDate >= targetDate)) {
-          hospitalizedCount += 1;
-          const status = (adm.respiratory_status || '').toLowerCase();
-          const disp = (adm.outro_disp || '').toLowerCase();
-          const isVm = Boolean(adm.is_vm || status.includes('vm') || status.includes('intubado') || status.includes('tot'));
-          const isTqt = Boolean(status.includes('tqt') || status.includes('traqueostomia'));
-          const isVni = Boolean(disp.includes('vni') || status.includes('vni'));
-          const isO2 = Boolean(disp.includes('cateter') || disp.includes('máscara') || disp.includes('o2') || disp.includes('baixo fluxo') || disp.includes('alto fluxo'));
+      active.forEach(({ admission: adm, evolution: evo }) => {
+        // Prioriza a evolução mais recente e faz fallback para a admissão
+        const isVm = evo ? Boolean(evo.is_vm) : Boolean(adm.is_vm);
+        const airway = (
+          evo?.tipo_via_aerea ||
+          (adm.rima_labial ? 'TOT' : adm.respiratory_status?.includes('tqt') ? 'TQT' : '') ||
+          ''
+        ).toUpperCase();
+        const isTqt = Boolean(
+          evo?.tqt_ar_ambiente ||
+            airway.includes('TQT') ||
+            adm.respiratory_status?.toLowerCase().includes('tqt') ||
+            adm.outro_disp?.toLowerCase().includes('tqt')
+        );
+        const isTot = Boolean(!isTqt && (airway.includes('TOT') || (isVm && !isTqt)));
 
-          if (isVm) {
-            mvCount += 1;
-            if (status.includes('tot') || !isTqt) totCount += 1;
-          }
+        const outroDisp = (evo?.outro_disp || adm.outro_disp || '').toLowerCase();
+        const isNiv = Boolean(outroDisp.includes('vni') || evo?.modo_vm?.toLowerCase().includes('vni'));
+        const isO2 = Boolean(
+          !isVm &&
+            !isNiv &&
+            (outroDisp.includes('cateter') ||
+              outroDisp.includes('máscara') ||
+              outroDisp.includes('mascara') ||
+              outroDisp.includes('o2') ||
+              outroDisp.includes('cânula') ||
+              outroDisp.includes('canula') ||
+              outroDisp.includes('fluxo'))
+        );
+
+        if (isVm) {
+          mvCount++;
+          if (isTot) totCount++;
+          if (isTqt) tqtCount++;
+        } else {
           if (isTqt) {
-            tqtCount += 1;
-            if (!isVm) tqtOffMvCount += 1;
+            tqtCount++;
+            tqtOffMvCount++;
           }
-          if (isVni) nivCount += 1;
-          if (isO2 && !isVm && !isVni) o2Count += 1;
         }
+
+        if (isNiv) nivCount++;
+        if (isO2) o2Count++;
       });
 
       setMetrics((prev) => ({
         ...prev,
-        patients_hospitalized: hospitalizedCount > 0 ? hospitalizedCount : prev.patients_hospitalized,
-        patients_on_mv: mvCount > 0 ? mvCount : prev.patients_on_mv,
-        patients_intubated_tot: totCount > 0 ? totCount : prev.patients_intubated_tot,
-        patients_tracheostomized: tqtCount > 0 ? tqtCount : prev.patients_tracheostomized,
-        patients_tqt_off_mv: tqtOffMvCount > 0 ? tqtOffMvCount : prev.patients_tqt_off_mv,
-        patients_oxygen_therapy: o2Count > 0 ? o2Count : prev.patients_oxygen_therapy,
-        patients_niv: nivCount > 0 ? nivCount : prev.patients_niv,
+        patients_hospitalized: hospitalizedCount,
+        patients_on_mv: mvCount,
+        patients_intubated_tot: totCount,
+        patients_tracheostomized: tqtCount,
+        patients_tqt_off_mv: tqtOffMvCount,
+        patients_oxygen_therapy: o2Count,
+        patients_niv: nivCount,
       }));
 
-      toast.success(`Censo consultado do sistema para ${selectedUnit?.name} em ${formatBrDate(shiftDate)}!`);
+      setCensusSyncedPosto(unitObj?.name || `Posto ${postoNum}`);
     } catch (err: any) {
-      toast.error(err?.message || 'Erro ao consultar censo do sistema.');
+      console.error('Erro ao consultar censo do sistema:', err);
     } finally {
       setIsAutoFetchingCensus(false);
     }
   };
+
+  useEffect(() => {
+    // Se estiver editando um plantão já existente e o posto não mudou, preserva o que já foi salvo
+    if (initialShift && unitId === initialShift.unit_id && !lastFetchedPostoRef.current) {
+      lastFetchedPostoRef.current = unitId;
+      setCensusSyncedPosto(selectedUnit?.name || null);
+      return;
+    }
+
+    if (lastFetchedPostoRef.current === unitId) return;
+    lastFetchedPostoRef.current = unitId;
+
+    autoFetchCensusForUnit(unitId);
+  }, [unitId, initialShift]);
 
   const handleFillUnfilledWithZero = (categoryGroups?: string[]) => {
     setMetrics((prev) => {
@@ -618,6 +666,12 @@ const ShiftCollectionForm: React.FC<Props> = ({
                 ))}
               </select>
             )}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>
+                Ao selecionar o posto, o censo com os pacientes ativos (internados, VM, TOT, TQT, O2) é consultado e preenchido automaticamente.
+              </span>
+            </p>
           </div>
 
           {/* Turno — Dois Botões Grandes (pré-selecionado pelo horário) */}
@@ -724,21 +778,27 @@ const ShiftCollectionForm: React.FC<Props> = ({
                   Censo Assistencial — {selectedUnit?.name}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Valores inteiros (≥ 0) referentes aos leitos do Posto selecionado.
+                  Valores preenchidos automaticamente a partir das admissões ativas do {selectedUnit?.name}.
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={isAutoFetchingCensus}
-                onClick={handleAutoFetchSystemCensus}
-                className="h-10 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 shadow-xs"
-              >
-                <Sparkles className={`w-4 h-4 ${isAutoFetchingCensus ? 'animate-spin' : ''}`} />
-                {isAutoFetchingCensus ? 'Consultando...' : 'Consultar censo do dia'}
-              </button>
+              <div className="h-10 px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-2 shadow-xs">
+                {isAutoFetchingCensus ? (
+                  <>
+                    <Sparkles className="w-4 h-4 text-emerald-600 animate-spin" />
+                    <span>Sincronizando {selectedUnit?.name}...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      Censo automático carregado ({metrics.patients_hospitalized ?? 0} internados)
+                    </span>
+                  </>
+                )}
+              </div>
               {lastShiftForPosto && (
                 <button
                   type="button"
