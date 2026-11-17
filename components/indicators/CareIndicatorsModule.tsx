@@ -101,15 +101,20 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
     status: 'APROVADO',
   });
 
+  const hasInitializedRef = React.useRef(false);
+
   const loadModuleData = useCallback(async () => {
-    setIsLoading(true);
+    if (!hasInitializedRef.current) {
+      setIsLoading(true);
+    }
     try {
       const resolvedRole = await resolveUserIndicatorRole(currentUser);
       setIndicatorRole(resolvedRole);
 
       const isCoordOrAdmin = resolvedRole === 'COORDENADOR' || resolvedRole === 'ADMINISTRADOR';
-      if (!hasInitializedWorkspace) {
+      if (!hasInitializedRef.current) {
         setWorkspace(isCoordOrAdmin ? 'gerencial' : 'operacional');
+        hasInitializedRef.current = true;
         setHasInitializedWorkspace(true);
       }
 
@@ -126,7 +131,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser, hasInitializedWorkspace]);
+  }, [currentUser]);
 
   useEffect(() => {
     loadModuleData();

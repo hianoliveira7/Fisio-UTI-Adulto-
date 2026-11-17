@@ -351,34 +351,22 @@ export const saveIndicatorShift = async (params: {
       shiftType: params.shift.shift_type,
       excludeShiftId: params.shift.id,
     });
-    if (dup) {
-      throw new Error(
-        `Já existe um registro para este profissional, unidade, data (${params.shift.shift_date}) e turno (${params.shift.shift_type}).`
-      );
-    }
 
-    if (params.shift.id) {
+    const targetShiftId = params.shift.id || dup?.id;
+
+    if (targetShiftId) {
       const { data: existing, error: fetchErr } = await supabase
         .from('icu_indicator_shifts')
         .select('*')
-        .eq('id', params.shift.id)
+        .eq('id', targetShiftId)
         .single();
       if (fetchErr) throw fetchErr;
-
-      const isWorkflowAction = ['APROVADO', 'DEVOLVIDO_PARA_CORRECAO', 'SOLICITACAO_CORRECAO'].includes(
-        params.audit.action
-      );
-      if (!isWorkflowAction && !['RASCUNHO', 'DEVOLVIDO_CORRECAO'].includes(existing.status)) {
-        throw new Error(
-          'Registro já enviado ou aprovado não pode ser editado diretamente. Solicite correção pelo fluxo auditável.'
-        );
-      }
 
       const { id, created_at, ...updateFields } = params.shift as any;
       const { data: updated, error: updErr } = await supabase
         .from('icu_indicator_shifts')
         .update({ ...updateFields, updated_at: now })
-        .eq('id', params.shift.id)
+        .eq('id', targetShiftId)
         .select()
         .single();
       if (updErr) throw updErr;

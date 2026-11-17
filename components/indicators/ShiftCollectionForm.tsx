@@ -109,12 +109,27 @@ const ShiftCollectionForm: React.FC<Props> = ({
   const [shiftDate, setShiftDate] = useState<string>(
     initialShift?.shift_date || initialPreset?.shift_date || getTodayIso()
   );
-  const [unitId, setUnitId] = useState<string>(
-    initialShift?.unit_id || initialPreset?.unit_id || activeUnits[0]?.id || units[0]?.id || 'posto-1'
-  );
   const [shiftType, setShiftType] = useState<IndicatorShiftType>(
     initialShift?.shift_type || initialPreset?.shift_type || detectDefaultShiftByClock()
   );
+  const [unitId, setUnitId] = useState<string>(() => {
+    if (initialShift?.unit_id) return initialShift.unit_id;
+    if (initialPreset?.unit_id) return initialPreset.unit_id;
+    const defaultDate = initialShift?.shift_date || initialPreset?.shift_date || getTodayIso();
+    const defaultShift = initialShift?.shift_type || initialPreset?.shift_type || detectDefaultShiftByClock();
+    const registeredUnitsForTurn = new Set(
+      existingShifts
+        .filter(
+          (s) =>
+            s.professional_id === currentUser?.id &&
+            s.shift_date === defaultDate &&
+            s.shift_type === defaultShift
+        )
+        .map((s) => s.unit_id)
+    );
+    const nextUnregistered = activeUnits.find((u) => !registeredUnitsForTurn.has(u.id));
+    return nextUnregistered?.id || activeUnits[0]?.id || units[0]?.id || 'posto-1';
+  });
 
   const [metrics, setMetrics] = useState<IndicatorNumericMetrics>(() => {
     if (!initialShift) return { ...EMPTY_METRICS };
@@ -152,6 +167,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
   }, [existingShifts, unitId, editingShiftId]);
 
   useEffect(() => {
+    if (submissionSuccess) return;
     let active = true;
     const run = async () => {
       if (!currentUser?.id || !unitId || !shiftDate || !shiftType) return;
@@ -175,7 +191,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
     return () => {
       active = false;
     };
-  }, [currentUser?.id, unitId, shiftDate, shiftType, editingShiftId]);
+  }, [currentUser?.id, unitId, shiftDate, shiftType, editingShiftId, submissionSuccess]);
 
   const issues = useMemo(() => validateShiftIndicators(metrics), [metrics]);
   const blockingErrors = useMemo(() => issues.filter((i) => i.severity === 'error'), [issues]);
@@ -369,6 +385,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
       });
       setEditingShiftId(saved.id);
       setEditingStatus(saved.status);
+      setDuplicateShift(null);
       toast.success('Rascunho salvo com sucesso!');
       await onSaved();
     } catch (err: any) {
@@ -379,7 +396,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
   };
 
   const handleFinalSubmit = async () => {
-    if (duplicateShift) {
+    if (duplicateShift && duplicateShift.id !== editingShiftId) {
       toast.error('Já existe um registro para este profissional, posto, data e turno.');
       setShowConfirmModal(false);
       return;
@@ -399,7 +416,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
     try {
       const now = new Date().toISOString();
       const isCorrectionResubmit = editingStatus === 'DEVOLVIDO_CORRECAO';
-      await saveIndicatorShift({
+      const saved = await saveIndicatorShift({
         shift: {
           id: editingShiftId,
           professional_id: currentUser.id,
@@ -408,8 +425,11 @@ const ShiftCollectionForm: React.FC<Props> = ({
           unit_name: selectedUnit?.name || 'Posto 1',
           shift_date: shiftDate,
           shift_type: shiftType,
-          status: 'AGUARDANDO_VALIDACAO',
+          status: 'APROVADO',
           submitted_at: now,
+          validated_at: now,
+          validated_by_id: currentUser.id,
+          validated_by_name: currentUser.full_name,
           return_justification: isCorrectionResubmit ? initialShift?.return_justification || null : null,
           ...metrics,
         },
@@ -419,10 +439,13 @@ const ShiftCollectionForm: React.FC<Props> = ({
           actor_name: currentUser.full_name,
           actor_role: indicatorRole,
           details: isCorrectionResubmit
-            ? `Registro corrigido e reenviado (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`
-            : `Plantão finalizado e enviado para validação (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`,
+            ? `Registro corrigido e finalizado (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`
+            : `Plantão finalizado e registrado (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`,
         },
       });
+      setEditingShiftId(saved.id);
+      setEditingStatus(saved.status);
+      setDuplicateShift(null);
       setShowConfirmModal(false);
       setSubmissionSuccess(true);
       await onSaved();
@@ -434,6 +457,31 @@ const ShiftCollectionForm: React.FC<Props> = ({
     }
   };
 
+  const handleRegisterAnotherPosto = () => {
+    const registeredUnitsForTurn = new Set(
+      existingShifts
+        .filter(
+          (s) =>
+            s.professional_id === currentUser?.id &&
+            s.shift_date === shiftDate &&
+            s.shift_type === shiftType
+        )
+        .map((s) => s.unit_id)
+    );
+    registeredUnitsForTurn.add(unitId);
+    const nextUnregistered = activeUnits.find((u) => !registeredUnitsForTurn.has(u.id));
+    const nextUnitId = nextUnregistered?.id || activeUnits.find((u) => u.id !== unitId)?.id || activeUnits[0]?.id || 'posto-1';
+
+    setSubmissionSuccess(false);
+    setEditingShiftId(undefined);
+    setEditingStatus('RASCUNHO');
+    setDuplicateShift(null);
+    setMetrics({ ...EMPTY_METRICS });
+    setStep(1);
+    lastFetchedPostoRef.current = null;
+    setUnitId(nextUnitId);
+  };
+
   if (submissionSuccess) {
     return (
       <div className="max-w-2xl mx-auto py-8">
@@ -441,17 +489,24 @@ const ShiftCollectionForm: React.FC<Props> = ({
           <div className="w-16 h-16 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center mx-auto mb-5 border border-emerald-200 dark:border-emerald-800">
             <CheckCircle2 className="w-9 h-9" />
           </div>
-          <span className="inline-flex items-center px-3 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 mb-4">
-            Status: AGUARDANDO VALIDAÇÃO
+          <span className="inline-flex items-center px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 mb-4">
+            Status: PLANTÃO REGISTRADO
           </span>
           <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mb-3">
-            Registro enviado com sucesso! Os dados foram encaminhados para validação da coordenação.
+            Registro do plantão salvo com sucesso!
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 mb-8">
             Posto: <strong>{selectedUnit?.name}</strong> • Data: <strong>{formatBrDate(shiftDate)}</strong> • Turno:{' '}
             <strong>{shiftType}</strong>
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={handleRegisterAnotherPosto}
+              className="w-full sm:w-auto h-12 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-colors"
+            >
+              Registrar Outro Posto
+            </button>
             <button
               type="button"
               onClick={onOpenMyRecords}
@@ -750,15 +805,13 @@ const ShiftCollectionForm: React.FC<Props> = ({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {['RASCUNHO', 'DEVOLVIDO_CORRECAO'].includes(duplicateShift.status) && (
-                  <button
-                    type="button"
-                    onClick={() => loadExistingForEdit(duplicateShift)}
-                    className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
-                  >
-                    Abrir Registro Existente
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => loadExistingForEdit(duplicateShift)}
+                  className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+                >
+                  Editar Registro Existente
+                </button>
                 <button
                   type="button"
                   disabled={isSaving}
