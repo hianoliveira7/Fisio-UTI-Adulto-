@@ -222,4 +222,208 @@ app.post('/api/parse-schedule', async (req: any, res: any) => {
   }
 });
 
+import { readStore, writeStore, generateUuid } from './careIndicatorsStore';
+
+// ============================================================================
+// INDICADORES ASSISTENCIAIS — FISIOTERAPIA UTI (Persistência Server-Side)
+// ============================================================================
+
+app.get('/api/care-indicators/units', (_req, res) => {
+  const store = readStore();
+  res.json(store.units);
+});
+
+app.post('/api/care-indicators/units', (req, res) => {
+  const store = readStore();
+  const unit = req.body;
+  if (!unit || !unit.name) {
+    return res.status(400).json({ error: 'Nome da unidade é obrigatório.' });
+  }
+  const now = new Date().toISOString();
+  const id = unit.id || unit.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || generateUuid();
+  const existingIdx = store.units.findIndex((u: any) => u.id === id);
+  const record = {
+    id,
+    name: String(unit.name).trim(),
+    bed_count: Math.max(0, Number(unit.bed_count ?? 10) || 0),
+    census_reference_shift: unit.census_reference_shift === 'Noite' ? 'Noite' : 'Manhã',
+    census_reference_hour: String(unit.census_reference_hour || '08:00').trim(),
+    census_consolidation_mode:
+      unit.census_consolidation_mode === 'reference_shift' ? 'reference_shift' : 'daily_mean',
+    is_active: unit.is_active !== false,
+    created_at: existingIdx >= 0 ? store.units[existingIdx].created_at : now,
+    updated_at: now,
+  };
+  if (existingIdx >= 0) {
+    store.units[existingIdx] = record;
+  } else {
+    store.units.push(record);
+  }
+  if (req.body.actor) {
+    store.auditLogs.unshift({
+      id: generateUuid(),
+      shift_id: null,
+      action: 'UNIDADE_ATUALIZADA',
+      actor_id: req.body.actor.id,
+      actor_name: req.body.actor.name,
+      actor_role: req.body.actor.role,
+      details: `Unidade "${record.name}" configurada (${record.bed_count} leitos operacionais, ref: ${record.census_reference_shift} ${record.census_reference_hour}, modo: ${record.census_consolidation_mode}, ${record.is_active ? 'Ativa' : 'Inativa'}).`,
+      created_at: now,
+    });
+  }
+  writeStore(store);
+  res.json(record);
+});
+
+app.get('/api/care-indicators/permissions', (_req, res) => {
+  const store = readStore();
+  res.json(Object.values(store.permissions));
+});
+
+app.post('/api/care-indicators/permissions', (req, res) => {
+  const { user_id, indicator_role, actor } = req.body || {};
+  if (!user_id || !['FISIOTERAPEUTA', 'COORDENADOR', 'ADMINISTRADOR'].includes(indicator_role)) {
+    return res.status(400).json({ error: 'Parâmetros de permissão inválidos.' });
+  }
+  const store = readStore();
+  const now = new Date().toISOString();
+  const entry = {
+    user_id,
+    indicator_role,
+    updated_by_id: actor?.id || null,
+    updated_by_name: actor?.name || null,
+    updated_at: now,
+  };
+  store.permissions[user_id] = entry;
+  if (actor) {
+    store.auditLogs.unshift({
+      id: generateUuid(),
+      shift_id: null,
+      action: 'PERMISSAO_ATUALIZADA',
+      actor_id: actor.id,
+      actor_name: actor.name,
+      actor_role: actor.role,
+      details: `Perfil de acesso no módulo alterado para ${indicator_role} (Usuário ID: ${user_id}).`,
+      created_at: now,
+    });
+  }
+  writeStore(store);
+  res.json(entry);
+});
+
+app.get('/api/care-indicators/shifts', (req, res) => {
+  const store = readStore();
+  const { professional_id } = req.query;
+  let shifts = [...store.shifts];
+  if (professional_id && typeof professional_id === 'string') {
+    shifts = shifts.filter((s: any) => s.professional_id === professional_id);
+  }
+  shifts.sort((a: any, b: any) => {
+    const dateCmp = String(b.shift_date).localeCompare(String(a.shift_date));
+    if (dateCmp !== 0) return dateCmp;
+    return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+  });
+  res.json(shifts);
+});
+
+app.post('/api/care-indicators/shifts', (req, res) => {
+  const { shift, audit } = req.body || {};
+  if (!shift || !shift.professional_id || !shift.unit_id || !shift.shift_date || !shift.shift_type) {
+    return res.status(400).json({ error: 'Dados obrigatórios do plantão não informados.' });
+  }
+  const store = readStore();
+  const now = new Date().toISOString();
+
+  // Check uniqueness by (professional_id, unit_id, shift_date, shift_type)
+  const duplicate = store.shifts.find(
+    (s: any) =>
+      s.id !== shift.id &&
+      s.professional_id === shift.professional_id &&
+      s.unit_id === shift.unit_id &&
+      s.shift_date === shift.shift_date &&
+      s.shift_type === shift.shift_type
+  );
+
+  if (duplicate) {
+    return res.status(409).json({
+      error: `Já existe um registro para este profissional, unidade, data (${shift.shift_date}) e turno (${shift.shift_type}).`,
+      existingId: duplicate.id,
+    });
+  }
+
+  const existingIdx = shift.id ? store.shifts.findIndex((s: any) => s.id === shift.id) : -1;
+  if (existingIdx >= 0) {
+    const current = store.shifts[existingIdx];
+    // Prevent silent edit after submission unless action is validation/return/correction request
+    const isWorkflowAction = ['APROVADO', 'DEVOLVIDO_PARA_CORRECAO', 'SOLICITACAO_CORRECAO'].includes(audit?.action);
+    if (!isWorkflowAction && !['RASCUNHO', 'DEVOLVIDO_CORRECAO'].includes(current.status)) {
+      return res.status(403).json({
+        error: 'Registro já enviado/aprovado não pode ser alterado diretamente. Utilize o fluxo controlado de correção.',
+      });
+    }
+    const updated = {
+      ...current,
+      ...shift,
+      updated_at: now,
+    };
+    store.shifts[existingIdx] = updated;
+    if (audit) {
+      store.auditLogs.unshift({
+        id: generateUuid(),
+        shift_id: updated.id,
+        action: audit.action,
+        actor_id: audit.actor_id,
+        actor_name: audit.actor_name,
+        actor_role: audit.actor_role,
+        previous_status: current.status,
+        new_status: updated.status,
+        details: audit.details,
+        justification: audit.justification || null,
+        snapshot_json: updated,
+        created_at: now,
+      });
+    }
+    writeStore(store);
+    return res.json(updated);
+  } else {
+    const newRecord = {
+      ...shift,
+      id: generateUuid(),
+      created_at: now,
+      updated_at: now,
+    };
+    store.shifts.unshift(newRecord);
+    if (audit) {
+      store.auditLogs.unshift({
+        id: generateUuid(),
+        shift_id: newRecord.id,
+        action: audit.action,
+        actor_id: audit.actor_id,
+        actor_name: audit.actor_name,
+        actor_role: audit.actor_role,
+        previous_status: null,
+        new_status: newRecord.status,
+        details: audit.details,
+        justification: audit.justification || null,
+        snapshot_json: newRecord,
+        created_at: now,
+      });
+    }
+    writeStore(store);
+    return res.json(newRecord);
+  }
+});
+
+app.get('/api/care-indicators/audit', (req, res) => {
+  const store = readStore();
+  const { shift_id } = req.query;
+  let logs = [...store.auditLogs];
+  if (shift_id && typeof shift_id === 'string') {
+    logs = logs.filter((l: any) => l.shift_id === shift_id);
+  }
+  logs.sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at)));
+  res.json(logs);
+});
+
 export default app;
+

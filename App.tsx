@@ -22,10 +22,11 @@ import CalculatorsView from './components/CalculatorsView';
 import HacorCalculatorView from './components/HacorCalculatorView';
 import DocumentLibraryView from './components/DocumentLibraryView';
 import VMSimulatorView from './components/VMSimulatorView';
+import CareIndicatorsModule from './components/indicators/CareIndicatorsModule';
 import { MAIN_TOOLS, PROTOCOLS, QUICK_LINKS, EVOLUTION_LINKS, ATTENDANCE_LINKS } from './constants';
 
 type Category = 'tudo' | 'rotina' | 'diretrizes' | 'sistemas' | 'gestao';
-type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evolution' | 'calculators' | 'hacor' | 'vmsim' | 'protocols' | 'studies' | 'passagem';
+type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evolution' | 'calculators' | 'hacor' | 'vmsim' | 'protocols' | 'studies' | 'passagem' | 'care_indicators';
 
 const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('theme') === 'dark');
@@ -637,6 +638,7 @@ const App: React.FC = () => {
     else if (title === "HACOR") { e.preventDefault(); setActiveView('hacor'); }
     else if (title === "Protocolos") { e.preventDefault(); setActiveView('protocols'); }
     else if (title === "Estudos") { e.preventDefault(); setActiveView('studies'); }
+    else if (title === "Indicadores Assistenciais") { e.preventDefault(); setActiveView('care_indicators'); }
     else if (title === "Pendências") { e.preventDefault(); setIsPendencyModalOpen(true); }
   };
 
@@ -720,6 +722,7 @@ const App: React.FC = () => {
              <button onClick={() => { setActiveView('vmsim'); setSidebarOpen(false); }} className={navItemClass('vmsim')} title={isSidebarCollapsed ? 'Simulador de VM' : ''}><i className="fas fa-lungs w-5 opacity-70 text-emerald-500"></i> {!isSidebarCollapsed && 'Simulador de VM'}</button>
              <button onClick={() => setActiveView('calculators')} className={navItemClass('calculators')} title={isSidebarCollapsed ? 'Calculadoras' : ''}><i className="fas fa-calculator w-5 opacity-70"></i> {!isSidebarCollapsed && 'Calculadoras'}</button>
              <button onClick={() => setActiveView('hacor')} className={navItemClass('hacor')} title={isSidebarCollapsed ? 'HACOR' : ''}><i className="fas fa-heartbeat w-5 opacity-70"></i> {!isSidebarCollapsed && 'HACOR'}</button>
+             <button onClick={() => { setActiveView('care_indicators'); setSidebarOpen(false); }} className={navItemClass('care_indicators')} title={isSidebarCollapsed ? 'Indicadores UTI' : ''}><i className="fas fa-chart-line w-5 opacity-70 text-blue-500"></i> {!isSidebarCollapsed && 'Indicadores UTI'}</button>
              <button onClick={() => setActiveView('roster')} className={navItemClass('roster')} title={isSidebarCollapsed ? 'Escala' : ''}><i className="fas fa-calendar-alt w-5 opacity-70"></i> {!isSidebarCollapsed && 'Escala'}</button>
           </div>
 
@@ -844,6 +847,7 @@ const App: React.FC = () => {
                      activeView === 'studies' ? <DocumentLibraryView category="estudo" onBack={() => setActiveView('home')} /> :
                      activeView === 'evolution' ? <EvolutionView key="evolution" onBack={() => setActiveView('home')} userRole={userRole} currentUser={currentUser} /> :
                      activeView === 'passagem' ? <EvolutionView key="passagem" onBack={() => setActiveView('home')} userRole={userRole} currentUser={currentUser} initialPrintModalOpen={true} /> :
+                     activeView === 'care_indicators' && currentUser ? <CareIndicatorsModule currentUser={currentUser} onBack={() => setActiveView('home')} /> :
                       <div className="space-y-12 animate-fadeIn pb-24">
                         <div className="relative">
                             <div className="relative rounded-[3rem] p-10 lg:p-16 overflow-hidden border border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 transition-all duration-500">

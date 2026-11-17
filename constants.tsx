@@ -56,6 +56,14 @@ export const MAIN_TOOLS: ResourceItem[] = [
     theme: "green"
   },
   {
+    title: "Indicadores Assistenciais",
+    icon: "fas fa-chart-line",
+    url: "#",
+    category: "todos",
+    description: "Fisioterapia UTI — Coleta e gestão diária",
+    theme: "blue"
+  },
+  {
     title: "Controle de UTI",
     icon: "fas fa-list-ol",
     url: "https://docs.google.com/forms/d/e/1FAIpQLScZ-zbn6fA35I5rVpTVui6xS450Im3o3fOQRRfABREwIUe7GA/viewform?usp=sharing&ouid=113951154173052501199",
