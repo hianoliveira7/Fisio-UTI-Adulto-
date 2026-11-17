@@ -73,7 +73,7 @@ export const RespiratoryReportModal: React.FC<RespiratoryReportModalProps> = ({
 
   // Lista padrão de postos hospitalares + postos dinâmicos detectados nos dados
   const availablePostos = useMemo(() => {
-    const postosSet = new Set<string>(['1', '2', '3', '4', '5']);
+    const postosSet = new Set<string>(['1', '2', '3', '4', '5', '6']);
     
     if (reportData?.breakdownByPosto) {
       Object.keys(reportData.breakdownByPosto).forEach(p => {

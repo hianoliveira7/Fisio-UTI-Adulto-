@@ -1,5 +1,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Volume2, VolumeX, Play, User, Activity } from 'lucide-react';
+import {
+  Volume2,
+  Play,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  Activity,
+  Heart,
+  SlidersHorizontal,
+} from 'lucide-react';
 import {
   VentilatorSettings,
   PatientParameters,
@@ -9,10 +20,12 @@ import {
   AlarmItem,
   ManeuverState,
   ClinicalCase,
+  FormulaOverlayType,
 } from '../types/ventilation';
 import { physicsEngine, calculateIBW } from '../services/physicsEngine';
 import { audioEngine } from '../services/audioEngine';
 import { CLINICAL_CASES } from '../data/clinicalCases';
+import { AsynchronyPreset } from '../data/asynchroniesData';
 import { TopBar } from './TopBar';
 import { ParameterControls } from './ParameterControls';
 import { WaveformDisplay } from './WaveformDisplay';
@@ -20,14 +33,14 @@ import { LoopsDisplay } from './LoopsDisplay';
 import { MonitorPanel } from './MonitorPanel';
 import { ManeuverBar } from './ManeuverBar';
 import { ClinicalCaseModal } from './ClinicalCaseModal';
-import { EducationalModal } from './EducationalModal';
-import { GasometryModal } from './GasometryModal';
+import { AsynchronyDatabaseModal } from './AsynchronyDatabaseModal';
+import { DraggableGasometryModal } from './DraggableGasometryModal';
 import { PatientConfigModal } from './PatientConfigModal';
 import { AlarmManagerModal } from './AlarmManagerModal';
 import { ClinicalCalculatorModal } from './ClinicalCalculatorModal';
 import { AudioSettingsModal } from './AudioSettingsModal';
-import { GasometryCard } from './GasometryCard';
-import { LungVisualizer } from './LungVisualizer';
+import { CardiacArrestEmergencyModal } from './CardiacArrestEmergencyModal';
+import { VentilatorAdmissionScreen } from './VentilatorAdmissionScreen';
 import { MenuModal } from './MenuModal';
 import { useTheme } from '../context/ThemeContext';
 
@@ -37,7 +50,8 @@ interface VentilatorAppViewProps {
 
 export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
   const { isLight } = useTheme();
-  // 1. Core Ventilator Settings
+
+  // 1. Core Ventilator Settings (Draft / Confirm / Discard workflow)
   const [settings, setSettings] = useState<VentilatorSettings>({
     mode: 'VCV',
     fio2: 40,
@@ -65,19 +79,21 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
 
   const [draftSettings, setDraftSettings] = useState<VentilatorSettings>(settings);
 
-  const handleUpdateDraft = (updater: VentilatorSettings | ((prev: VentilatorSettings) => VentilatorSettings)) => {
+  const handleUpdateDraft = (
+    updater: VentilatorSettings | ((prev: VentilatorSettings) => VentilatorSettings)
+  ) => {
     setDraftSettings(updater);
-    setSettings(updater);
   };
 
-  const hasChanges = false; // Always false since we apply in real-time now
+  const hasChanges = JSON.stringify(draftSettings) !== JSON.stringify(settings);
 
   const handleConfirmSettings = () => {
-    audioEngine.playClick(1000);
+    audioEngine.playConfirmBeep();
     setSettings(draftSettings);
   };
 
   const handleDiscardSettings = () => {
+    audioEngine.playClick(750);
     setDraftSettings(settings);
   };
 
@@ -91,6 +107,7 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     idealBodyWeightKg: calculateIBW(172, 'male'),
     compliance: 50,
     resistance: 6,
+    pathology: 'normal',
     spontaneousDrive: false,
     spontaneousRate: 16,
     spontaneousEffortPressure: -5,
@@ -103,6 +120,10 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     bodyTemperature: 37.0,
     secretionsSeverity: 'none',
     circuitLeakPercent: 0,
+    baselineHeartRate: 75,
+    baselineSystolicBP: 120,
+    baselineDiastolicBP: 80,
+    volumeStatus: 'euvolemic',
   });
 
   // 3. Alarm Limits
@@ -152,6 +173,8 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     inspiratoryTime: 0.95,
     expiratoryTime: 3.05,
     ieRatioString: '1:3.2',
+    isPlateauMeasured: true,
+    patientInteractionMessage: 'Ventilação estável',
     staticCompliance: 50,
     dynamicCompliance: 38,
     airwayResistance: 6.0,
@@ -159,6 +182,9 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     rapidShallowBreathingIndex: 35,
     mechanicalPower: 8.5,
     vtPerKgIBW: 6.2,
+    p01: 1.8,
+    nif: -35,
+    pmus: 5.0,
     pao2: 95,
     paco2: 40,
     ph: 7.40,
@@ -169,8 +195,14 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     alveolarPaO2: 235,
     aaGradient: 140,
     etco2: 36,
-    isPlateauMeasured: true,
-    patientInteractionMessage: 'Ventilação estável',
+    heartRate: 75,
+    systolicBP: 120,
+    diastolicBP: 80,
+    meanArterialPressure: 93,
+    cardiacOutput: 5.2,
+    cardiacIndex: 2.8,
+    pulsePressureVariation: 8,
+    strokeVolume: 70,
   });
 
   // 6. Alarms Engine
@@ -180,24 +212,184 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
   const [silenceSecondsRemaining, setSilenceSecondsRemaining] = useState<number>(0);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
 
-  // 7. View & Modals
+  // 7. Simulator Operational State & Modals
+  const [isVentilating, setIsVentilating] = useState<boolean>(true);
+  const [activeClinicalCase, setActiveClinicalCase] = useState<ClinicalCase | null>(
+    CLINICAL_CASES[0] || null
+  );
+  const [activeFormulaOverlay, setActiveFormulaOverlay] =
+    useState<FormulaOverlayType>('none');
+
   const [viewMode, setViewMode] = useState<'waveforms' | 'loops' | 'split'>('waveforms');
   const [isClinicalCasesOpen, setIsClinicalCasesOpen] = useState<boolean>(false);
-  const [isEducationalOpen, setIsEducationalOpen] = useState<boolean>(false);
+  const [isAsynchroniesOpen, setIsAsynchroniesOpen] = useState<boolean>(false);
   const [isGasometryOpen, setIsGasometryOpen] = useState<boolean>(false);
   const [isPatientConfigOpen, setIsPatientConfigOpen] = useState<boolean>(false);
   const [isAlarmsModalOpen, setIsAlarmsModalOpen] = useState<boolean>(false);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState<boolean>(false);
   const [isAudioSettingsOpen, setIsAudioSettingsOpen] = useState<boolean>(false);
   const [isMenuOpen, setIsMenuOpen] = useState<boolean>(false);
-  const [audioContextState, setAudioContextState] = useState<string>(audioEngine.getContextState());
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(false);
 
-  // Listen to audio engine context state changes
+  const [audioContextState, setAudioContextState] = useState<string>(
+    audioEngine.getContextState()
+  );
+  const [isAudioBannerDismissed, setIsAudioBannerDismissed] = useState<boolean>(false);
+
+  // Physiological Emergency (PCR / Refractory Shock) & Barotrauma State
+  const [isCardiacArrestModalOpen, setIsCardiacArrestModalOpen] = useState<boolean>(false);
+  const [isPatientDeceased, setIsPatientDeceased] = useState<boolean>(false);
+  const hasTriggeredPcrRef = useRef<boolean>(false);
+  const [hasDeteriorated, setHasDeteriorated] = useState<boolean>(false);
+  const [deteriorationWarning, setDeteriorationWarning] = useState<string | null>(null);
+  const [, setDeteriorationSecondsCounter] = useState<number>(0);
+
+  // Refs synced for 60Hz loop
+  const settingsRef = useRef(settings);
+  const patientRef = useRef(patient);
+  const maneuverStateRef = useRef(maneuverState);
+  const alarmLimitsRef = useRef(alarmLimits);
+  const monitoredRef = useRef(monitored);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+    patientRef.current = patient;
+    maneuverStateRef.current = maneuverState;
+    alarmLimitsRef.current = alarmLimits;
+    monitoredRef.current = monitored;
+  }, [settings, patient, maneuverState, alarmLimits, monitored]);
+
+  // Tab visibility tracking (pauses physics cleanly when tab hidden)
+  const [isDocumentVisible, setIsDocumentVisible] = useState<boolean>(
+    typeof document !== 'undefined' ? document.visibilityState === 'visible' : true
+  );
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      setIsDocumentVisible(document.visibilityState === 'visible');
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
+  const isSimulatorActive =
+    isDocumentVisible &&
+    isVentilating &&
+    !maneuverState.isFrozen &&
+    !isPatientDeceased &&
+    !isCardiacArrestModalOpen &&
+    !isPatientConfigOpen &&
+    !isAlarmsModalOpen &&
+    !isAudioSettingsOpen &&
+    !isMenuOpen;
+
+  const isSimulatorActiveRef = useRef(isSimulatorActive);
+  useEffect(() => {
+    isSimulatorActiveRef.current = isSimulatorActive;
+  }, [isSimulatorActive]);
+
+  // 8a. Resizable Vertical Splitter (Waveforms <-> Parameter Controls)
+  const [paramPanelHeight, setParamPanelHeight] = useState<number>(165);
+  const [isDraggingParamSplitter, setIsDraggingParamSplitter] = useState<boolean>(false);
+  const [isParamPanelCollapsed, setIsParamPanelCollapsed] = useState<boolean>(false);
+
+  const handleParamSplitterPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = e.currentTarget;
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {}
+    setIsDraggingParamSplitter(true);
+    const startY = e.clientY;
+    const startHeight = paramPanelHeight;
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const delta = startY - moveEvent.clientY;
+      const newHeight = Math.min(360, Math.max(80, startHeight + delta));
+      setParamPanelHeight(newHeight);
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      setIsDraggingParamSplitter(false);
+      try {
+        if (target.hasPointerCapture(upEvent.pointerId)) {
+          target.releasePointerCapture(upEvent.pointerId);
+        }
+      } catch {}
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  };
+
+  // Tablet & Compact Responsive Screen State
+  const [windowWidth, setWindowWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1200
+  );
+  const [windowHeight, setWindowHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800
+  );
+  const [tabletView, setTabletView] = useState<'waveforms' | 'monitor' | 'split'>('split');
+
+  useEffect(() => {
+    const handleResize = () => {
+      setWindowWidth(window.innerWidth);
+      setWindowHeight(window.innerHeight);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const isTabletOrCompact = windowWidth < 1200;
+
+  // 8b. Resizable Horizontal Splitter (Workspace <-> MonitorPanel)
+  const [rightPanelWidth, setRightPanelWidth] = useState<number>(330);
+  const [isDraggingSplitter, setIsDraggingSplitter] = useState<boolean>(false);
+  const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState<boolean>(false);
+
+  const handleSplitterPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = e.currentTarget;
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {}
+    setIsDraggingSplitter(true);
+    const startX = e.clientX;
+    const startWidth = rightPanelWidth;
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const delta = startX - moveEvent.clientX;
+      const newWidth = Math.min(560, Math.max(200, startWidth + delta));
+      setRightPanelWidth(newWidth);
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      setIsDraggingSplitter(false);
+      try {
+        if (target.hasPointerCapture(upEvent.pointerId)) {
+          target.releasePointerCapture(upEvent.pointerId);
+        }
+      } catch {}
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  };
+
+  // Audio state subscription
   useEffect(() => {
     const unsub = audioEngine.onStateChange((state) => {
       setAudioContextState(state);
     });
-    // Check initial state
     setAudioContextState(audioEngine.getContextState());
     return () => {
       unsub();
@@ -205,38 +397,25 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     };
   }, []);
 
-  // Pulse Oximeter Rhythm Interval (simulating ICU pulse beep if enabled)
+  // Pulse Oximeter Beep Rhythm (proportional to live Heart Rate)
   useEffect(() => {
-    // Standard ICU heart rate approx 75 bpm = 800ms
+    const hr = Math.max(40, Math.min(180, monitored.heartRate || 75));
+    const intervalMs = Math.round(60000 / hr);
     const pulseTimer = setInterval(() => {
-      if (!maneuverStateRef.current.isFrozen && monitored.spo2 > 0) {
-        audioEngine.playSpO2Pulse(monitored.spo2);
+      if (isSimulatorActiveRef.current && monitoredRef.current.spo2 > 0) {
+        audioEngine.playSpO2Pulse(monitoredRef.current.spo2);
       }
-    }, 850);
-
+    }, intervalMs);
     return () => clearInterval(pulseTimer);
-  }, [monitored.spo2]);
+  }, [monitored.heartRate]);
 
-  // Keep references for physics interval
-  const settingsRef = useRef(settings);
-  const patientRef = useRef(patient);
-  const maneuverStateRef = useRef(maneuverState);
-  const alarmLimitsRef = useRef(alarmLimits);
-
+  // Main High-Frequency Physics Engine Loop (60 Hz curves, ~4 Hz DOM telemetry)
   useEffect(() => {
-    settingsRef.current = settings;
-    patientRef.current = patient;
-    maneuverStateRef.current = maneuverState;
-    alarmLimitsRef.current = alarmLimits;
-  }, [settings, patient, maneuverState, alarmLimits]);
-
-  // Main High-Frequency Physics Engine Loop (60 Hz)
-  useEffect(() => {
-    const dt = 0.0166; // 60fps time step
-    let lastTime = performance.now();
+    const dt = 0.0166;
+    let lastMonitoredUpdate = 0;
 
     const interval = setInterval(() => {
-      if (maneuverStateRef.current.isFrozen) return;
+      if (!isSimulatorActiveRef.current) return;
 
       const { sample, monitored: newMonitored } = physicsEngine.step(
         dt,
@@ -246,7 +425,16 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
       );
 
       setCurrentSample(sample);
-      setMonitored(newMonitored);
+
+      const now = performance.now();
+      if (
+        now - lastMonitoredUpdate >= 240 ||
+        maneuverStateRef.current.inspiratoryHoldActive ||
+        maneuverStateRef.current.expiratoryHoldActive
+      ) {
+        lastMonitoredUpdate = now;
+        setMonitored(newMonitored);
+      }
     }, 16);
 
     return () => clearInterval(interval);
@@ -255,11 +443,16 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
   // Alarm Evaluation Engine (1 Hz)
   useEffect(() => {
     const checkAlarms = () => {
+      if (!isSimulatorActiveRef.current) {
+        setActiveAlarms([]);
+        audioEngine.stopAlarm();
+        return;
+      }
+
       const limits = alarmLimitsRef.current;
-      const mon = monitored;
+      const mon = monitoredRef.current;
       const newAlarms: AlarmItem[] = [];
 
-      // 1. High Peak Pressure
       if (mon.peakPressure >= limits.pHighMax) {
         newAlarms.push({
           id: 'p-high',
@@ -272,7 +465,6 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         });
       }
 
-      // 2. Low Peak Pressure / Disconnection
       if (mon.peakPressure < limits.pLowMin) {
         newAlarms.push({
           id: 'p-low',
@@ -285,7 +477,6 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         });
       }
 
-      // 3. High Minute Volume
       if (mon.minuteVolume >= limits.mvHighMax) {
         newAlarms.push({
           id: 'mv-high',
@@ -298,7 +489,6 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         });
       }
 
-      // 4. Low Minute Volume
       if (mon.minuteVolume < limits.mvLowMin) {
         newAlarms.push({
           id: 'mv-low',
@@ -311,7 +501,6 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         });
       }
 
-      // 5. High Tidal Volume
       if (mon.vte >= limits.vteHighMax) {
         newAlarms.push({
           id: 'vt-high',
@@ -324,7 +513,6 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         });
       }
 
-      // 6. Low Tidal Volume
       if (mon.vte < limits.vteLowMin) {
         newAlarms.push({
           id: 'vt-low',
@@ -337,7 +525,18 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         });
       }
 
-      // 7. Auto-PEEP high
+      if (mon.totalRate >= limits.rateHighMax) {
+        newAlarms.push({
+          id: 'rr-high',
+          code: 'RR_HIGH',
+          title: 'TAQUIPNEIA / FR ELEVADA',
+          description: `FR ${mon.totalRate} rpm ≥ limite ${limits.rateHighMax}`,
+          severity: 'medium',
+          active: true,
+          timestamp: Date.now(),
+        });
+      }
+
       if (mon.autoPeep >= limits.peepiHighMax) {
         newAlarms.push({
           id: 'peepi-high',
@@ -352,17 +551,13 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
 
       setActiveAlarms(newAlarms);
 
-      // Trigger audio alarm if any high/medium active and not silenced
       if (newAlarms.length > 0 && !isSilenceActive && !isAudioMuted) {
-        const topSeverity = newAlarms.some((a) => a.severity === 'high')
-          ? 'high'
-          : 'medium';
+        const topSeverity = newAlarms.some((a) => a.severity === 'high') ? 'high' : 'medium';
         audioEngine.triggerAlarmPattern(topSeverity);
       } else {
         audioEngine.stopAlarm();
       }
 
-      // Append to history if new
       if (newAlarms.length > 0) {
         setAlarmHistory((prev) => {
           const uniqueNew = newAlarms.filter(
@@ -375,12 +570,11 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
 
     const alarmTimer = setInterval(checkAlarms, 1000);
     return () => clearInterval(alarmTimer);
-  }, [monitored, isSilenceActive, isAudioMuted]);
+  }, [isSilenceActive, isAudioMuted]);
 
-  // Timers countdown for diagnostic maneuvers & alarm silence (1s interval)
+  // Countdown timers for Maneuvers & 120s Alarm Silence (1 Hz)
   useEffect(() => {
     const timer = setInterval(() => {
-      // Silence timer countdown
       if (isSilenceActive) {
         setSilenceSecondsRemaining((prev) => {
           if (prev <= 1) {
@@ -392,7 +586,6 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         });
       }
 
-      // Diagnostic maneuvers timers countdown
       setManeuverState((prev) => {
         let changed = false;
         let o2Sec = prev.o2SuctionTimeRemaining;
@@ -451,7 +644,62 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     return () => clearInterval(timer);
   }, [isSilenceActive]);
 
-  // Handlers for Silence, Sound, and Maneuvers
+  // Physiological Barotrauma Deterioration & Critical PCR / Shock Monitor (1 Hz)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!isSimulatorActiveRef.current) return;
+
+      const curMon = monitoredRef.current;
+
+      // Critical Cardiac Arrest (PCR) / Refractory Shock Trigger: SpO2 <= 35% OR PAM <= 38 mmHg
+      const isSevereHypoxia = curMon.spo2 > 0 && curMon.spo2 <= 35;
+      const isSevereShock =
+        curMon.meanArterialPressure > 0 && curMon.meanArterialPressure <= 38;
+      const isCriticalEmergency = isSevereHypoxia || isSevereShock;
+
+      if (
+        !isPatientDeceased &&
+        isCriticalEmergency &&
+        !isCardiacArrestModalOpen &&
+        !hasTriggeredPcrRef.current
+      ) {
+        hasTriggeredPcrRef.current = true;
+        setIsCardiacArrestModalOpen(true);
+      } else if (curMon.spo2 > 40 && curMon.meanArterialPressure > 45) {
+        hasTriggeredPcrRef.current = false;
+      }
+
+      // Sustained Barotrauma Deterioration: ΔP > 15 or Pplat > 30 sustained for 30s
+      if (!hasDeteriorated) {
+        const isDangerous = curMon.drivingPressure > 15 || curMon.plateauPressure > 30;
+        if (isDangerous) {
+          setDeteriorationSecondsCounter((prev) => {
+            const next = prev + 1;
+            if (next >= 30) {
+              setHasDeteriorated(true);
+              setDeteriorationWarning(
+                'Alerta de Barotrauma: Exposição mantida a pressões hiperdistensivas (ΔP > 15 cmH₂O ou Pplat > 30 cmH₂O). Paciente desenvolveu pneumotórax com perda aguda de complacência!'
+              );
+              setPatient((p) => ({
+                ...p,
+                compliance: Math.max(12, Math.round(p.compliance * 0.55)),
+                resistance: Math.min(26, Math.round(p.resistance * 1.4)),
+              }));
+              audioEngine.triggerAlarmPattern('high');
+              return 0;
+            }
+            return next;
+          });
+        } else {
+          setDeteriorationSecondsCounter(0);
+        }
+      }
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [hasDeteriorated, isPatientDeceased, isCardiacArrestModalOpen]);
+
+  // Handlers for Silence, Sound, and Diagnostic Maneuvers
   const handleToggleSilence = () => {
     if (isSilenceActive) {
       setIsSilenceActive(false);
@@ -478,6 +726,21 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
     }));
   };
 
+  const handleStartInspHold = () => {
+    setManeuverState((prev) => ({
+      ...prev,
+      inspiratoryHoldActive: true,
+      expiratoryHoldActive: false,
+    }));
+  };
+
+  const handleEndInspHold = () => {
+    setManeuverState((prev) => ({
+      ...prev,
+      inspiratoryHoldActive: false,
+    }));
+  };
+
   const handleToggleExpHold = () => {
     setManeuverState((prev) => ({
       ...prev,
@@ -487,11 +750,28 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
   };
 
   const handleToggleO2Suction = () => {
-    setManeuverState((prev) => ({
-      ...prev,
-      o2SuctionActive: !prev.o2SuctionActive,
-      o2SuctionTimeRemaining: !prev.o2SuctionActive ? 120 : 0,
-    }));
+    setManeuverState((prev) => {
+      const isActivating = !prev.o2SuctionActive;
+      if (isActivating) {
+        audioEngine.playConfirmBeep();
+        setPatient((pat) => {
+          const hadSecretions = pat.secretionsSeverity && pat.secretionsSeverity !== 'none';
+          const newResistance = hadSecretions
+            ? Math.max(6, Math.round(pat.resistance * 0.7))
+            : pat.resistance;
+          return {
+            ...pat,
+            secretionsSeverity: 'none',
+            resistance: newResistance,
+          };
+        });
+      }
+      return {
+        ...prev,
+        o2SuctionActive: isActivating,
+        o2SuctionTimeRemaining: isActivating ? 120 : 0,
+      };
+    });
   };
 
   const handleToggleNebulizer = () => {
@@ -526,216 +806,568 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
   };
 
   const handleManualBreath = () => {
-    physicsEngine.reset();
+    physicsEngine.triggerManualBreath();
   };
 
-  // Load a full clinical case
   const handleLoadCase = (selectedCase: ClinicalCase) => {
+    setActiveClinicalCase(selectedCase);
     setPatient(selectedCase.patientProfile);
     setSettings(selectedCase.initialSettings);
     setDraftSettings(selectedCase.initialSettings);
-    physicsEngine.reset();
+    setHasDeteriorated(false);
+    setDeteriorationWarning(null);
+    setDeteriorationSecondsCounter(0);
+    setIsCardiacArrestModalOpen(false);
+    hasTriggeredPcrRef.current = false;
+    setIsPatientDeceased(false);
+    setManeuverState((prev) => ({ ...prev, isFrozen: false }));
+    setIsVentilating(true);
+    physicsEngine.reset(
+      selectedCase.patientProfile.compliance,
+      selectedCase.patientProfile.resistance,
+      selectedCase.initialSettings.peep
+    );
   };
+
+  const handleLoadAsynchronyScenario = (
+    newPatient: PatientParameters,
+    newSettings: VentilatorSettings,
+    _title: string,
+    _preset?: AsynchronyPreset
+  ) => {
+    physicsEngine.reset(newPatient.compliance, newPatient.resistance, newSettings.peep);
+    setPatient(newPatient);
+    setSettings(newSettings);
+    setDraftSettings(newSettings);
+    setHasDeteriorated(false);
+    setDeteriorationWarning(null);
+    setDeteriorationSecondsCounter(0);
+    setIsPatientDeceased(false);
+    setIsVentilating(true);
+    audioEngine.playConfirmBeep();
+  };
+
+  const handleRestartSimulation = useCallback(() => {
+    audioEngine.stopFlatlineTone();
+    audioEngine.stopAlarm();
+    setIsCardiacArrestModalOpen(false);
+    setIsPatientDeceased(false);
+    hasTriggeredPcrRef.current = false;
+    setHasDeteriorated(false);
+    setDeteriorationWarning(null);
+    setDeteriorationSecondsCounter(0);
+    setManeuverState((prev) => ({ ...prev, isFrozen: false }));
+    if (activeClinicalCase) {
+      setPatient(activeClinicalCase.patientProfile);
+      setSettings(activeClinicalCase.initialSettings);
+      setDraftSettings(activeClinicalCase.initialSettings);
+      physicsEngine.reset(
+        activeClinicalCase.patientProfile.compliance,
+        activeClinicalCase.patientProfile.resistance,
+        activeClinicalCase.initialSettings.peep
+      );
+    } else {
+      physicsEngine.reset(patient.compliance, patient.resistance, settings.peep);
+    }
+    setIsVentilating(false);
+  }, [activeClinicalCase, patient.compliance, patient.resistance, settings.peep]);
 
   return (
     <div
-      className={`flex flex-col h-screen w-screen overflow-hidden font-sans select-none transition-colors ${
+      className={`flex flex-col flex-1 min-h-0 w-full overflow-hidden font-sans select-none touch-manipulation transition-colors ${
         isLight ? 'bg-slate-100 text-slate-900' : 'bg-[#050505] text-zinc-100'
       }`}
     >
-      {/* 1. Header Bar */}
-      <TopBar
-        mode={settings.mode}
-        patient={patient}
-        activeAlarms={activeAlarms}
-        simulationTimeSeconds={0}
-        onOpenPatientConfig={() => setIsPatientConfigOpen(true)}
-        onOpenAlarmsModal={() => setIsAlarmsModalOpen(true)}
-        onOpenAudioSettings={() => setIsAudioSettingsOpen(true)}
-        onOpenMenu={() => setIsMenuOpen(true)}
-        onBack={onBack}
-      />
-
-      {/* Audio Unlock / Activation Banner if browser suspended AudioContext */}
-      {(audioContextState !== 'running' || isAudioMuted) && (
-        <div
-          id="audio-activation-banner"
-          onClick={() => {
-            if (isAudioMuted) {
-              handleToggleAudioMute();
-            }
-            audioEngine.resumeAudio();
-          }}
-          className={`border-b px-3 py-1.5 flex items-center justify-between cursor-pointer transition-all text-xs z-30 ${
-            isLight
-              ? 'bg-cyan-50 border-cyan-300 hover:bg-cyan-100 text-cyan-950'
-              : 'bg-[#0e1626] border-cyan-500/40 hover:bg-[#131f36] text-cyan-200'
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            <div
-              className={`p-1 rounded-sm border animate-pulse ${
-                isLight ? 'bg-cyan-100 border-cyan-300 text-cyan-700' : 'bg-cyan-950 border-cyan-700/60 text-cyan-400'
-              }`}
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-            </div>
-            <span className="font-mono text-[11px]">
-              <strong className={isLight ? 'text-slate-900 font-bold' : 'text-white font-bold'}>
-                {isAudioMuted ? 'ÁUDIO MUTADO:' : 'ATIVAR ÁUDIO DA UTI:'}
-              </strong>{' '}
-              {isAudioMuted
-                ? 'Clique para desmutar os alarmes e ruídos ventilatórios.'
-                : 'O navegador requer 1 clique para liberar os sons pneumáticos, oxímetro e alarmes.'}
-            </span>
-          </div>
-
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              if (isAudioMuted) {
-                handleToggleAudioMute();
-              }
-              audioEngine.resumeAudio();
-            }}
-            className="px-2.5 py-0.5 bg-cyan-600 hover:bg-cyan-500 text-white font-mono font-bold text-[11px] rounded-sm shadow transition-all flex items-center gap-1 shrink-0 cursor-pointer"
-          >
-            <Play className="w-3 h-3 fill-current" />
-            <span>{isAudioMuted ? 'Desmutar' : 'Ligar Áudio'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* 2. Main 3-Column Studio Layout (Curves Maximized) */}
-      <main
-        className={`flex-1 grid grid-cols-12 gap-2 p-2 min-h-0 overflow-hidden transition-colors ${
-          isLight ? 'bg-slate-100' : 'bg-[#070709]'
-        }`}
-      >
-        {/* Left Column: Parameter Setting Controls & Patient SpO2 Oximeter */}
-        <div className="col-span-12 lg:col-span-3 h-full min-h-0 flex flex-col gap-2">
-          <div className="flex-[3] min-h-0 overflow-hidden flex flex-col">
-            <ParameterControls
-              settings={settings}
-              draftSettings={draftSettings}
-              onUpdateDraft={handleUpdateDraft}
-              hasChanges={hasChanges}
-              onConfirm={handleConfirmSettings}
-              onDiscard={handleDiscardSettings}
-            />
-          </div>
-          <div className="flex-[1] min-h-[140px] shrink-0">
-            <LungVisualizer monitored={monitored} patient={patient} />
-          </div>
-        </div>
-
-        {/* Center Column: Respiratory Curves (Maximized) & Gasometry Card */}
-        <div className="col-span-12 lg:col-span-6 h-full min-h-0 flex flex-col gap-2">
-          {/* Top Waveforms Area (Maximized Canvas Height) */}
-          <div className="flex-1 min-h-0">
-            {viewMode === 'waveforms' && (
-              <div className="h-full">
-                <WaveformDisplay
-                  currentSample={currentSample}
-                  maneuverState={maneuverState}
-                  onToggleFreeze={handleToggleFreeze}
-                  peepSet={settings.peep}
-                  viewMode={viewMode}
-                  onSelectViewMode={setViewMode}
-                />
-              </div>
-            )}
-
-            {viewMode === 'loops' && (
-              <div className="h-full">
-                <LoopsDisplay
-                  currentSample={currentSample}
-                  peepSet={settings.peep}
-                  viewMode={viewMode}
-                  onSelectViewMode={setViewMode}
-                />
-              </div>
-            )}
-
-            {viewMode === 'split' && (
-              <div className="h-full grid grid-rows-2 gap-2">
-                <div className="min-h-0">
-                  <WaveformDisplay
-                    currentSample={currentSample}
-                    maneuverState={maneuverState}
-                    onToggleFreeze={handleToggleFreeze}
-                    peepSet={settings.peep}
-                    viewMode={viewMode}
-                    onSelectViewMode={setViewMode}
-                  />
-                </div>
-                <div className="min-h-0">
-                  <LoopsDisplay
-                    currentSample={currentSample}
-                    peepSet={settings.peep}
-                    viewMode={viewMode}
-                    onSelectViewMode={setViewMode}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Center Area: Gasometry Card with Color Grading */}
-          <div className="shrink-0">
-            <GasometryCard
-              monitored={monitored}
-              patient={patient}
-              settings={settings}
-              onOpenModal={() => setIsGasometryOpen(true)}
-            />
-          </div>
-        </div>
-
-        {/* Right Column: Monitorization & Resized Pulmonary Mechanics */}
-        <div className="col-span-12 lg:col-span-3 h-full min-h-0">
-          <MonitorPanel
-            monitored={monitored}
+      {!isVentilating ? (
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <VentilatorAdmissionScreen
+            currentCase={activeClinicalCase}
             patient={patient}
-            onOpenGasometry={() => setIsGasometryOpen(true)}
+            initialSettings={settings}
+            onStartVentilation={(configuredSettings) => {
+              const safeSettings = { ...configuredSettings };
+              if (!safeSettings.inspiratoryTimePCV || safeSettings.inspiratoryTimePCV <= 0) {
+                if (safeSettings.mode === 'VCV' || safeSettings.mode === 'SIMV_VC') {
+                  const calcFactor =
+                    safeSettings.flowWaveform === 'decelerating' ? 0.65 : 1.0;
+                  const flow = safeSettings.inspiratoryFlow || 45;
+                  const vt = safeSettings.tidalVolume || 420;
+                  safeSettings.inspiratoryTimePCV = Number(
+                    ((vt * 0.06) / (flow * calcFactor)).toFixed(2)
+                  );
+                } else {
+                  safeSettings.inspiratoryTimePCV = 1.0;
+                }
+              }
+              setSettings(safeSettings);
+              setDraftSettings(safeSettings);
+              setIsVentilating(true);
+              physicsEngine.reset(
+                patient.compliance,
+                patient.resistance,
+                safeSettings.peep
+              );
+              audioEngine.playConfirmBeep();
+            }}
+            onOpenCasesList={() => setIsClinicalCasesOpen(true)}
+            onUpdatePatient={setPatient}
+            onBack={onBack}
           />
         </div>
-      </main>
+      ) : (
+        <>
+          {/* 1. Header Bar */}
+          {!isHeaderCollapsed ? (
+            <TopBar
+              mode={settings.mode}
+              patient={patient}
+              activeAlarms={activeAlarms}
+              onToggleStandby={() => setIsVentilating(false)}
+              onOpenPatientConfig={() => setIsPatientConfigOpen(true)}
+              onOpenAlarmsModal={() => setIsAlarmsModalOpen(true)}
+              onOpenAudioSettings={() => setIsAudioSettingsOpen(true)}
+              onOpenMenu={() => setIsMenuOpen(true)}
+              onOpenClinicalCases={() => setIsClinicalCasesOpen(true)}
+              onOpenGasometry={() => setIsGasometryOpen(true)}
+              onOpenAsynchronies={() => setIsAsynchroniesOpen(true)}
+              onOpenCalculator={() => setIsCalculatorOpen(true)}
+              onToggleHeaderCollapse={() => setIsHeaderCollapsed((prev) => !prev)}
+              onBack={onBack}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsHeaderCollapsed(false)}
+              className="fixed top-1 left-1/2 -translate-x-1/2 z-50 p-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white rounded-full shadow-lg flex items-center justify-center opacity-85 hover:opacity-100 transition-all cursor-pointer border border-blue-400 animate-fadeIn"
+              title="Expandir Painel Superior"
+            >
+              <ChevronDown className="w-4 h-4" />
+            </button>
+          )}
 
-      {/* 3. Bottom Diagnostic Maneuvers & Control Bar (with Dropdown) */}
-      <ManeuverBar
-        maneuverState={maneuverState}
-        patient={patient}
-        viewMode={viewMode}
-        onToggleInspHold={handleToggleInspHold}
-        onToggleExpHold={handleToggleExpHold}
-        onToggleO2Suction={handleToggleO2Suction}
-        onToggleNebulizer={handleToggleNebulizer}
-        onToggleRecruitment={handleToggleRecruitment}
-        onToggleSpontaneousDrive={handleToggleSpontaneousDrive}
-        onManualBreath={handleManualBreath}
-        onToggleFreeze={handleToggleFreeze}
-        onChangeViewMode={setViewMode}
-        onOpenPatientConfig={() => setIsPatientConfigOpen(true)}
-        onOpenClinicalCases={() => setIsClinicalCasesOpen(true)}
-        onOpenReport={() => setIsGasometryOpen(true)}
-        onOpenSettings={() => setIsAlarmsModalOpen(true)}
-        onOpenCalculator={() => setIsCalculatorOpen(true)}
-        onOpenHelp={() => setIsEducationalOpen(true)}
-        onOpenAudio={() => setIsAudioSettingsOpen(true)}
-        onResetSimulation={() => physicsEngine.reset()}
-      />
+          {/* Audio Unlock Banner (Dismissible if browser suspended AudioContext) */}
+          {(audioContextState !== 'running' || isAudioMuted) && !isAudioBannerDismissed && (
+            <div
+              id="audio-activation-banner"
+              onClick={() => {
+                if (isAudioMuted) {
+                  handleToggleAudioMute();
+                }
+                audioEngine.resumeAudio();
+              }}
+              className={`border-b px-3 py-1 flex items-center justify-between cursor-pointer transition-all text-xs z-30 shrink-0 ${
+                isLight
+                  ? 'bg-cyan-50 border-cyan-300 hover:bg-cyan-100 text-cyan-950'
+                  : 'bg-[#0e1626] border-cyan-500/40 hover:bg-[#131f36] text-cyan-200'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <div
+                  className={`p-1 rounded-sm border animate-pulse ${
+                    isLight
+                      ? 'bg-cyan-100 border-cyan-300 text-cyan-700'
+                      : 'bg-cyan-950 border-cyan-700/60 text-cyan-400'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                </div>
+                <span className="font-mono text-[11px]">
+                  <strong className={isLight ? 'text-slate-900 font-bold' : 'text-white font-bold'}>
+                    {isAudioMuted ? 'ÁUDIO MUTADO:' : 'ATIVAR ÁUDIO DO VENTILADOR:'}
+                  </strong>{' '}
+                  {isAudioMuted
+                    ? 'Clique para reativar os alarmes e ruídos pneumáticos.'
+                    : 'Clique para liberar sons pneumáticos, oxímetro e alarmes.'}
+                </span>
+              </div>
 
-      {/* Modals & Dialogs */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isAudioMuted) {
+                      handleToggleAudioMute();
+                    }
+                    audioEngine.resumeAudio();
+                  }}
+                  className="px-2.5 py-0.5 bg-cyan-600 hover:bg-cyan-500 text-white font-mono font-bold text-[11px] rounded-sm shadow transition-all flex items-center gap-1 cursor-pointer"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>{isAudioMuted ? 'Desmutar' : 'Ligar Áudio'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsAudioBannerDismissed(true);
+                  }}
+                  className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                  title="Dispensar aviso"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Tablet / Compact Mode View Switcher */}
+          {isTabletOrCompact && (
+            <div
+              className={`px-2 py-1 border-b flex items-center justify-between gap-2 shrink-0 ${
+                isLight ? 'bg-slate-200/80 border-slate-300' : 'bg-[#0b0d14] border-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playClick(900);
+                    setTabletView('waveforms');
+                  }}
+                  className={`px-2 py-0.5 rounded text-[10.5px] font-bold font-mono transition-all cursor-pointer flex items-center gap-1 touch-manipulation ${
+                    tabletView === 'waveforms'
+                      ? 'bg-cyan-500 text-black shadow-xs font-black'
+                      : isLight
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Activity className="w-3 h-3" />
+                  <span>Gráficos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playClick(900);
+                    setTabletView('monitor');
+                  }}
+                  className={`px-2 py-0.5 rounded text-[10.5px] font-bold font-mono transition-all cursor-pointer flex items-center gap-1 touch-manipulation ${
+                    tabletView === 'monitor'
+                      ? 'bg-cyan-500 text-black shadow-xs font-black'
+                      : isLight
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Heart className="w-3 h-3 text-rose-400" />
+                  <span>Painel Clínico</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playClick(900);
+                    setTabletView('split');
+                  }}
+                  className={`px-2 py-0.5 rounded text-[10.5px] font-bold font-mono transition-all cursor-pointer flex items-center gap-1 touch-manipulation ${
+                    tabletView === 'split'
+                      ? 'bg-cyan-500 text-black shadow-xs font-black'
+                      : isLight
+                      ? 'text-slate-600 hover:text-slate-900'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>Dividido</span>
+                </button>
+              </div>
+              <span className="text-[10px] font-mono opacity-60 hidden sm:inline">
+                Modo Compacto
+              </span>
+            </div>
+          )}
+
+          {/* 2. Main Studio Layout (Resizable Split View) */}
+          <main
+            className={`flex-1 flex min-h-0 overflow-hidden p-2 gap-0 relative transition-colors ${
+              isLight ? 'bg-slate-100' : 'bg-[#070709]'
+            }`}
+          >
+            {/* Central/Left Workspace: Waveforms/Loops + Parameter Controls */}
+            {(!isTabletOrCompact || tabletView !== 'monitor') && (
+              <div className="flex-1 min-w-0 h-full flex flex-col gap-0 overflow-hidden">
+                <div className="flex-1 min-h-0 overflow-hidden">
+                  {viewMode === 'waveforms' && (
+                    <div className="h-full">
+                      <WaveformDisplay
+                        currentSample={currentSample}
+                        maneuverState={maneuverState}
+                        onToggleFreeze={handleToggleFreeze}
+                        peepSet={settings.peep}
+                        viewMode={viewMode}
+                        onSelectViewMode={setViewMode}
+                        monitored={monitored}
+                        formulaOverlay={activeFormulaOverlay}
+                        onSelectFormulaOverlay={setActiveFormulaOverlay}
+                      />
+                    </div>
+                  )}
+
+                  {viewMode === 'loops' && (
+                    <div className="h-full">
+                      <LoopsDisplay
+                        currentSample={currentSample}
+                        peepSet={settings.peep}
+                        viewMode={viewMode}
+                        onSelectViewMode={setViewMode}
+                        monitored={monitored}
+                        patient={patient}
+                        isFrozen={maneuverState.isFrozen}
+                      />
+                    </div>
+                  )}
+
+                  {viewMode === 'split' && (
+                    <div className="h-full grid grid-rows-2 gap-2">
+                      <div className="min-h-0">
+                        <WaveformDisplay
+                          currentSample={currentSample}
+                          maneuverState={maneuverState}
+                          onToggleFreeze={handleToggleFreeze}
+                          peepSet={settings.peep}
+                          viewMode={viewMode}
+                          onSelectViewMode={setViewMode}
+                          monitored={monitored}
+                          formulaOverlay={activeFormulaOverlay}
+                          onSelectFormulaOverlay={setActiveFormulaOverlay}
+                        />
+                      </div>
+                      <div className="min-h-0">
+                        <LoopsDisplay
+                          currentSample={currentSample}
+                          peepSet={settings.peep}
+                          viewMode={viewMode}
+                          onSelectViewMode={setViewMode}
+                          monitored={monitored}
+                          patient={patient}
+                          isFrozen={maneuverState.isFrozen}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Vertical Resizable Splitter between Curves & Parameter Controls */}
+                <div
+                  onPointerDown={handleParamSplitterPointerDown}
+                  onDoubleClick={() => setParamPanelHeight(165)}
+                  title="Arraste verticalmente para ajustar o espaço entre os gráficos e os parâmetros (duplo clique para restaurar 165px)"
+                  className={`group relative h-4 my-0.5 w-full cursor-row-resize flex items-center justify-center shrink-0 select-none touch-none z-20 transition-colors before:absolute before:inset-x-0 before:-inset-y-3 before:z-10 ${
+                    isDraggingParamSplitter ? 'bg-cyan-500/20' : ''
+                  }`}
+                >
+                  <div
+                    className={`h-1 rounded-full transition-all duration-150 ${
+                      isDraggingParamSplitter
+                        ? 'w-48 bg-blue-500 scale-y-125'
+                        : isLight
+                        ? 'w-28 bg-slate-300 group-hover:bg-blue-600 group-hover:w-40'
+                        : 'w-28 bg-zinc-700/80 group-hover:bg-blue-500 group-hover:w-40'
+                    }`}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsParamPanelCollapsed((prev) => !prev);
+                    }}
+                    className={`absolute right-4 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full border shadow-sm flex items-center justify-center cursor-pointer transition-all hover:scale-110 z-30 touch-manipulation ${
+                      isLight
+                        ? 'bg-white border-slate-300 text-slate-700 hover:text-cyan-700 hover:border-cyan-400'
+                        : 'bg-[#121420] border-zinc-700 text-zinc-300 hover:text-cyan-400 hover:border-cyan-500'
+                    }`}
+                    title={isParamPanelCollapsed ? 'Expandir Parâmetros' : 'Recolher Parâmetros'}
+                  >
+                    {isParamPanelCollapsed ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {isDraggingParamSplitter && (
+                    <div className="absolute top-1/2 -translate-y-7 bg-cyan-600 text-white font-mono text-[10px] font-bold px-2 py-0.5 rounded shadow-lg pointer-events-none whitespace-nowrap z-40">
+                      Altura: {paramPanelHeight}px
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Area: Ventilator Mode & Draft/Confirm Parameters */}
+                {!isParamPanelCollapsed && (
+                  <div
+                    style={{
+                      height: `${Math.min(
+                        Math.floor(windowHeight * 0.34),
+                        Math.max(145, paramPanelHeight)
+                      )}px`,
+                    }}
+                    className="shrink-0 overflow-y-auto lg:overflow-hidden transition-all flex flex-col"
+                  >
+                    <div className="flex-1 min-h-[145px]">
+                      <ParameterControls
+                        settings={settings}
+                        draftSettings={draftSettings}
+                        onUpdateDraft={handleUpdateDraft}
+                        hasChanges={hasChanges}
+                        onConfirm={handleConfirmSettings}
+                        onDiscard={handleDiscardSettings}
+                        isReadOnly={false}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Horizontal Resizable Splitter between Graph Workspace and Clinical Monitor Panel */}
+            {(!isTabletOrCompact || tabletView === 'split') && !isRightPanelCollapsed && (
+              <div
+                onPointerDown={handleSplitterPointerDown}
+                onDoubleClick={() => setRightPanelWidth(330)}
+                title="Arraste para ajustar a largura do painel de dados clínicos (duplo clique para restaurar 330px)"
+                className={`group relative w-3.5 sm:w-4 mx-0.5 h-full cursor-col-resize flex items-center justify-center shrink-0 select-none touch-none z-20 transition-colors before:absolute before:inset-y-0 before:-inset-x-3 before:z-10 ${
+                  isDraggingSplitter ? 'bg-cyan-500/20' : ''
+                }`}
+              >
+                <div
+                  className={`w-1 rounded-full transition-all duration-150 ${
+                    isDraggingSplitter
+                      ? 'h-32 bg-blue-500 scale-x-125'
+                      : isLight
+                      ? 'h-20 bg-slate-300 group-hover:bg-blue-600 group-hover:h-28'
+                      : 'h-20 bg-zinc-700/80 group-hover:bg-blue-500 group-hover:h-28'
+                  }`}
+                />
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsRightPanelCollapsed(true);
+                  }}
+                  className={`absolute -left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full border shadow-md flex items-center justify-center cursor-pointer transition-all hover:scale-110 z-30 touch-manipulation ${
+                    isLight
+                      ? 'bg-white border-slate-300 text-slate-700 hover:text-cyan-600 hover:border-cyan-400'
+                      : 'bg-[#121420] border-zinc-700 text-zinc-300 hover:text-cyan-400 hover:border-cyan-500'
+                  }`}
+                  title="Recolher Painel Clínico"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+
+                {isDraggingSplitter && (
+                  <div className="absolute top-1/2 -translate-y-16 bg-cyan-600 text-white font-mono text-[10px] font-bold px-2 py-0.5 rounded shadow-lg pointer-events-none whitespace-nowrap z-40">
+                    {rightPanelWidth}px
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Floating Re-Expand Button when Right Clinical Panel is collapsed */}
+            {(!isTabletOrCompact || tabletView === 'split') && isRightPanelCollapsed && (
+              <button
+                type="button"
+                onClick={() => setIsRightPanelCollapsed(false)}
+                className={`absolute right-2 top-1/2 -translate-y-1/2 z-30 w-7 h-12 rounded-full border shadow-lg flex items-center justify-center cursor-pointer transition-all hover:scale-105 ${
+                  isLight
+                    ? 'bg-white border-slate-300 text-slate-700 hover:text-cyan-700 hover:border-cyan-400'
+                    : 'bg-[#121420] border-zinc-700 text-zinc-300 hover:text-cyan-400 hover:border-cyan-500'
+                }`}
+                title="Expandir Painel Clínico"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Right Column: MonitorPanel (Vital, Hemodynamics & Mechanics + SpO2 + Gaso) */}
+            {(!isTabletOrCompact
+              ? !isRightPanelCollapsed
+              : tabletView === 'monitor' || (tabletView === 'split' && !isRightPanelCollapsed)) && (
+              <div
+                style={{
+                  width: isTabletOrCompact
+                    ? tabletView === 'monitor'
+                      ? '100%'
+                      : `${Math.min(
+                          rightPanelWidth,
+                          Math.max(220, Math.floor(windowWidth * 0.32))
+                        )}px`
+                    : `${rightPanelWidth}px`,
+                }}
+                className={`h-full min-h-0 overflow-hidden ${
+                  isTabletOrCompact && tabletView === 'monitor' ? 'flex-1 w-full' : 'shrink-0'
+                }`}
+              >
+                <MonitorPanel
+                  monitored={monitored}
+                  mode={settings.mode}
+                  patient={patient}
+                  onOpenGasometry={() => setIsGasometryOpen(true)}
+                  blindMechanicsMode={false}
+                />
+              </div>
+            )}
+          </main>
+
+          {/* Dynamic Barotrauma / Physiological Warning Toast */}
+          {deteriorationWarning && (
+            <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 max-w-xl w-[90%] bg-red-950/95 border border-red-500 text-red-200 p-3 rounded-2xl shadow-2xl flex items-center justify-between gap-3 animate-bounce">
+              <div className="flex items-center gap-2">
+                <span className="text-xl">⚠️</span>
+                <p className="text-xs font-mono font-bold leading-relaxed">
+                  {deteriorationWarning}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeteriorationWarning(null)}
+                className="p-1 rounded-lg bg-red-900/60 hover:bg-red-800 text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* 3. Bottom Clinical Maneuver Bar */}
+          <ManeuverBar
+            maneuverState={maneuverState}
+            patient={patient}
+            viewMode={viewMode}
+            onToggleInspHold={handleToggleInspHold}
+            onStartInspHold={handleStartInspHold}
+            onEndInspHold={handleEndInspHold}
+            onToggleExpHold={handleToggleExpHold}
+            onToggleO2Suction={handleToggleO2Suction}
+            onToggleNebulizer={handleToggleNebulizer}
+            onToggleRecruitment={handleToggleRecruitment}
+            onToggleSpontaneousDrive={handleToggleSpontaneousDrive}
+            onManualBreath={handleManualBreath}
+            onToggleFreeze={handleToggleFreeze}
+            onChangeViewMode={setViewMode}
+            onOpenPatientConfig={() => setIsPatientConfigOpen(true)}
+            onOpenClinicalCases={() => setIsClinicalCasesOpen(true)}
+            onOpenReport={() => setIsGasometryOpen(true)}
+            onOpenSettings={() => setIsAlarmsModalOpen(true)}
+            onOpenCalculator={() => setIsCalculatorOpen(true)}
+            onOpenAudio={() => setIsAudioSettingsOpen(true)}
+            onResetSimulation={handleRestartSimulation}
+          />
+        </>
+      )}
+
+      {/* Simulator Modals */}
       <MenuModal
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
         onOpenClinicalCases={() => setIsClinicalCasesOpen(true)}
-        onOpenEducational={() => setIsEducationalOpen(true)}
         onOpenCalculator={() => setIsCalculatorOpen(true)}
         onOpenAlarms={() => setIsAlarmsModalOpen(true)}
         onOpenAudio={() => setIsAudioSettingsOpen(true)}
         onOpenPatient={() => setIsPatientConfigOpen(true)}
+        onOpenGasometry={() => setIsGasometryOpen(true)}
+        onOpenAsynchronies={() => setIsAsynchroniesOpen(true)}
+        onResetSimulation={handleRestartSimulation}
       />
 
       <ClinicalCaseModal
@@ -747,12 +1379,13 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
         currentPatient={patient}
       />
 
-      <EducationalModal
-        isOpen={isEducationalOpen}
-        onClose={() => setIsEducationalOpen(false)}
+      <AsynchronyDatabaseModal
+        isOpen={isAsynchroniesOpen}
+        onClose={() => setIsAsynchroniesOpen(false)}
+        onLoadAsynchronyScenario={handleLoadAsynchronyScenario}
       />
 
-      <GasometryModal
+      <DraggableGasometryModal
         isOpen={isGasometryOpen}
         onClose={() => setIsGasometryOpen(false)}
         monitored={monitored}
@@ -781,13 +1414,46 @@ export default function VentilatorAppView({ onBack }: VentilatorAppViewProps) {
       <ClinicalCalculatorModal
         isOpen={isCalculatorOpen}
         onClose={() => setIsCalculatorOpen(false)}
-        onApplyVt={(targetVt) => setSettings((s) => ({ ...s, tidalVolume: targetVt }))}
+        onApplyVt={(targetVt) => {
+          setDraftSettings((s) => ({ ...s, tidalVolume: targetVt }));
+          setSettings((s) => ({ ...s, tidalVolume: targetVt }));
+        }}
+        onSelectFormulaOverlay={setActiveFormulaOverlay}
       />
 
       <AudioSettingsModal
         isOpen={isAudioSettingsOpen}
         onClose={() => setIsAudioSettingsOpen(false)}
         spo2={monitored.spo2}
+      />
+
+      <CardiacArrestEmergencyModal
+        isOpen={isCardiacArrestModalOpen}
+        onClose={() => {
+          setIsCardiacArrestModalOpen(false);
+          if (isPatientDeceased) {
+            handleRestartSimulation();
+          }
+        }}
+        monitored={monitored}
+        currentSettings={settings}
+        onApplyRescueSettings={(rescueSettings) => {
+          setSettings(rescueSettings);
+          setDraftSettings(rescueSettings);
+          setIsVentilating(true);
+          setIsCardiacArrestModalOpen(false);
+          setPatient((p) => ({
+            ...p,
+            shuntFraction: Math.max(10, Math.round((p.shuntFraction ?? 20) * 0.7)),
+            compliance: Math.max(35, Math.round((p.compliance ?? 30) * 1.2)),
+          }));
+          audioEngine.playConfirmBeep();
+        }}
+        onPatientDeceased={() => {
+          setIsPatientDeceased(true);
+          setIsVentilating(false);
+        }}
+        onRestartCase={handleRestartSimulation}
       />
     </div>
   );

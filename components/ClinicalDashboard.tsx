@@ -1686,11 +1686,11 @@ const ClinicalDashboard: React.FC<Props> = ({
                 <div className="flex items-center gap-3 px-1">
                   <div className="w-2.5 h-6 bg-indigo-500 rounded-full"></div>
                   <h3 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                    Distribuição Comparativa dos 5 Postos da UTI
+                    Distribuição Comparativa dos 6 Postos da UTI
                   </h3>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                   {Object.entries(data.breakdownByPosto).sort(([a], [b]) => a.localeCompare(b)).map(([posto, stats]: [string, any]) => (
                     <div key={posto} className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
                       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">

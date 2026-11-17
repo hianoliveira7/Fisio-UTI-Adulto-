@@ -763,14 +763,14 @@ export const ClinicalCorrelationCharts: React.FC<Props> = ({
             <div>
               <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <i className="fas fa-hospital text-indigo-600"></i>
-                Comparativo e Correlação Entre os Postos (Postos 1 a 5)
+                Comparativo e Correlação Entre os Postos (Postos 1 a 6)
               </h4>
               <p className="text-xs font-bold text-slate-400 mt-0.5">
                 Avalie o perfil de complexidade, demanda ventilatória e taxa de sucesso em cada posto.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
               {postosList.map((p) => (
                 <div 
                   key={p.posto}

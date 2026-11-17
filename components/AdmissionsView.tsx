@@ -752,7 +752,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser, initia
                 <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase ml-1">Posto</label>
                 <select required value={posto} onChange={e => setPosto(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none text-slate-800 dark:text-slate-100 font-bold">
                   <option value="">Selecione...</option>
-                  {[1, 2, 3, 4, 5].map(p => (
+                  {[1, 2, 3, 4, 5, 6].map(p => (
                     <option key={p} value={p.toString()}>Posto {p}</option>
                   ))}
                 </select>
@@ -976,7 +976,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser, initia
                   className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-slate-800 dark:text-slate-100 font-bold appearance-none"
                 >
                   <option value="todos">Todos os Postos</option>
-                  {[1, 2, 3, 4, 5].map(p => (
+                  {[1, 2, 3, 4, 5, 6].map(p => (
                     <option key={p} value={p.toString()}>Posto {p}</option>
                   ))}
                 </select>
@@ -989,7 +989,7 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser, initia
                 >
                   <option value="todos">Todos os Leitos</option>
                   {searchPosto === 'todos' ? (
-                    Array.from({ length: 50 }, (_, i) => i + 1).map(l => (
+                    Array.from({ length: 60 }, (_, i) => i + 1).map(l => (
                       <option key={l} value={l.toString()}>Leito {l}</option>
                     ))
                   ) : (

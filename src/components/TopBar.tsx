@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { VentilationMode, PatientParameters, AlarmItem } from '../types/ventilation';
 import {
   Bell,
@@ -7,7 +7,16 @@ import {
   Menu,
   Sun,
   Moon,
+  Activity,
+  FolderOpen,
+  Maximize,
+  Minimize,
+  Zap,
+  Pause,
+  ChevronDown,
   ArrowLeft,
+  Calculator,
+  HeartPulse,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { audioEngine } from '../services/audioEngine';
@@ -16,11 +25,16 @@ interface TopBarProps {
   mode: VentilationMode;
   patient: PatientParameters;
   activeAlarms: AlarmItem[];
-  simulationTimeSeconds?: number;
+  onToggleStandby?: () => void;
   onOpenPatientConfig: () => void;
   onOpenAlarmsModal: () => void;
   onOpenAudioSettings: () => void;
   onOpenMenu?: () => void;
+  onOpenClinicalCases?: () => void;
+  onOpenGasometry?: () => void;
+  onOpenAsynchronies?: () => void;
+  onOpenCalculator?: () => void;
+  onToggleHeaderCollapse?: () => void;
   onBack?: () => void;
 }
 
@@ -28,203 +42,280 @@ export const TopBar: React.FC<TopBarProps> = ({
   mode,
   patient,
   activeAlarms,
+  onToggleStandby,
   onOpenPatientConfig,
   onOpenAlarmsModal,
   onOpenAudioSettings,
   onOpenMenu,
+  onOpenClinicalCases,
+  onOpenGasometry,
+  onOpenAsynchronies,
+  onOpenCalculator,
+  onToggleHeaderCollapse,
   onBack,
 }) => {
-  const { theme, toggleTheme, isLight } = useTheme();
+  const { toggleTheme, isLight } = useTheme();
   const topAlarm = activeAlarms.length > 0 ? activeAlarms[0] : null;
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  const handleToggleTheme = () => {
-    audioEngine.playClick(1100);
-    toggleTheme();
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    audioEngine.playClick(1000);
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else if (document.exitFullscreen) {
+      document.exitFullscreen();
+    }
   };
 
   return (
     <header
-      className={`px-4 py-2 flex items-center justify-between select-none shrink-0 shadow-md transition-colors ${
+      className={`px-3 py-1.5 flex flex-nowrap items-center justify-between gap-2 select-none shrink-0 shadow-sm border-b whitespace-nowrap relative z-30 transition-colors overflow-x-auto scrollbar-none ${
         isLight
-          ? 'bg-white border-b border-slate-200 text-slate-900'
-          : 'bg-[#050508] border-b border-zinc-800/90 text-white'
+          ? 'bg-white border-slate-200 text-slate-900'
+          : 'bg-[#06070b] border-zinc-800/90 text-white'
       }`}
     >
-      {/* Left: Brand & Mode */}
-      <div className="flex items-center gap-3">
+      {/* Left: Exit Back + Brand + Mode + Active Patient */}
+      <div className="flex flex-nowrap items-center gap-2 shrink-0">
         {onBack && (
           <button
-            onClick={() => {
-              audioEngine.playClick(800);
-              onBack();
-            }}
-            className={`p-1.5 rounded-lg border transition-colors flex items-center gap-1.5 text-xs font-medium ${
+            type="button"
+            onClick={onBack}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono font-bold transition-all cursor-pointer shrink-0 ${
               isLight
-                ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
-                : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-200'
+                ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
+                : 'bg-[#10121c] hover:bg-[#1a1d2c] text-zinc-200 border-zinc-700'
             }`}
-            title="Voltar ao Portal"
+            title="Voltar ao Portal UTI"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Voltar</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Voltar</span>
           </button>
         )}
-        <div className="flex flex-col">
-          <span
-            className={`font-display font-black tracking-wider text-sm leading-none ${
-              isLight ? 'text-cyan-700' : 'text-cyan-400'
-            }`}
-          >
-            VM - FISIO
-          </span>
-          <span
-            className={`font-mono text-[9px] tracking-widest uppercase ${
-              isLight ? 'text-slate-500' : 'text-zinc-400'
-            }`}
-          >
-            SIMULADOR
+
+        <div className="flex items-center gap-1.5 px-1">
+          <Activity className="w-4 h-4 text-cyan-500 shrink-0" />
+          <span className={`font-display font-black tracking-wide text-xs ${isLight ? 'text-slate-900' : 'text-zinc-100'}`}>
+            SIMULADOR VM
           </span>
         </div>
 
-        <div className={`h-6 w-px mx-1 ${isLight ? 'bg-slate-200' : 'bg-zinc-800'}`} />
-
-        <div className="flex items-center gap-1.5">
-          <span className={`text-[10px] font-mono uppercase ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-            MODO
-          </span>
-          <span
-            className={`px-2.5 py-1 rounded-lg font-mono font-black text-xs tracking-wider shadow-sm ${
-              isLight
-                ? 'bg-cyan-50 text-cyan-800 border border-cyan-300'
-                : 'bg-cyan-950/80 text-cyan-300 border border-cyan-500/60'
-            }`}
-          >
-            {mode.replace('_', '-')}
-          </span>
-        </div>
-      </div>
-
-      {/* Center Status: Patient & Ventilation Status & Audio & Alarms */}
-      <div className="flex items-center gap-4 sm:gap-6">
-        {/* Patient */}
-        <button
-          onClick={onOpenPatientConfig}
-          className={`flex items-center gap-2 px-2 py-1 rounded-lg transition-all cursor-pointer ${
-            isLight ? 'hover:bg-slate-100' : 'hover:bg-zinc-800/50'
+        <span
+          className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-bold border ${
+            isLight
+              ? 'bg-cyan-50 text-cyan-800 border-cyan-300'
+              : 'bg-cyan-950/60 text-cyan-300 border-cyan-700/60'
           }`}
         >
-          <User className={`w-4 h-4 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-          <div className="flex flex-col text-left">
-            <span className={`text-[10px] font-mono leading-tight ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-              PACIENTE
-            </span>
-            <span className={`text-xs font-display font-bold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
-              {patient.name}
-            </span>
-          </div>
+          {mode}
+        </span>
+
+        <button
+          type="button"
+          onClick={onOpenPatientConfig}
+          className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono font-semibold transition-all cursor-pointer ${
+            isLight
+              ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              : 'bg-[#0d0f17] hover:bg-[#151926] text-zinc-300 border-zinc-800'
+          }`}
+          title="Configurar Mecânica Pulmonar e Dados do Paciente"
+        >
+          <User className="w-3.5 h-3.5 text-cyan-500" />
+          <span className="max-w-[160px] truncate">{patient.name}</span>
+          <span className="opacity-60 tabular-nums">
+            · C:{patient.compliance} R:{patient.resistance}
+          </span>
         </button>
+      </div>
 
-        <div className={`h-5 w-px ${isLight ? 'bg-slate-200' : 'bg-zinc-800'}`} />
+      {/* Center: Live Alarm Strip */}
+      <button
+        type="button"
+        onClick={onOpenAlarmsModal}
+        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold transition-all cursor-pointer shrink-0 ${
+          topAlarm
+            ? topAlarm.severity === 'high'
+              ? 'bg-rose-600 text-white border-rose-400 animate-pulse'
+              : 'bg-amber-500 text-slate-950 border-amber-400'
+            : isLight
+            ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+            : 'bg-emerald-950/30 text-emerald-300 border-emerald-800/40 hover:bg-emerald-950/50'
+        }`}
+        title="Gerenciar Limites e Histórico de Alarmes"
+      >
+        <Bell className="w-3.5 h-3.5" />
+        <span className="max-w-[200px] truncate">
+          {topAlarm ? topAlarm.title : 'Alarmes Normais'}
+        </span>
+        {activeAlarms.length > 1 && (
+          <span className="tabular-nums opacity-90">({activeAlarms.length})</span>
+        )}
+      </button>
 
-        {/* Ventilation Stable / Alarm Status */}
-        {topAlarm ? (
-          <div
-            onClick={onOpenAlarmsModal}
-            className="flex items-center gap-2 px-3 py-1 rounded-lg bg-rose-950/80 border border-rose-600/80 text-rose-200 cursor-pointer animate-pulse"
+      {/* Right: Simulator Actions */}
+      <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+        {onOpenClinicalCases && (
+          <button
+            type="button"
+            onClick={onOpenClinicalCases}
+            className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono font-bold transition-all cursor-pointer ${
+              isLight
+                ? 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'
+                : 'bg-[#10121c] hover:bg-[#181b2a] text-zinc-200 border-zinc-800'
+            }`}
+            title="Carregar Cenários Fisiopatológicos (SDRA, DPOC, Asma, etc.)"
           >
-            <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-            <span className="text-xs font-mono font-bold">{topAlarm.title}</span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
-            <div className="flex flex-col">
-              <span
-                className={`text-xs font-display font-bold tracking-wide ${
-                  isLight ? 'text-emerald-700' : 'text-emerald-300'
-                }`}
-              >
-                VENTILAÇÃO ESTÁVEL
-              </span>
-              <span className={`text-[9px] font-mono ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                Sem alarmes ativos
-              </span>
-            </div>
-          </div>
+            <FolderOpen className="w-3.5 h-3.5 text-cyan-500" />
+            <span>Cenários</span>
+          </button>
         )}
 
-        <div className={`h-5 w-px ${isLight ? 'bg-slate-200' : 'bg-zinc-800'}`} />
+        {onOpenAsynchronies && (
+          <button
+            type="button"
+            onClick={onOpenAsynchronies}
+            className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono font-bold transition-all cursor-pointer ${
+              isLight
+                ? 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'
+                : 'bg-[#10121c] hover:bg-[#181b2a] text-zinc-200 border-zinc-800'
+            }`}
+            title="Simular Assincronias Paciente-Ventilador"
+          >
+            <Zap className="w-3.5 h-3.5 text-amber-400" />
+            <span>Assincronias</span>
+          </button>
+        )}
 
-        {/* Audio */}
+        {onOpenGasometry && (
+          <button
+            type="button"
+            onClick={onOpenGasometry}
+            className={`hidden lg:flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono font-bold transition-all cursor-pointer ${
+              isLight
+                ? 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'
+                : 'bg-[#10121c] hover:bg-[#181b2a] text-zinc-200 border-zinc-800'
+            }`}
+            title="Abrir Janela Flutuante de Gasometria"
+          >
+            <HeartPulse className="w-3.5 h-3.5 text-rose-400" />
+            <span>Gasometria</span>
+          </button>
+        )}
+
+        {onOpenCalculator && (
+          <button
+            type="button"
+            onClick={onOpenCalculator}
+            className={`hidden lg:flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono font-bold transition-all cursor-pointer ${
+              isLight
+                ? 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'
+                : 'bg-[#10121c] hover:bg-[#181b2a] text-zinc-200 border-zinc-800'
+            }`}
+            title="Calculadora IBW, ARDSNet e Sobreposição de Fórmulas"
+          >
+            <Calculator className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Calc</span>
+          </button>
+        )}
+
+        {onToggleStandby && (
+          <button
+            type="button"
+            onClick={onToggleStandby}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono font-bold transition-all cursor-pointer ${
+              isLight
+                ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                : 'bg-amber-950/30 hover:bg-amber-950/60 text-amber-300 border-amber-700/50'
+            }`}
+            title="Colocar Ventilador em Standby"
+          >
+            <Pause className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Standby</span>
+          </button>
+        )}
+
         <button
+          type="button"
           onClick={onOpenAudioSettings}
-          className={`flex items-center gap-2 px-2 py-1 rounded-lg transition-all cursor-pointer ${
-            isLight ? 'hover:bg-slate-100' : 'hover:bg-zinc-800/50'
-          }`}
-        >
-          <Volume2 className={`w-4 h-4 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-          <div className="flex flex-col text-left">
-            <span className={`text-[10px] font-mono leading-tight ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-              SOM
-            </span>
-            <span className={`text-xs font-display font-bold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
-              Ligado
-            </span>
-          </div>
-        </button>
-
-        <div className={`h-5 w-px ${isLight ? 'bg-slate-200' : 'bg-zinc-800'}`} />
-
-        {/* Alarms Count */}
-        <button
-          onClick={onOpenAlarmsModal}
-          className={`flex items-center gap-2 px-2 py-1 rounded-lg transition-all cursor-pointer ${
-            isLight ? 'hover:bg-slate-100' : 'hover:bg-zinc-800/50'
-          }`}
-        >
-          <Bell className={`w-4 h-4 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-          <div className="flex flex-col text-left">
-            <span className={`text-[10px] font-mono leading-tight ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-              ALARMES
-            </span>
-            <span className={`text-xs font-display font-bold ${isLight ? 'text-slate-800' : 'text-zinc-200'}`}>
-              {activeAlarms.length} ativos
-            </span>
-          </div>
-        </button>
-      </div>
-
-      {/* Right: Theme Toggle & Hamburger Menu */}
-      <div className="flex items-center gap-2">
-        {/* Quick Theme Switcher Button */}
-        <button
-          onClick={handleToggleTheme}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer ${
+          className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
             isLight
-              ? 'bg-slate-100 hover:bg-slate-200 text-amber-700 border-slate-300 shadow-sm'
-              : 'bg-[#0f1018] hover:bg-[#181a26] text-amber-300 border-zinc-800 shadow-sm'
+              ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+              : 'bg-[#10121c] hover:bg-[#181b2a] text-zinc-300 border-zinc-800'
           }`}
-          title={isLight ? 'Mudar para Modo Escuro' : 'Mudar para Modo Claro'}
+          title="Configurações de Áudio"
         >
-          {isLight ? <Moon className="w-4 h-4 text-indigo-600" /> : <Sun className="w-4 h-4 text-amber-400" />}
-          <span className="text-xs font-mono font-bold hidden md:inline">
-            {isLight ? 'Modo Escuro' : 'Modo Claro'}
-          </span>
+          <Volume2 className="w-3.5 h-3.5" />
         </button>
 
         <button
-          onClick={onOpenMenu}
-          className={`p-2 rounded-xl border transition-all cursor-pointer ${
+          type="button"
+          onClick={() => {
+            audioEngine.playClick(1100);
+            toggleTheme();
+          }}
+          className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
             isLight
-              ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-              : 'bg-[#0f1018] hover:bg-[#181a26] text-zinc-300 border-zinc-800'
+              ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+              : 'bg-zinc-800 hover:bg-zinc-700 text-amber-300 border-zinc-700'
           }`}
-          title="Menu Principal"
+          title={isLight ? 'Modo Escuro' : 'Modo Claro'}
         >
-          <Menu className="w-4 h-4" />
+          {isLight ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
         </button>
+
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          className={`hidden sm:flex p-1.5 rounded-lg border transition-all cursor-pointer ${
+            isFullscreen
+              ? 'bg-cyan-600 text-white border-cyan-500'
+              : isLight
+              ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+              : 'bg-[#10121c] hover:bg-[#181b2a] text-zinc-300 border-zinc-800'
+          }`}
+          title={isFullscreen ? 'Sair da Tela Cheia' : 'Tela Cheia'}
+        >
+          {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
+        </button>
+
+        {onToggleHeaderCollapse && (
+          <button
+            type="button"
+            onClick={onToggleHeaderCollapse}
+            className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+              isLight
+                ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+                : 'bg-[#10121c] hover:bg-[#181b2a] text-zinc-300 border-zinc-800'
+            }`}
+            title="Recolher Barra Superior"
+          >
+            <ChevronDown className="w-3.5 h-3.5 rotate-180" />
+          </button>
+        )}
+
+        {onOpenMenu && (
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+              isLight
+                ? 'bg-cyan-600 hover:bg-cyan-700 text-white border-cyan-600'
+                : 'bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border-cyan-500/40'
+            }`}
+            title="Menu do Simulador"
+          >
+            <Menu className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
     </header>
   );
 };
-

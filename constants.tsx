@@ -181,7 +181,7 @@ export const EVOLUTION_LINKS: ResourceItem[] = [
     icon: "fas fa-file-medical-alt",
     url: "#",
     category: "rotina",
-    description: "Registro de evolução diária (Postos 1 a 5)",
+    description: "Registro de evolução diária (Postos 1 a 6)",
     theme: "green"
   }
 ];
@@ -194,4 +194,5 @@ export const STATION_LINKS = [
   { name: "Posto 3", url: "#" },
   { name: "Posto 4", url: "#" },
   { name: "Posto 5", url: "#" },
+  { name: "Posto 6", url: "#" },
 ];

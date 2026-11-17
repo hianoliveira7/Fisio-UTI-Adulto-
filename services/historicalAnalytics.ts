@@ -310,8 +310,8 @@ export const fetchHistoricalTrends = async (
     });
   }
 
-  // 3. Comparativo entre os Postos (1 a 5) no ano
-  const postosList = ['1', '2', '3', '4', '5'];
+  // 3. Comparativo entre os Postos (1 a 6) no ano
+  const postosList = ['1', '2', '3', '4', '5', '6'];
   const postosComparison: PostoComparisonItem[] = postosList.map(posto => {
     const pAdms = (allAdmissions || []).filter(a => {
       const d = new Date(a.created_at);

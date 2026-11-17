@@ -15,6 +15,7 @@ import {
   User,
   Scale,
   Zap,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface PatientConfigModalProps {
@@ -239,146 +240,148 @@ export const PatientConfigModal: React.FC<PatientConfigModalProps> = ({
         <div className="p-4 overflow-y-auto space-y-4 font-sans text-xs">
           {/* Quick Presets */}
           <div className="bg-[#0e0f14] p-3 rounded-sm border border-zinc-800/80 space-y-2">
-            <span className="font-display font-bold text-zinc-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              <span>10 Perfis Fisiopatológicos Realistas (UTI)</span>
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 font-mono text-[11px]">
-              <button
-                onClick={() => applyPreset('normal')}
-                className="p-2 bg-[#121824] hover:bg-[#1a2336] border border-cyan-800/60 text-cyan-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                1. Pulmão Normal
-                <span className="block font-normal text-[9px] text-zinc-400">C: 60 • Raw: 5</span>
-              </button>
-              <button
-                onClick={() => applyPreset('sdra')}
-                className="p-2 bg-[#221216] hover:bg-[#30161d] border border-rose-800/60 text-rose-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                2. SDRA Grave
-                <span className="block font-normal text-[9px] text-zinc-400">C: 20 • Shunt 38%</span>
-              </button>
-              <button
-                onClick={() => applyPreset('dpoc')}
-                className="p-2 bg-[#221c10] hover:bg-[#332714] border border-amber-800/60 text-amber-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                3. DPOC
-                <span className="block font-normal text-[9px] text-zinc-400">Raw: 26 • AutoPEEP</span>
-              </button>
-              <button
-                onClick={() => applyPreset('asma')}
-                className="p-2 bg-[#221422] hover:bg-[#331c33] border border-purple-800/60 text-purple-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                4. Asma Grave
-                <span className="block font-normal text-[9px] text-zinc-400">Raw: 35 cmH2O/L/s</span>
-              </button>
-              <button
-                onClick={() => applyPreset('pneumotorax')}
-                className="p-2 bg-[#241212] hover:bg-[#361818] border border-red-800/60 text-red-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                5. Pneumotórax
-                <span className="block font-normal text-[9px] text-zinc-400">C: 14 • PIP alto</span>
-              </button>
-              <button
-                onClick={() => applyPreset('edema')}
-                className="p-2 bg-[#121c22] hover:bg-[#182732] border border-teal-800/60 text-teal-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                6. Edema Pulmonar
-                <span className="block font-normal text-[9px] text-zinc-400">C: 24 • Shunt 32%</span>
-              </button>
-              <button
-                onClick={() => applyPreset('pos_op')}
-                className="p-2 bg-[#141a24] hover:bg-[#1c2636] border border-blue-800/60 text-blue-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                7. Pós-Op Abdominal
-                <span className="block font-normal text-[9px] text-zinc-400">C: 32 • PEEP 8-10</span>
-              </button>
-              <button
-                onClick={() => applyPreset('obeso')}
-                className="p-2 bg-[#181622] hover:bg-[#242032] border border-indigo-800/60 text-indigo-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                8. Obeso (IMC 44)
-                <span className="block font-normal text-[9px] text-zinc-400">C: 26 • IBW 68kg</span>
-              </button>
-              <button
-                onClick={() => applyPreset('neuro')}
-                className="p-2 bg-[#1c1824] hover:bg-[#282236] border border-fuchsia-800/60 text-fuchsia-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                9. TCE / Neuro
-                <span className="block font-normal text-[9px] text-zinc-400">PaCO2 35-38 alvo</span>
-              </button>
-              <button
-                onClick={() => applyPreset('neuromuscular')}
-                className="p-2 bg-[#16201c] hover:bg-[#202e28] border border-emerald-800/60 text-emerald-300 rounded-sm text-left transition-all cursor-pointer font-bold"
-              >
-                10. Neuromuscular
-                <span className="block font-normal text-[9px] text-zinc-400">Pmus fraco • PSV</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Section 1: Mecânica Respiratória Primária (Cst e Raw) */}
-          <div className="bg-[#0e0f14] p-3.5 rounded-sm border border-zinc-800/80 space-y-3">
-            <span className="font-display font-bold text-cyan-400 uppercase tracking-wider text-[11px] block">
-              1. Mecânica do Sistema Respiratório (Complacência & Resistência)
-            </span>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Compliance Slider */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-zinc-200 text-xs">
-                    Complacência Estática ($C_{'{'}st{'}'}$)
-                  </span>
-                  <span className="font-mono font-bold text-cyan-300 text-sm">
-                    {patient.compliance}{' '}
-                    <span className="text-[10px] text-zinc-500">mL/cmH₂O</span>
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={120}
-                  step={1}
-                  value={patient.compliance}
-                  onChange={(e) => update('compliance', Number(e.target.value))}
-                  className="w-full accent-cyan-400 h-1.5 bg-zinc-800 rounded-none cursor-pointer"
-                />
-                <div className="flex justify-between text-[10px] text-zinc-500 font-mono">
-                  <span>10 (SDRA/Pneumotórax)</span>
-                  <span className="text-emerald-400">Normal (50-70)</span>
-                  <span>120 (Enfisema)</span>
+                <span className="font-display font-bold text-zinc-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>10 Perfis Fisiopatológicos Realistas (UTI)</span>
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 font-mono text-[11px]">
+                  <button
+                    onClick={() => applyPreset('normal')}
+                    className="p-2 bg-[#121824] hover:bg-[#1a2336] border border-cyan-800/60 text-cyan-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    1. Pulmão Normal
+                    <span className="block font-normal text-[9px] text-zinc-400">C: 60 • Raw: 5</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('sdra')}
+                    className="p-2 bg-[#221216] hover:bg-[#30161d] border border-rose-800/60 text-rose-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    2. SDRA Grave
+                    <span className="block font-normal text-[9px] text-zinc-400">C: 20 • Shunt 38%</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('dpoc')}
+                    className="p-2 bg-[#221c10] hover:bg-[#332714] border border-amber-800/60 text-amber-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    3. DPOC
+                    <span className="block font-normal text-[9px] text-zinc-400">Raw: 26 • AutoPEEP</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('asma')}
+                    className="p-2 bg-[#221422] hover:bg-[#331c33] border border-purple-800/60 text-purple-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    4. Asma Grave
+                    <span className="block font-normal text-[9px] text-zinc-400">Raw: 35 cmH2O/L/s</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('pneumotorax')}
+                    className="p-2 bg-[#241212] hover:bg-[#361818] border border-red-800/60 text-red-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    5. Pneumotórax
+                    <span className="block font-normal text-[9px] text-zinc-400">C: 14 • PIP alto</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('edema')}
+                    className="p-2 bg-[#121c22] hover:bg-[#182732] border border-teal-800/60 text-teal-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    6. Edema Pulmonar
+                    <span className="block font-normal text-[9px] text-zinc-400">C: 24 • Shunt 32%</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('pos_op')}
+                    className="p-2 bg-[#141a24] hover:bg-[#1c2636] border border-blue-800/60 text-blue-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    7. Pós-Op Abdominal
+                    <span className="block font-normal text-[9px] text-zinc-400">C: 32 • PEEP 8-10</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('obeso')}
+                    className="p-2 bg-[#181622] hover:bg-[#242032] border border-indigo-800/60 text-indigo-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    8. Obeso (IMC 44)
+                    <span className="block font-normal text-[9px] text-zinc-400">C: 26 • IBW 68kg</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('neuro')}
+                    className="p-2 bg-[#1c1824] hover:bg-[#282236] border border-fuchsia-800/60 text-fuchsia-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    9. TCE / Neuro
+                    <span className="block font-normal text-[9px] text-zinc-400">PaCO2 35-38 alvo</span>
+                  </button>
+                  <button
+                    onClick={() => applyPreset('neuromuscular')}
+                    className="p-2 bg-[#16201c] hover:bg-[#202e28] border border-emerald-800/60 text-emerald-300 rounded-sm text-left transition-all cursor-pointer font-bold"
+                  >
+                    10. Neuromuscular
+                    <span className="block font-normal text-[9px] text-zinc-400">Pmus fraco • PSV</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Resistance Slider */}
-              <div className="space-y-1.5">
+              {/* Section 1: Mecânica Respiratória Primária (Cst e Raw) */}
+              <div className="bg-[#0e0f14] p-3.5 rounded-sm border border-zinc-800/80 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-zinc-200 text-xs">
-                    Resistência de Vias Aéreas ($R_{'{'}aw{'}'}$)
-                  </span>
-                  <span className="font-mono font-bold text-amber-400 text-sm">
-                    {patient.resistance}{' '}
-                    <span className="text-[10px] text-zinc-500">cmH₂O/(L/s)</span>
+                  <span className="font-display font-bold text-cyan-400 uppercase tracking-wider text-[11px] block">
+                    1. Mecânica do Sistema Respiratório (Complacência & Resistência)
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min={2}
-                  max={50}
-                  step={1}
-                  value={patient.resistance}
-                  onChange={(e) => update('resistance', Number(e.target.value))}
-                  className="w-full accent-amber-400 h-1.5 bg-zinc-800 rounded-none cursor-pointer"
-                />
-                <div className="flex justify-between text-[10px] text-zinc-500 font-mono">
-                  <span className="text-emerald-400">Normal (4-8)</span>
-                  <span>DPOC (15-25)</span>
-                  <span>Asma Grave (&gt;30)</span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Compliance Slider */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-zinc-200 text-xs">
+                        Complacência Estática ($C_{'{'}st{'}'}$)
+                      </span>
+                      <span className="font-mono font-bold text-cyan-300 text-sm">
+                        {patient.compliance}{' '}
+                        <span className="text-[10px] text-zinc-500">mL/cmH₂O</span>
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={120}
+                      step={1}
+                      value={patient.compliance}
+                      onChange={(e) => update('compliance', Number(e.target.value))}
+                      className="w-full accent-cyan-400 h-1.5 bg-zinc-800 rounded-none cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] text-zinc-500 font-mono">
+                      <span>10 (SDRA/Pneumotórax)</span>
+                      <span className="text-emerald-400">Normal (50-70)</span>
+                      <span>120 (Enfisema)</span>
+                    </div>
+                  </div>
+
+                  {/* Resistance Slider */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-zinc-200 text-xs">
+                        Resistência de Vias Aéreas ($R_{'{'}aw{'}'}$)
+                      </span>
+                      <span className="font-mono font-bold text-amber-400 text-sm">
+                        {patient.resistance}{' '}
+                        <span className="text-[10px] text-zinc-500">cmH₂O/(L/s)</span>
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={50}
+                      step={1}
+                      value={patient.resistance}
+                      onChange={(e) => update('resistance', Number(e.target.value))}
+                      className="w-full accent-amber-400 h-1.5 bg-zinc-800 rounded-none cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] text-zinc-500 font-mono">
+                      <span className="text-emerald-400">Normal (4-8)</span>
+                      <span>DPOC (15-25)</span>
+                      <span>Asma Grave (&gt;30)</span>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
 
           {/* Section 2: Drive Respiratório & Esforço do Paciente */}
           <div className="bg-[#0e0f14] p-3.5 rounded-sm border border-zinc-800/80 space-y-3">
@@ -564,6 +567,91 @@ export const PatientConfigModal: React.FC<PatientConfigModalProps> = ({
                   <span className="text-emerald-400">Normal (25-35%)</span>
                   <span>TEP / SDRA / DPOC (50-70%)</span>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 5: Hemodinâmica, Volemia e Interação Coração-Pulmão */}
+          <div className="bg-[#0e0f14] p-3.5 rounded-sm border border-zinc-800/80 space-y-3">
+            <span className="font-display font-bold text-rose-400 uppercase tracking-wider text-[11px] block">
+              5. Hemodinâmica, Volemia & Interação Coração-Pulmão
+            </span>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Volume Status */}
+              <div className="space-y-1">
+                <span className="text-zinc-400 text-[10px] block">Status Volêmico (Pré-Carga)</span>
+                <div className="grid grid-cols-3 gap-1 font-mono text-[10px]">
+                  <button
+                    onClick={() => update('volumeStatus', 'hypovolemic')}
+                    className={`py-1 rounded-sm border text-center font-bold transition-all ${
+                      (patient.volumeStatus || 'euvolemic') === 'hypovolemic'
+                        ? 'bg-rose-950 text-rose-300 border-rose-700'
+                        : 'bg-zinc-900 text-zinc-500 border-zinc-800'
+                    }`}
+                    title="Alta sensibilidade à elevação de PEEP (queda de débito e PA)"
+                  >
+                    Hipovolêmico
+                  </button>
+                  <button
+                    onClick={() => update('volumeStatus', 'euvolemic')}
+                    className={`py-1 rounded-sm border text-center font-bold transition-all ${
+                      (patient.volumeStatus || 'euvolemic') === 'euvolemic'
+                        ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                        : 'bg-zinc-900 text-zinc-500 border-zinc-800'
+                    }`}
+                  >
+                    Normovolêmico
+                  </button>
+                  <button
+                    onClick={() => update('volumeStatus', 'hypervolemic')}
+                    className={`py-1 rounded-sm border text-center font-bold transition-all ${
+                      (patient.volumeStatus || 'euvolemic') === 'hypervolemic'
+                        ? 'bg-blue-950 text-blue-300 border-blue-700'
+                        : 'bg-zinc-900 text-zinc-500 border-zinc-800'
+                    }`}
+                  >
+                    Hipervolêmico
+                  </button>
+                </div>
+              </div>
+
+              {/* Baseline Blood Pressure */}
+              <div className="space-y-1">
+                <span className="text-zinc-400 text-[10px] block">PA Basal (PAS / PAD mmHg)</span>
+                <div className="grid grid-cols-2 gap-1.5 font-mono">
+                  <input
+                    type="number"
+                    min={60}
+                    max={220}
+                    value={patient.baselineSystolicBP || 120}
+                    onChange={(e) => update('baselineSystolicBP', Number(e.target.value))}
+                    className="w-full bg-[#161720] border border-zinc-700 rounded-sm p-1 text-white font-mono font-bold text-center"
+                    placeholder="PAS"
+                  />
+                  <input
+                    type="number"
+                    min={30}
+                    max={140}
+                    value={patient.baselineDiastolicBP || 80}
+                    onChange={(e) => update('baselineDiastolicBP', Number(e.target.value))}
+                    className="w-full bg-[#161720] border border-zinc-700 rounded-sm p-1 text-white font-mono font-bold text-center"
+                    placeholder="PAD"
+                  />
+                </div>
+              </div>
+
+              {/* Baseline Heart Rate */}
+              <div className="space-y-1">
+                <span className="text-zinc-400 text-[10px] block">FC Basal (bpm)</span>
+                <input
+                  type="number"
+                  min={35}
+                  max={180}
+                  value={patient.baselineHeartRate || 75}
+                  onChange={(e) => update('baselineHeartRate', Number(e.target.value))}
+                  className="w-full bg-[#161720] border border-zinc-700 rounded-sm p-1 text-white font-mono font-bold text-center"
+                />
               </div>
             </div>
           </div>

@@ -155,6 +155,7 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
                   <option value="3">Posto 3</option>
                   <option value="4">Posto 4</option>
                   <option value="5">Posto 5</option>
+                  <option value="6">Posto 6</option>
                 </select>
               </div>
 

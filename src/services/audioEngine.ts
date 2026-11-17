@@ -91,6 +91,7 @@ class VentilatorAudioEngine {
           await ctx.resume();
         }
         this.notifyState();
+        this.syncAmbianceState();
       } catch {
         // Fallback
       }
@@ -153,6 +154,7 @@ class VentilatorAudioEngine {
 
         this.ctx.onstatechange = () => {
           this.notifyState();
+          this.syncAmbianceState();
         };
       }
     }
@@ -894,6 +896,10 @@ class VentilatorAudioEngine {
     this.playClick(1150);
   }
 
+  public playKnobTick() {
+    this.playClick(1150);
+  }
+
   public playConfirmBeep() {
     if (!this.settings.soundEnabled || this.isMuted) return;
     try {
@@ -916,6 +922,79 @@ class VentilatorAudioEngine {
 
       osc.start(now);
       osc.stop(now + 0.22);
+    } catch {
+      // Guard
+    }
+  }
+
+  public playErrorBeep() {
+    if (!this.settings.soundEnabled || this.isMuted) return;
+    try {
+      const ctx = this.getOrCreateContext();
+      if (!ctx || ctx.state !== 'running' || !this.masterGain) return;
+
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.setValueAtTime(220, now + 0.09);
+
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(now);
+      osc.stop(now + 0.25);
+    } catch {
+      // Guard
+    }
+  }
+
+  // Cardiac Arrest / Code Blue Continuous Flatline Monitor Tone
+  private flatlineOsc: OscillatorNode | null = null;
+  private flatlineGain: GainNode | null = null;
+
+  public playFlatlineTone() {
+    if (!this.settings.soundEnabled || this.isMuted) return;
+    try {
+      this.stopFlatlineTone();
+      const ctx = this.getOrCreateContext();
+      if (!ctx || ctx.state !== 'running' || !this.masterGain) return;
+
+      const now = ctx.currentTime;
+      this.flatlineOsc = ctx.createOscillator();
+      this.flatlineGain = ctx.createGain();
+
+      this.flatlineOsc.type = 'sine';
+      this.flatlineOsc.frequency.setValueAtTime(880, now);
+
+      this.flatlineGain.gain.setValueAtTime(0.001, now);
+      this.flatlineGain.gain.linearRampToValueAtTime(0.22, now + 0.1);
+
+      this.flatlineOsc.connect(this.flatlineGain);
+      this.flatlineGain.connect(this.masterGain);
+
+      this.flatlineOsc.start(now);
+    } catch {
+      // Guard
+    }
+  }
+
+  public stopFlatlineTone() {
+    try {
+      if (this.flatlineOsc) {
+        this.flatlineOsc.stop();
+        this.flatlineOsc.disconnect();
+        this.flatlineOsc = null;
+      }
+      if (this.flatlineGain) {
+        this.flatlineGain.disconnect();
+        this.flatlineGain = null;
+      }
     } catch {
       // Guard
     }

@@ -1,239 +1,170 @@
 import React from 'react';
-import { X, BookOpen, Stethoscope, Calculator, Bell, Sliders, Shield, Sun, Moon } from 'lucide-react';
+import {
+  X,
+  FolderOpen,
+  Calculator,
+  User,
+  Bell,
+  Volume2,
+  Zap,
+  HeartPulse,
+  RotateCcw,
+} from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
-import { audioEngine } from '../services/audioEngine';
 
 interface MenuModalProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenClinicalCases: () => void;
-  onOpenEducational: () => void;
   onOpenCalculator: () => void;
   onOpenAlarms: () => void;
   onOpenAudio: () => void;
   onOpenPatient: () => void;
+  onOpenGasometry: () => void;
+  onOpenAsynchronies: () => void;
+  onResetSimulation?: () => void;
 }
 
 export const MenuModal: React.FC<MenuModalProps> = ({
   isOpen,
   onClose,
   onOpenClinicalCases,
-  onOpenEducational,
   onOpenCalculator,
   onOpenAlarms,
   onOpenAudio,
   onOpenPatient,
+  onOpenGasometry,
+  onOpenAsynchronies,
+  onResetSimulation,
 }) => {
-  const { theme, toggleTheme, isLight } = useTheme();
-
+  const { isLight } = useTheme();
   if (!isOpen) return null;
 
-  const handleToggleTheme = () => {
-    audioEngine.playClick(1050);
-    toggleTheme();
-  };
+  const items = [
+    {
+      label: 'Cenários Fisiopatológicos',
+      desc: 'Carregar perfis de SDRA, DPOC, Asma, Sepse e Desmame',
+      icon: FolderOpen,
+      onClick: onOpenClinicalCases,
+    },
+    {
+      label: 'Simular Assincronias',
+      desc: 'Carregar padrões de esforço ineficaz, duplo disparo, fome de fluxo e ciclagem',
+      icon: Zap,
+      onClick: onOpenAsynchronies,
+    },
+    {
+      label: 'Mecânica Pulmonar & Paciente',
+      desc: 'Ajustar complacência, resistência, shunt, espaço morto, secreção e hemodinâmica',
+      icon: User,
+      onClick: onOpenPatient,
+    },
+    {
+      label: 'Gasometria Arterial',
+      desc: 'Janela flutuante de pH, PaCO₂, PaO₂, HCO₃⁻ e relação P/F',
+      icon: HeartPulse,
+      onClick: onOpenGasometry,
+    },
+    {
+      label: 'Calculadora IBW & Fórmulas',
+      desc: 'Peso predito, tabela PEEP/FiO₂ e sobreposição de fórmulas nas curvas',
+      icon: Calculator,
+      onClick: onOpenCalculator,
+    },
+    {
+      label: 'Limites de Alarmes',
+      desc: 'Configurar alarmes de pressão, volume minuto, Vte e Auto-PEEP',
+      icon: Bell,
+      onClick: onOpenAlarms,
+    },
+    {
+      label: 'Áudio Pneumático & Oxímetro',
+      desc: 'Volumes de fluxo inspiratório, oxímetro de pulso e alarmes',
+      icon: Volume2,
+      onClick: onOpenAudio,
+    },
+  ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-fadeIn">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 animate-fade-in">
       <div
-        className={`w-full max-w-md border rounded-2xl shadow-2xl overflow-hidden transition-colors ${
-          isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0e0f14] border-zinc-800 text-white'
+        className={`w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[90vh] ${
+          isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#0a0c12] border-zinc-800 text-zinc-100'
         }`}
       >
-        {/* Header */}
         <div
-          className={`px-5 py-4 border-b flex items-center justify-between ${
-            isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#13151f] border-zinc-800'
+          className={`px-4 py-3 border-b flex items-center justify-between ${
+            isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#0f121b] border-zinc-800'
           }`}
         >
-          <div className="flex items-center gap-2">
-            <Sliders className={`w-5 h-5 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-            <span
-              className={`font-display font-bold text-sm tracking-wide ${
-                isLight ? 'text-slate-900' : 'text-white'
-              }`}
-            >
-              MENU DE ESTUDO & CONFIGURAÇÕES
-            </span>
-          </div>
+          <span className="font-display font-bold text-sm">Ferramentas do Simulador</span>
           <button
+            type="button"
             onClick={onClose}
-            className={`p-1 rounded-lg transition-colors cursor-pointer ${
-              isLight ? 'text-slate-400 hover:text-slate-800 hover:bg-slate-200' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
+            className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+              isLight
+                ? 'bg-white border-slate-200 hover:bg-slate-100 text-slate-600'
+                : 'bg-zinc-900 border-zinc-700 hover:bg-zinc-800 text-zinc-300'
             }`}
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Menu Items */}
-        <div className="p-4 space-y-2 max-h-[80vh] overflow-y-auto">
-          {/* Light / Dark Mode Toggle */}
-          <button
-            onClick={handleToggleTheme}
-            className={`w-full flex items-center justify-between p-3 rounded-xl border transition-all cursor-pointer group ${
-              isLight
-                ? 'bg-amber-50/70 hover:bg-amber-100/70 border-amber-200 text-slate-900'
-                : 'bg-[#151722] hover:bg-[#1d2133] border-zinc-800 text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <div
-                className={`p-2.5 rounded-lg ${
-                  isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/10 text-amber-400 group-hover:bg-amber-500/20'
+        <div className="p-3 overflow-y-auto space-y-2">
+          {items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => {
+                  onClose();
+                  item.onClick();
+                }}
+                className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  isLight
+                    ? 'bg-slate-50 hover:bg-cyan-50 border-slate-200 text-slate-900'
+                    : 'bg-[#10131e] hover:bg-[#161c2e] border-zinc-800 text-zinc-100'
                 }`}
               >
-                {isLight ? <Moon className="w-5 h-5 text-indigo-600" /> : <Sun className="w-5 h-5" />}
-              </div>
-              <div className="text-left">
-                <span className="block text-sm font-display font-bold">
-                  {isLight ? 'Modo Escuro (Interface Noturna)' : 'Modo Claro (Interface Clínica Clara)'}
-                </span>
-                <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                  {isLight ? 'Ativar visual escuro padrão de monitor' : 'Ativar visual claro de alta luminosidade'}
-                </span>
-              </div>
-            </div>
-            <span
-              className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg border ${
+                <div
+                  className={`p-2 rounded-lg shrink-0 ${
+                    isLight ? 'bg-cyan-600 text-white' : 'bg-cyan-950 text-cyan-400 border border-cyan-800/60'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="block text-xs font-display font-bold">{item.label}</span>
+                  <span className={`text-[11px] ${isLight ? 'text-slate-600' : 'text-zinc-400'}`}>{item.desc}</span>
+                </div>
+              </button>
+            );
+          })}
+
+          {onResetSimulation && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onResetSimulation();
+              }}
+              className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 isLight
-                  ? 'bg-amber-200/80 text-amber-900 border-amber-300'
-                  : 'bg-zinc-800 text-amber-300 border-zinc-700'
+                  ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-900'
+                  : 'bg-rose-950/20 hover:bg-rose-950/40 border-rose-900/50 text-rose-200'
               }`}
             >
-              {isLight ? 'Claro Ativo' : 'Escuro Ativo'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              onClose();
-              onOpenClinicalCases();
-            }}
-            className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer group ${
-              isLight
-                ? 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
-                : 'bg-[#151722] hover:bg-[#1d2133] border-zinc-800 text-white'
-            }`}
-          >
-            <div
-              className={`p-2.5 rounded-lg ${
-                isLight ? 'bg-cyan-100 text-cyan-700' : 'bg-cyan-500/10 text-cyan-400 group-hover:bg-cyan-500/20'
-              }`}
-            >
-              <Stethoscope className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="block text-sm font-display font-bold">Casos Clínicos & Cenários</span>
-              <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                SDRA, DPOC, Asma, Pneumotórax, EAP
-              </span>
-            </div>
-          </button>
-
-          <button
-            onClick={() => {
-              onClose();
-              onOpenEducational();
-            }}
-            className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer group ${
-              isLight
-                ? 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
-                : 'bg-[#151722] hover:bg-[#1d2133] border-zinc-800 text-white'
-            }`}
-          >
-            <div
-              className={`p-2.5 rounded-lg ${
-                isLight ? 'bg-purple-100 text-purple-700' : 'bg-purple-500/10 text-purple-400 group-hover:bg-purple-500/20'
-              }`}
-            >
-              <BookOpen className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="block text-sm font-display font-bold">Guia Educacional & Biblioteca</span>
-              <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                Conceitos de ventilação mecânica e gasometria
-              </span>
-            </div>
-          </button>
-
-          <button
-            onClick={() => {
-              onClose();
-              onOpenCalculator();
-            }}
-            className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer group ${
-              isLight
-                ? 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
-                : 'bg-[#151722] hover:bg-[#1d2133] border-zinc-800 text-white'
-            }`}
-          >
-            <div
-              className={`p-2.5 rounded-lg ${
-                isLight ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/10 text-emerald-400 group-hover:bg-emerald-500/20'
-              }`}
-            >
-              <Calculator className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="block text-sm font-display font-bold">Calculadora de Peso Ideal & VT</span>
-              <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                Cálculo baseado na altura e gênero (mL/kg)
-              </span>
-            </div>
-          </button>
-
-          <button
-            onClick={() => {
-              onClose();
-              onOpenAlarms();
-            }}
-            className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer group ${
-              isLight
-                ? 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
-                : 'bg-[#151722] hover:bg-[#1d2133] border-zinc-800 text-white'
-            }`}
-          >
-            <div
-              className={`p-2.5 rounded-lg ${
-                isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-500/10 text-amber-400 group-hover:bg-amber-500/20'
-              }`}
-            >
-              <Bell className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="block text-sm font-display font-bold">Gerenciador de Alarmes</span>
-              <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                Limites de pressão, volume minuto e apneia
-              </span>
-            </div>
-          </button>
-
-          <button
-            onClick={() => {
-              onClose();
-              onOpenPatient();
-            }}
-            className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer group ${
-              isLight
-                ? 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
-                : 'bg-[#151722] hover:bg-[#1d2133] border-zinc-800 text-white'
-            }`}
-          >
-            <div
-              className={`p-2.5 rounded-lg ${
-                isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/10 text-blue-400 group-hover:bg-blue-500/20'
-              }`}
-            >
-              <Shield className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="block text-sm font-display font-bold">Perfil do Paciente & Mecânica</span>
-              <span className={`text-xs ${isLight ? 'text-slate-500' : 'text-zinc-400'}`}>
-                Complacência, resistência e drive respiratório
-              </span>
-            </div>
-          </button>
+              <div className="p-2 rounded-lg bg-rose-600 text-white shrink-0">
+                <RotateCcw className="w-4 h-4" />
+              </div>
+              <div>
+                <span className="block text-xs font-display font-bold">Reiniciar Simulação</span>
+                <span className="text-[11px] opacity-80">Resetar curvas e colocar ventilador em Standby</span>
+              </div>
+            </button>
+          )}
         </div>
       </div>
     </div>

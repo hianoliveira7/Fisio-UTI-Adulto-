@@ -74,9 +74,16 @@ export interface PatientParameters {
   
   // Asynchrony triggers
   asynchronyType?: 'none' | 'ineffective_effort' | 'double_trigger' | 'flow_starvation' | 'auto_trigger';
-  secretionsSeverity?: 'none' | 'mild' | 'severe'; // Causes sawtooth waveform in flow
+  secretionsSeverity?: 'none' | 'mild' | 'moderate' | 'severe'; // Causes sawtooth waveform in flow
   circuitLeakPercent?: number; // 0 - 50% leak
   endotrachealTubeSize?: number; // mm ID (6.5 - 9.0)
+
+  // Hemodynamics Baseline & Heart-Lung Status
+  baselineHeartRate?: number; // bpm (default 75)
+  baselineSystolicBP?: number; // mmHg (default 120)
+  baselineDiastolicBP?: number; // mmHg (default 80)
+  volumeStatus?: 'hypovolemic' | 'euvolemic' | 'hypervolemic'; // impacts PEEP/intratoracic pressure tolerance
+  intracranialPressureBaseline?: number; // mmHg (for neurocritical patients, normal 8-15)
 }
 
 export interface MonitoredData {
@@ -106,6 +113,12 @@ export interface MonitoredData {
   
   isPlateauMeasured: boolean;
   patientInteractionMessage: string; // Dynamic clinical status
+  activeAsynchrony?: 'none' | 'ineffective_effort' | 'double_trigger' | 'flow_starvation' | 'auto_trigger' | 'premature_cycling' | 'delayed_cycling';
+  asynchronyDescription?: string;
+  isEquilibrating?: boolean;
+  equilibrationProgressPercent?: number;
+  mechanicsEquilibrationProgress?: number;
+  physiologicalTransitionMessage?: string;
   
   // Mechanics
   staticCompliance: number; // mL/cmH2O (Cstat)
@@ -115,6 +128,11 @@ export interface MonitoredData {
   rapidShallowBreathingIndex: number; // RSBI = f / (Vt in L) (Tobin)
   mechanicalPower: number; // J/min
   vtPerKgIBW: number; // mL/kg IBW
+  
+  // Weaning Parameters
+  p01: number; // cmH2O (P0.1 - Airway occlusion pressure at 100ms, normal 1.0 - 3.0)
+  nif: number; // cmH2O (NIF / Pimax - Negative Inspiratory Force, normal -20 to -60)
+  pmus: number; // cmH2O (Pmusc / Pmus - Inspiratory muscular pressure effort)
   
   // Gas Exchange
   pao2: number; // mmHg
@@ -127,6 +145,18 @@ export interface MonitoredData {
   alveolarPaO2: number; // PAO2
   aaGradient: number; // (A-a) DO2
   etco2: number; // mmHg
+
+  // Hemodynamics & Heart-Lung Interaction
+  heartRate: number; // bpm (FC)
+  systolicBP: number; // mmHg (PAS)
+  diastolicBP: number; // mmHg (PAD)
+  meanArterialPressure: number; // mmHg (PAM)
+  cardiacOutput: number; // L/min (DC)
+  cardiacIndex: number; // L/min/m2 (IC)
+  pulsePressureVariation: number; // % (ΔPP / VPP)
+  strokeVolume: number; // mL (VS)
+  intracranialPressure?: number; // mmHg (PIC)
+  cerebralPerfusionPressure?: number; // mmHg (PPC = PAM - PIC)
 }
 
 export interface WaveformSample {
@@ -186,7 +216,97 @@ export interface ClinicalCaseGoal {
   description: string;
   isMet: (monitored: MonitoredData, settings: VentilatorSettings, patient: PatientParameters) => boolean;
   targetFeedback: string;
+  hint?: string;
 }
+
+export interface CasePhase {
+  id: string;
+  name: string; // e.g. "Fase 1: Admissão & Titulação Inicial"
+  description: string;
+  patientOverrides?: Partial<PatientParameters>;
+  settingsOverrides?: Partial<VentilatorSettings>;
+  goals: ClinicalCaseGoal[];
+  deteriorationTrigger?: {
+    conditionMessage: string;
+    secondsThreshold: number;
+    deterioratedPatientOverrides: Partial<PatientParameters>;
+    consequenceDescription: string;
+  };
+}
+
+export interface CaseIntervention {
+  id: string;
+  timestampSeconds: number;
+  timeString: string;
+  parameterChanged: string;
+  oldValue: string | number;
+  newValue: string | number;
+  clinicalImpactNotes?: string;
+}
+
+export interface CaseDebriefingReport {
+  id: string;
+  caseId: string;
+  caseTitle: string;
+  studentName?: string;
+  completedAt: string;
+  durationSeconds: number;
+  score: number; // 0 - 100
+  rating: 'Excelente (Padrão Ouro)' | 'Adequado / Seguro' | 'Risco Moderado' | 'Risco Crítico / Iatrogênico';
+  goalsCompletedCount: number;
+  totalGoalsCount: number;
+  safetyMetrics: {
+    timeUnderViliSeconds: number;
+    timeHighPlateauSeconds: number;
+    autoPeepRiskEvents: number;
+    asynchronyEventsCount: number;
+    hadDeterioration: boolean;
+  };
+  interventions: CaseIntervention[];
+  guidelineFeedback: string[];
+  recommendations: string[];
+}
+
+export interface PedagogicalSettings {
+  blindMechanicsEnabled: boolean;
+  allowStudentRevealBlind: boolean;
+  deteriorationEnabled: boolean;
+  deteriorationTimeoutSeconds: number;
+  dpSafetyThreshold: number;
+  platSafetyThreshold: number;
+  admissionPhase2TimeSeconds: number;
+  admissionPhase3TimeSeconds: number;
+  autoOpenDebriefingOnFinish: boolean;
+}
+
+export interface FlashcardItem {
+  id: string;
+  title: string;
+  difficulty: 'Iniciante' | 'Intermediário' | 'Avançado';
+  asynchronyOrPattern: string;
+  category: 'Disparo' | 'Fluxo' | 'Ciclagem' | 'Misto' | 'Mecânica';
+  clinicalContext: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  immediateAction: string;
+  waveformPreset: {
+    mode: VentilationMode;
+    settings: Partial<VentilatorSettings>;
+    patient: Partial<PatientParameters>;
+  };
+  annotations: {
+    track: 'pressure' | 'flow' | 'volume';
+    xPercent: number;
+    yPercent: number;
+    text: string;
+    arrowDirection: 'up' | 'down' | 'left' | 'right';
+  }[];
+  createdBy?: 'system' | 'teacher';
+}
+
+export type FormulaOverlayType = 'none' | 'equation_of_motion' | 'compliance' | 'resistance' | 'mechanical_power';
 
 export interface ClinicalCase {
   id: string;
@@ -216,5 +336,6 @@ export interface ClinicalCase {
     fio2: number;
   };
   goals: ClinicalCaseGoal[];
+  phases?: CasePhase[];
   teachingPoints: string[];
 }

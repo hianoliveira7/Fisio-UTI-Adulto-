@@ -65,7 +65,7 @@ app.post('/api/parse-schedule', async (req: any, res: any) => {
       Você é um assistente de inteligência artificial altamente especializado e treinado na extração e leitura detalhada e exaustiva de escalas de plantões de UTIs em PDF (representadas como imagens).
       As imagens em anexo são as páginas de um PDF contendo a escala completa de trabalho de fisioterapeutas do Hospital Geral de Palmas (HGP) - UTI Adulto para o mês inteiro de ${monthName} de ${year}.
 
-      Sua missão é realizar uma leitura visual extremamente rigorosa, linha por linha (da esquerda para a direita) e seção por seção (do Posto 1 ao Posto 5).
+      Sua missão é realizar uma leitura visual extremamente rigorosa, linha por linha (da esquerda para a direita) e seção por seção (do Posto 1 ao Posto 6).
       NÃO PULE OU OMITA NENHUM PROFISSIONAL E NENHUM DIA DE TRABALHO.
 
       ALERTA DE SEGURANÇA E PRECISÃO DETECTADO - IGNORE AS LETRAS DOS DIAS DA SEMANA:
@@ -75,9 +75,9 @@ app.post('/api/parse-schedule', async (req: any, res: any) => {
       - A coluna de número 1 representa sempre e invariavelmente o dia 1 do mês de ${monthName} de ${year}, a coluna número 2 representa o dia 2, a coluna número 15 representa o dia 15, e assim por diante.
       - Associe cada código de plantão lido verticalmente de forma ultra-precisa ao respectivo número da coluna (1 a 31). Nunca mude, desalinhe, desloque ou atrase cronologicamente os plantões de nenhum profissional por tentar alinhar com as letras dos dias da semana! As colunas de números são a única verdade absoluta da escala.
 
-      ATENÇÃO CRÍTICA AO POSTO 5 (MUITO IMPORTANTE - PRIORIDADE MÁXIMA):
-      - O POSTO 5 (que geralmente contém as profissionais ISABELLA FONTES MILHOMEM BUENO, DANIELLE LOPES ARAÚJO, EDILEUZA VEZETIV DA SILVA SOUZA, JULIANA MAGALHAES ARAGÃO) está localizado na parte inferior da tabela. 
-      - Você DEVE localizá-lo ativamente, ler todas as suas linhas (incluindo as de profissionais e a de EXTRAS) e transcrever todos os plantões com o mesmo nível de detalhe e rigor científico que fez para os postos 1, 2, 3 e 4.
+      ATENÇÃO CRÍTICA AOS POSTOS 5 E 6 (MUITO IMPORTANTE - PRIORIDADE MÁXIMA):
+      - O POSTO 5 e o POSTO 6 estão localizados na parte inferior da tabela. 
+      - Você DEVE localizá-los ativamente, ler todas as suas linhas (incluindo as de profissionais e a de EXTRAS) e transcrever todos os plantões com o mesmo nível de detalhe e rigor científico que fez para os postos 1, 2, 3 e 4.
 
       ${staffMappingContext}
 
@@ -86,9 +86,9 @@ app.post('/api/parse-schedule', async (req: any, res: any) => {
       2. O campo "plantoes" deve conter uma string de texto contendo todos os dias que possuem algum código de plantão preenchido na tabela, separados por vírgula no formato "dia:codigo".
          Exemplo: "1:M,2:T,5:N,9:MT,15:P"
       3. Dias sem plantões (célula em branco, "-" ou folga) devem ser totalmente omitidos da string de plantões.
-      4. Sob cada posto (Posto 1, Posto 2, Posto 3, Posto 4, Posto 5), existe uma linha identificada como "EXTRAS". 
+      4. Sob cada posto (Posto 1, Posto 2, Posto 3, Posto 4, Posto 5, Posto 6), existe uma linha identificada como "EXTRAS". 
          Se houver células preenchidas na linha "EXTRAS" de qualquer um dos postos, você DEVE gerar um objeto para ele com:
-         - "nome": "Extra Posto X" (substituindo X pelo número correspondente do posto, ex: "Extra Posto 1", "Extra Posto 5")
+         - "nome": "Extra Posto X" (substituindo X pelo número correspondente do posto, ex: "Extra Posto 1", "Extra Posto 6")
          - "is_extra": true
          - "plantoes": a lista compacta dos plantões daquela linha (ex: "3:N,15:P,20:TN")
       5. Para profissionais regulares, defina "is_extra" como false.

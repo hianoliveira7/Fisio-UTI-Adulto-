@@ -1291,7 +1291,7 @@ export const fetchRealAnalytics = async (month: number, year: number, posto?: st
     const normalize = (val: any) => (val || '').toString().trim().toUpperCase();
     
     // 1. Identificar todos os postos que têm atividade (admissões ou eventos)
-    const activePostos = new Set<string>();
+    const activePostos = new Set<string>(['1', '2', '3', '4', '5', '6']);
     admissionsWithCorrectStatus.forEach(a => {
       const p = normalize(a.posto);
       if (p) activePostos.add(p);
@@ -1835,11 +1835,12 @@ export const fetchLastEvolution = async (id: string) => {
 };
 
 export const fetchLatestPostoEvolutions = async (posto: string) => {
-  // 1. Busca as últimas 200 admissões do posto para garantir que pegamos os ativos e o histórico recente
+  // 1. Busca as admissões ativas primeiro e o histórico recente do posto
   const { data: admissions } = await supabase
     .from('admissions')
     .select('*')
     .eq('posto', posto)
+    .order('is_active', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(200);
 

@@ -634,7 +634,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                   >
                     Global
                   </button>
-                  {['1', '2', '3', '4', '5'].map((p) => (
+                  {['1', '2', '3', '4', '5', '6'].map((p) => (
                     <button 
                       key={p}
                       onClick={() => { setIndicatorType('posto'); setDashPosto(p); }}
@@ -801,11 +801,11 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
                     <select 
                         value={auditFilterPosto} 
-                        onChange={e => setAuditFilterPosto(e.target.value)}
+                        onChange={e => { setAuditFilterPosto(e.target.value); setAuditFilterLeito('todos'); }}
                         className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
                     >
                         <option value="todos">Posto: Todos</option>
-                        {[1, 2, 3, 4, 5].map(p => <option key={p} value={p.toString()}>Posto {p}</option>)}
+                        {[1, 2, 3, 4, 5, 6].map(p => <option key={p} value={p.toString()}>Posto {p}</option>)}
                     </select>
 
                     <select 
@@ -814,9 +814,15 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                         className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
                     >
                         <option value="todos">Leito: Todos</option>
-                        {Array.from({ length: 10 }, (_, i) => i + 1).map(l => (
+                        {auditFilterPosto === 'todos' ? (
+                          Array.from({ length: 60 }, (_, i) => i + 1).map(l => (
                             <option key={l} value={l.toString()}>Leito {l}</option>
-                        ))}
+                          ))
+                        ) : (
+                          Array.from({ length: 10 }, (_, i) => (parseInt(auditFilterPosto) - 1) * 10 + 1 + i).map(l => (
+                            <option key={l} value={l.toString()}>Leito {l}</option>
+                          ))
+                        )}
                     </select>
 
                     <select 

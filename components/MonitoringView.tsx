@@ -216,7 +216,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
     }
   };
 
-  const postos = ["1", "2", "3", "4", "5"];
+  const postos = ["1", "2", "3", "4", "5", "6"];
 
   const getPostoTheme = (posto: string) => {
     const p = parseInt(posto);
@@ -226,6 +226,7 @@ const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {
       case 3: return { color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-900/30', border: 'hover:border-amber-500', active: 'hover:bg-amber-600 hover:border-amber-600', borderLight: 'border-amber-100 dark:border-amber-900', icon: 'text-amber-400' };
       case 4: return { color: 'text-rose-500', bg: 'bg-rose-50 dark:bg-rose-900/30', border: 'hover:border-rose-500', active: 'hover:bg-rose-600 hover:border-rose-600', borderLight: 'border-rose-100 dark:border-rose-900', icon: 'text-rose-400' };
       case 5: return { color: 'text-cyan-500', bg: 'bg-cyan-50 dark:bg-cyan-900/30', border: 'hover:border-cyan-500', active: 'hover:bg-cyan-600 hover:border-cyan-600', borderLight: 'border-cyan-100 dark:border-cyan-900', icon: 'text-cyan-400' };
+      case 6: return { color: 'text-purple-500', bg: 'bg-purple-50 dark:bg-purple-900/30', border: 'hover:border-purple-500', active: 'hover:bg-purple-600 hover:border-purple-600', borderLight: 'border-purple-100 dark:border-purple-900', icon: 'text-purple-400' };
       default: return { color: 'text-indigo-500', bg: 'bg-indigo-50 dark:bg-indigo-900/30', border: 'hover:border-indigo-500', active: 'hover:bg-indigo-600 hover:border-indigo-600', borderLight: 'border-indigo-100 dark:border-indigo-900', icon: 'text-indigo-400' };
     }
   };

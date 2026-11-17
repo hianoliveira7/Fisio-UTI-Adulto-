@@ -380,17 +380,20 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
       const pNum = parseInt(printPosto);
       const startBed = (pNum - 1) * 10 + 1;
       
+      const startBedInt = startBed;
+      const endBedInt = startBed + 9;
+
       const fullPostoData = Array.from({ length: 10 }, (_, i) => {
         const bedNum = String(startBed + i);
-        // Filtra todos os pacientes que passaram por este leito
-        const bedPatients = results.filter(r => String(r.admission.leito) === bedNum);
+        // Apenas pacientes ativos ocupam o leito na passagem de plantão
+        const bedPatients = results.filter(
+          r => String(r.admission.leito) === bedNum && r.admission.is_active === true
+        );
         
-        // Ordena: Ativos primeiro, depois por data de criação decrescente (mais recente)
-        const sorted = bedPatients.sort((a, b) => {
-          if (a.admission.is_active && !b.admission.is_active) return -1;
-          if (!a.admission.is_active && b.admission.is_active) return 1;
-          return new Date(b.admission.created_at).getTime() - new Date(a.admission.created_at).getTime();
-        });
+        // Se houver mais de um ativo por inconsistência, pega o mais recente
+        const sorted = bedPatients.sort((a, b) =>
+          new Date(b.admission.created_at).getTime() - new Date(a.admission.created_at).getTime()
+        );
 
         const existing = sorted[0];
 
@@ -410,12 +413,17 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
         r.admission.id && r.admission.is_active
       ).length;
 
-      const altaCount = fullPostoData.filter(r => 
+      const postoBedResults = results.filter(r => {
+        const bed = parseInt(String(r.admission.leito), 10);
+        return !isNaN(bed) && bed >= startBedInt && bed <= endBedInt;
+      });
+
+      const altaCount = postoBedResults.filter(r => 
         r.evolution?.desfecho_plantao === 'Alta' && 
         new Date(r.evolution.created_at).toLocaleDateString('pt-BR') === today
       ).length;
 
-      const obitoCount = fullPostoData.filter(r => 
+      const obitoCount = postoBedResults.filter(r => 
         r.evolution?.desfecho_plantao === 'Óbito' && 
         new Date(r.evolution.created_at).toLocaleDateString('pt-BR') === today
       ).length;
@@ -934,6 +942,7 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
                             <option value="3">Posto 3</option>
                             <option value="4">Posto 4</option>
                             <option value="5">Posto 5</option>
+                            <option value="6">Posto 6</option>
                           </select>
                         )}
                       </div>
@@ -1620,8 +1629,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
             <h3 className="text-2xl font-display font-bold mb-6 text-slate-800 dark:text-white">Passagem de Plantão</h3>
             <p className="text-sm text-slate-500 mb-8">Selecione o posto para gerar o relatório completo com as observações de todos os turnos do dia.</p>
             
-            <div className="grid grid-cols-5 gap-3 mb-10">
-              {['1', '2', '3', '4', '5'].map(p => (
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 mb-10">
+              {['1', '2', '3', '4', '5', '6'].map(p => (
                 <button 
                   key={p} 
                   onClick={() => setPrintPosto(p)}
