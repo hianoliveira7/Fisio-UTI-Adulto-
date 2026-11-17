@@ -19,6 +19,7 @@ import {
   CareUnitConfig,
   DashboardFilters,
   IndicatorRole,
+  IndicatorShiftType,
 } from '../../types/careIndicators';
 import {
   fetchCareUnits,
@@ -80,6 +81,11 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
   const [shifts, setShifts] = useState<CareIndicatorShift[]>([]);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [editingShift, setEditingShift] = useState<CareIndicatorShift | null>(null);
+  const [redoPreset, setRedoPreset] = useState<{
+    unit_id: string;
+    shift_date: string;
+    shift_type: IndicatorShiftType;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [hasInitializedWorkspace, setHasInitializedWorkspace] = useState(false);
 
@@ -167,6 +173,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
   const openOperationalPage = (target: OperationalPage) => {
     if (target === 'form') {
       setEditingShift(null);
+      setRedoPreset(null);
     }
     setWorkspace('operacional');
     setOperationalPage(target);
@@ -433,6 +440,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
               units={units}
               existingShifts={shifts}
               initialShift={editingShift}
+              initialPreset={redoPreset}
               onSaved={loadModuleData}
               onCancel={() => setOperationalPage('menu')}
               onOpenMyRecords={() => setOperationalPage('my_records')}
@@ -445,7 +453,13 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
               indicatorRole={indicatorRole}
               shifts={shifts}
               onEditShift={(shift) => {
+                setRedoPreset(null);
                 setEditingShift(shift);
+                setOperationalPage('form');
+              }}
+              onRedoShift={(preset) => {
+                setEditingShift(null);
+                setRedoPreset(preset);
                 setOperationalPage('form');
               }}
               onNewShift={() => openOperationalPage('form')}
@@ -577,6 +591,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
           {centralTab === 'faltantes' && canCoordinate && (
             <MissingShiftsAuditView
               currentUser={currentUser}
+              indicatorRole={indicatorRole}
               shifts={shifts}
               units={units}
               externalUnitId={centralFilters.unitId}
@@ -585,6 +600,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
                 typeof centralFilters.month === 'number' ? centralFilters.month : now.getMonth()
               }
               calendarYear={centralFilters.year}
+              onRefresh={loadModuleData}
             />
           )}
 
@@ -602,6 +618,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
           {centralTab === 'reports' && canCoordinate && (
             <IndicatorsReportsView
               currentUser={currentUser}
+              indicatorRole={indicatorRole}
               shifts={shifts}
               units={units}
               externalUnitId={centralFilters.unitId}
@@ -609,6 +626,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
               externalMonth={centralFilters.month}
               externalYear={centralFilters.year}
               externalStatus={centralFilters.status}
+              onRefresh={loadModuleData}
             />
           )}
 

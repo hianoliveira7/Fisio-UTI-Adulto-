@@ -9,6 +9,8 @@ import {
   Eye,
   CheckCircle2,
   User,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
@@ -57,13 +59,16 @@ const MONTH_NAMES = [
 
 const MissingShiftsAuditView: React.FC<Props> = ({
   currentUser,
+  indicatorRole,
   shifts,
   units,
   externalUnitId,
   externalShiftType,
   calendarMonth,
   calendarYear,
+  onRefresh,
 }) => {
+  const isAdmin = indicatorRole === 'ADMINISTRADOR' || currentUser.role === 'admin';
   const now = new Date();
   const activeMonth = calendarMonth !== undefined ? calendarMonth : now.getMonth();
   const activeYear = calendarYear !== undefined ? calendarYear : now.getFullYear();
@@ -76,6 +81,36 @@ const MissingShiftsAuditView: React.FC<Props> = ({
   const [tabMode, setTabMode] = useState<'faltantes' | 'registrados'>('faltantes');
   const [selectedShift, setSelectedShift] = useState<CareIndicatorShift | null>(null);
   const [selectedLogs, setSelectedLogs] = useState<CareIndicatorAuditLog[]>([]);
+  const [deleteModalShift, setDeleteModalShift] = useState<CareIndicatorShift | null>(null);
+  const [isDeletingShift, setIsDeletingShift] = useState(false);
+
+  const handleDeleteShift = async (s?: CareIndicatorShift) => {
+    const target = s || deleteModalShift;
+    if (!target) return;
+    setIsDeletingShift(true);
+    try {
+      await deleteIndicatorShift({
+        shiftId: target.id,
+        audit: {
+          actor_id: currentUser.id,
+          actor_name: currentUser.full_name,
+          actor_role: indicatorRole || 'ADMINISTRADOR',
+          justification: 'Exclusão realizada pelo Administrador na Auditoria de Plantões.',
+        },
+      });
+      setDeleteModalShift(null);
+      setSelectedShift(null);
+      toast.success(
+        `Registro de ${formatBrDate(target.shift_date)} (${target.shift_type} - ${target.unit_name}) do profissional ${target.professional_name} excluído.`
+      );
+      if (onRefresh) await onRefresh();
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao excluir registro.');
+      throw err;
+    } finally {
+      setIsDeletingShift(false);
+    }
+  };
 
   const todayIso = useMemo(() => {
     const d = new Date();
@@ -392,15 +427,28 @@ const MissingShiftsAuditView: React.FC<Props> = ({
                       <td className="px-5 py-3 text-right tabular-nums">
                         {s.respiratory_conducts ?? '—'}
                       </td>
-                      <td className="px-5 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDetails(s)}
-                          className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-100"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          Visualizar
-                        </button>
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDetails(s)}
+                            className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-100"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Visualizar
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteModalShift(s)}
+                              className="h-8 px-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-xs font-bold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5 hover:bg-rose-100 transition-colors"
+                              title="Excluir Registro de Qualquer Usuário (ADM)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                              Excluir
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -415,8 +463,59 @@ const MissingShiftsAuditView: React.FC<Props> = ({
       <ShiftDetailModal
         shift={selectedShift}
         auditLogs={selectedLogs}
+        currentUser={currentUser}
+        indicatorRole={indicatorRole || 'ADMINISTRADOR'}
+        onDeleteShift={handleDeleteShift}
         onClose={() => setSelectedShift(null)}
       />
+
+      {/* Modal de Confirmação de Exclusão pelo Administrador */}
+      {deleteModalShift && (
+        <div className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                  Excluir Registro de Plantão (ADM)
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Profissional: <strong>{deleteModalShift.professional_name}</strong>
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {formatBrDate(deleteModalShift.shift_date)} • Turno {deleteModalShift.shift_type} • {deleteModalShift.unit_name}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+              Como administrador, você pode excluir o registro de qualquer usuário. A vaga deste turno no posto selecionado será liberada para novo preenchimento e a ação será registrada no histórico de auditoria.
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isDeletingShift}
+                onClick={() => setDeleteModalShift(null)}
+                className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingShift}
+                onClick={() => handleDeleteShift()}
+                className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors shadow-sm"
+              >
+                <Trash2 className="w-4 h-4" />
+                {isDeletingShift ? 'Excluindo...' : 'Confirmar Exclusão (ADM)'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

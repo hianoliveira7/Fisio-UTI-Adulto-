@@ -134,6 +134,15 @@ export const saveIndicatorPermission = async (
 // UNIDADES DE TERAPIA INTENSIVA CONFIGURÁVEIS
 // ============================================================================
 
+const ensureDefaultPostosInSupabase = async () => {
+  const { error } = await supabase.from('icu_care_units').upsert(DEFAULT_POSTOS, { onConflict: 'id' });
+  if (error) {
+    // Fallback caso a tabela icu_care_units no Supabase ainda não possua a coluna opcional bed_range
+    const cleanPostos = DEFAULT_POSTOS.map(({ bed_range, ...rest }) => rest);
+    await supabase.from('icu_care_units').upsert(cleanPostos, { onConflict: 'id' });
+  }
+};
+
 export const fetchCareUnits = async (): Promise<CareUnitConfig[]> => {
   const native = await isUsingNativeSupabaseTables();
   if (native) {
@@ -142,16 +151,19 @@ export const fetchCareUnits = async (): Promise<CareUnitConfig[]> => {
       const hasAllPostos =
         data &&
         Array.isArray(data) &&
-        [1, 2, 3, 4, 5, 6].every((n) => data.some((u: any) => u.name === `Posto ${n}`));
+        [1, 2, 3, 4, 5, 6].every((n) => data.some((u: any) => u.id === `posto-${n}` || u.name === `Posto ${n}`));
       if (hasAllPostos && data.length === 6) {
-        return data.map((u: any) => ({
-          ...u,
-          bed_range: u.bed_range || undefined,
-          census_reference_hour: u.census_reference_hour || '08:00',
-          census_consolidation_mode: u.census_consolidation_mode || 'daily_mean',
-        })) as CareUnitConfig[];
+        return data.map((u: any) => {
+          const defaultMatch = DEFAULT_POSTOS.find((dp) => dp.id === u.id || dp.name === u.name);
+          return {
+            ...u,
+            bed_range: u.bed_range || defaultMatch?.bed_range || undefined,
+            census_reference_hour: u.census_reference_hour || '08:00',
+            census_consolidation_mode: u.census_consolidation_mode || 'daily_mean',
+          };
+        }) as CareUnitConfig[];
       }
-      await supabase.from('icu_care_units').upsert(DEFAULT_POSTOS, { onConflict: 'id' });
+      await ensureDefaultPostosInSupabase();
       return DEFAULT_POSTOS;
     }
     if (!isTableMissingError(error)) throw error;
@@ -173,7 +185,7 @@ export const saveCareUnit = async (
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '');
-    const payload = {
+    const payload: Record<string, any> = {
       id,
       name: unit.name.trim(),
       bed_range: unit.bed_range?.trim() || null,
@@ -185,12 +197,24 @@ export const saveCareUnit = async (
       is_active: unit.is_active !== false,
       updated_at: now,
     };
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('icu_care_units')
       .upsert(payload, { onConflict: 'id' })
       .select()
       .single();
-    if (!error) {
+
+    if (error && String(error.code) === 'PGRST204') {
+      const { bed_range, ...cleanPayload } = payload;
+      const retry = await supabase
+        .from('icu_care_units')
+        .upsert(cleanPayload, { onConflict: 'id' })
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (!error && data) {
       await supabase.from('icu_indicator_audit_logs').insert([
         {
           shift_id: null,
@@ -201,7 +225,10 @@ export const saveCareUnit = async (
           details: `Posto "${payload.name}" atualizado (${payload.bed_count} leitos operacionais, ref: ${payload.census_reference_shift} ${payload.census_reference_hour}, modo: ${payload.census_consolidation_mode}, ${payload.is_active ? 'Ativo' : 'Inativo'}).`,
         },
       ]);
-      return data as CareUnitConfig;
+      return {
+        ...data,
+        bed_range: data.bed_range || unit.bed_range || undefined,
+      } as CareUnitConfig;
     }
     if (!isTableMissingError(error)) throw error;
     useServerFallbackCache = true;
@@ -301,6 +328,22 @@ export const saveIndicatorShift = async (params: {
   const native = await isUsingNativeSupabaseTables();
   if (native) {
     const now = new Date().toISOString();
+
+    // Garante que o Posto selecionado exista na tabela icu_care_units para nunca violar a FK icu_indicator_shifts_unit_id_fkey
+    const unitFallback = DEFAULT_POSTOS.find((p) => p.id === params.shift.unit_id) || {
+      id: params.shift.unit_id,
+      name: params.shift.unit_name || 'Posto 1',
+      bed_count: 10,
+      census_reference_shift: 'Manhã' as const,
+      census_reference_hour: '08:00',
+      census_consolidation_mode: 'daily_mean' as const,
+      is_active: true,
+      created_at: now,
+      updated_at: now,
+    };
+    const { bed_range: _br, ...cleanUnitRecord } = unitFallback as any;
+    await supabase.from('icu_care_units').upsert([cleanUnitRecord], { onConflict: 'id' });
+
     const dup = await checkDuplicateShift({
       professionalId: params.shift.professional_id,
       unitId: params.shift.unit_id,

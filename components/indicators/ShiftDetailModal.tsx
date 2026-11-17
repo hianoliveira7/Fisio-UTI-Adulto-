@@ -14,6 +14,7 @@ import {
   CareIndicatorAuditLog,
   CareIndicatorShift,
   INDICATOR_FIELDS,
+  IndicatorRole,
 } from '../../types/careIndicators';
 import { formatBrDate, formatBrDateTime } from '../../services/careIndicatorsApi';
 

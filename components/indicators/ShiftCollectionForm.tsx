@@ -18,6 +18,7 @@ import {
   FileCheck2,
   CopyCheck,
   Sparkles,
+  RotateCcw,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
@@ -33,6 +34,7 @@ import {
 } from '../../types/careIndicators';
 import {
   checkDuplicateShift,
+  deleteIndicatorShift,
   formatBrDate,
   getMissingMetricFields,
   saveIndicatorShift,
@@ -46,6 +48,7 @@ interface Props {
   units: CareUnitConfig[];
   existingShifts?: CareIndicatorShift[];
   initialShift?: CareIndicatorShift | null;
+  initialPreset?: { unit_id: string; shift_date: string; shift_type: IndicatorShiftType } | null;
   onSaved: () => Promise<void> | void;
   onCancel: () => void;
   onOpenMyRecords: () => void;
@@ -87,6 +90,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
   units,
   existingShifts = [],
   initialShift,
+  initialPreset,
   onSaved,
   onCancel,
   onOpenMyRecords,
@@ -102,12 +106,14 @@ const ShiftCollectionForm: React.FC<Props> = ({
   const [editingStatus, setEditingStatus] = useState<CareIndicatorShift['status']>(
     initialShift?.status || 'RASCUNHO'
   );
-  const [shiftDate, setShiftDate] = useState<string>(initialShift?.shift_date || getTodayIso());
+  const [shiftDate, setShiftDate] = useState<string>(
+    initialShift?.shift_date || initialPreset?.shift_date || getTodayIso()
+  );
   const [unitId, setUnitId] = useState<string>(
-    initialShift?.unit_id || activeUnits[0]?.id || units[0]?.id || 'posto-1'
+    initialShift?.unit_id || initialPreset?.unit_id || activeUnits[0]?.id || units[0]?.id || 'posto-1'
   );
   const [shiftType, setShiftType] = useState<IndicatorShiftType>(
-    initialShift?.shift_type || detectDefaultShiftByClock()
+    initialShift?.shift_type || initialPreset?.shift_type || detectDefaultShiftByClock()
   );
 
   const [metrics, setMetrics] = useState<IndicatorNumericMetrics>(() => {
@@ -743,23 +749,53 @@ const ShiftCollectionForm: React.FC<Props> = ({
                   </p>
                 </div>
               </div>
-              {['RASCUNHO', 'DEVOLVIDO_CORRECAO'].includes(duplicateShift.status) ? (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {['RASCUNHO', 'DEVOLVIDO_CORRECAO'].includes(duplicateShift.status) && (
+                  <button
+                    type="button"
+                    onClick={() => loadExistingForEdit(duplicateShift)}
+                    className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+                  >
+                    Abrir Registro Existente
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => loadExistingForEdit(duplicateShift)}
-                  className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0"
+                  disabled={isSaving}
+                  onClick={async () => {
+                    try {
+                      setIsSaving(true);
+                      await deleteIndicatorShift({
+                        shiftId: duplicateShift.id,
+                        audit: {
+                          actor_id: currentUser.id,
+                          actor_name: currentUser.full_name,
+                          actor_role: indicatorRole,
+                          justification: 'Excluído pelo profissional na tela de registro para refazimento.',
+                        },
+                      });
+                      setDuplicateShift(null);
+                      await onSaved();
+                      toast.success('Registro anterior excluído! Você já pode refazer o plantão.');
+                    } catch (err: any) {
+                      toast.error(err?.message || 'Erro ao excluir registro anterior.');
+                    } finally {
+                      setIsSaving(false);
+                    }
+                  }}
+                  className="h-11 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
                 >
-                  Abrir Registro Existente
+                  <RotateCcw className="w-4 h-4" />
+                  Excluir e Refazer Agora
                 </button>
-              ) : (
                 <button
                   type="button"
                   onClick={onOpenMyRecords}
-                  className="h-11 px-4 rounded-xl border border-rose-300 bg-white text-rose-700 text-xs font-bold shrink-0 hover:bg-rose-100"
+                  className="h-11 px-4 rounded-xl border border-rose-300 bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-100"
                 >
-                  Consultar em Meus Registros
+                  Meus Registros
                 </button>
-              )}
+              </div>
             </div>
           )}
         </div>
