@@ -45,7 +45,7 @@ export const exportIndicatorsToExcel = (
     ['INDICADORES ASSISTENCIAIS — FISIOTERAPIA UTI'],
     [meta.reportTitle],
     ['Tipo de Relatório', meta.reportTypeLabel],
-    ['Unidade', meta.unitLabel],
+    ['Posto(s) / Setor', meta.unitLabel],
     ['Período', meta.periodLabel],
     ['Registros Consolidados (Oficiais)', meta.totalRecords],
     ['Data de Geração', meta.generatedAt],
@@ -86,11 +86,64 @@ export const exportIndicatorsToExcel = (
   wsSummary['!cols'] = [{ wch: 46 }, { wch: 18 }, { wch: 42 }, { wch: 56 }];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumo Gerencial');
 
-  // Aba 2: Consolidação Diária (Manhã | Noite | Consolidado do Dia)
+  // Aba 2: Comparativo entre Postos
+  if (summary.postoComparison.length > 0) {
+    const postoRows: any[][] = [
+      ['COMPARATIVO ENTRE POSTOS — FISIOTERAPIA UTI'],
+      [`Período: ${meta.periodLabel}`],
+      [],
+      [
+        'Posto',
+        'Leitos Oper.',
+        'Plantões (Reg/Esp)',
+        'Média Internados/dia',
+        'Média VM/dia',
+        'Taxa Ocupação',
+        'Utilização VM',
+        'Condutas Resp.',
+        'Sucesso TRE',
+        'Reintub. < 48h',
+        'Retorno TQT < 72h',
+        'Cobertura Mobilização',
+      ],
+      ...summary.postoComparison.map((p) => [
+        p.unitName,
+        p.bedCount,
+        `${p.shiftsRecorded} / ${p.expectedShifts}`,
+        p.avgDailyHospitalized !== null ? Number(p.avgDailyHospitalized.toFixed(1)) : 'Não aplicável',
+        p.avgDailyMv !== null ? Number(p.avgDailyMv.toFixed(1)) : 'Não aplicável',
+        formatRate(p.occupancyRate),
+        formatRate(p.mvUtilizationRate),
+        p.totalRespiratoryConducts,
+        formatRate(p.sbtSuccessRate),
+        formatRate(p.reintubationRate),
+        formatRate(p.tqtReturnMvRate),
+        formatRate(p.mobilizationCoverageRate),
+      ]),
+    ];
+    const wsPosto = XLSX.utils.aoa_to_sheet(postoRows);
+    wsPosto['!cols'] = [
+      { wch: 18 },
+      { wch: 12 },
+      { wch: 18 },
+      { wch: 18 },
+      { wch: 14 },
+      { wch: 15 },
+      { wch: 15 },
+      { wch: 15 },
+      { wch: 14 },
+      { wch: 16 },
+      { wch: 18 },
+      { wch: 20 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsPosto, 'Comparativo por Posto');
+  }
+
+  // Aba 3: Consolidação Diária (Manhã | Noite | Consolidado do Dia)
   const dailyRows: any[][] = [
     ['CONSOLIDAÇÃO DIÁRIA (MANHÃ, NOITE E CONSOLIDADO DO DIA SEM DUPLA CONTAGEM)'],
     [],
-    ['Data', 'Unidade', 'Manhã Internados', 'Noite Internados', 'Censo Consolidado Internados', 'Censo Consolidado VM', 'Condutas Dia', 'Extubações Dia', 'Mobilizados Dia'],
+    ['Data', 'Posto', 'Manhã Internados', 'Noite Internados', 'Censo Consolidado Internados', 'Censo Consolidado VM', 'Condutas Dia', 'Extubações Dia', 'Mobilizados Dia'],
     ...summary.dailyConsolidation.map((d) => [
       formatBrDate(d.date),
       d.unitName,
@@ -104,13 +157,13 @@ export const exportIndicatorsToExcel = (
     ]),
   ];
   const wsDaily = XLSX.utils.aoa_to_sheet(dailyRows);
-  wsDaily['!cols'] = [{ wch: 14 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 24 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 16 }];
+  wsDaily['!cols'] = [{ wch: 14 }, { wch: 22 }, { wch: 18 }, { wch: 18 }, { wch: 24 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 16 }];
   XLSX.utils.book_append_sheet(wb, wsDaily, 'Consolidado Diário');
 
-  // Aba 3: Indicadores por Categoria
+  // Aba 4: Indicadores por Categoria
   const categoryRows: any[][] = [
     ['CONSOLIDADO POR CATEGORIA DA PLANILHA ASSISTENCIAL'],
-    [`Unidade: ${meta.unitLabel} | Período: ${meta.periodLabel}`],
+    [`Posto: ${meta.unitLabel} | Período: ${meta.periodLabel}`],
     [],
     ['Categoria', 'Indicador', 'Natureza', 'Soma nos Plantões Filtrados', 'Média por Plantão'],
   ];
@@ -135,7 +188,7 @@ export const exportIndicatorsToExcel = (
   const headerCols = [
     'Data',
     'Turno',
-    'Unidade',
+    'Posto',
     'Profissional',
     'Situação',
     'Horário de Envio',
@@ -186,7 +239,7 @@ export const exportIndicatorsToPdf = (
   // Metadados
   doc.setTextColor(30, 41, 59);
   doc.setFontSize(9);
-  doc.text(`Unidade: ${meta.unitLabel}`, 14, 31);
+  doc.text(`Posto: ${meta.unitLabel}`, 14, 31);
   doc.text(`Período: ${meta.periodLabel}`, 115, 31);
   doc.text(`Registros consolidados: ${meta.totalRecords}`, 215, 31);
   doc.text(`Gerado em: ${meta.generatedAt}`, 14, 36.5);
@@ -217,6 +270,45 @@ export const exportIndicatorsToPdf = (
     styles: { fontSize: 7.8, cellPadding: 1.8 },
     columnStyles: { 1: { halign: 'center', fontStyle: 'bold', cellWidth: 42 } },
   });
+
+  if (summary.postoComparison.length > 1) {
+    doc.addPage('a4', 'landscape');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
+    doc.text('Comparativo entre Postos — Fisioterapia UTI', 14, 14);
+
+    autoTable(doc, {
+      startY: 18,
+      head: [[
+        'Posto',
+        'Leitos',
+        'Plantões',
+        'Média Int.',
+        'Média VM',
+        'Ocupação',
+        'Sucesso TRE',
+        'Reintub. <48h',
+        'Cobertura Mob.',
+        'Condutas Resp.',
+      ]],
+      body: summary.postoComparison.map((p) => [
+        p.unitName,
+        String(p.bedCount),
+        `${p.shiftsRecorded}/${p.expectedShifts}`,
+        formatDecimal(p.avgDailyHospitalized),
+        formatDecimal(p.avgDailyMv),
+        formatRate(p.occupancyRate),
+        formatRate(p.sbtSuccessRate),
+        formatRate(p.reintubationRate),
+        formatRate(p.mobilizationCoverageRate),
+        String(p.totalRespiratoryConducts),
+      ]),
+      theme: 'grid',
+      headStyles: { fillColor: [37, 99, 235], fontSize: 8 },
+      styles: { fontSize: 7.8, cellPadding: 1.8 },
+    });
+  }
 
   // Nova página: Consolidado por Categoria
   doc.addPage('a4', 'landscape');

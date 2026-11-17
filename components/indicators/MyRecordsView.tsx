@@ -127,7 +127,7 @@ const MyRecordsView: React.FC<Props> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar por data, turno ou unidade..."
+              placeholder="Buscar por data, turno ou posto..."
               className="h-11 pl-9 pr-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 outline-none focus:border-blue-600 w-60"
             />
           </div>

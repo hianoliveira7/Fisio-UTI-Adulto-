@@ -9,11 +9,13 @@ import {
   DailyConsolidationRow,
   DailyShiftSnapshotView,
   DashboardFilters,
+  DEFAULT_POSTOS,
   INDICATOR_FIELDS,
   IndicatorNumericMetrics,
   IndicatorPermissionEntry,
   IndicatorRole,
   IndicatorShiftType,
+  PostoComparisonItem,
   ValidationRuleIssue,
 } from '../types/careIndicators';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
@@ -137,24 +139,20 @@ export const fetchCareUnits = async (): Promise<CareUnitConfig[]> => {
   if (native) {
     const { data, error } = await supabase.from('icu_care_units').select('*').order('name');
     if (!error) {
-      if (data && data.length > 0) {
+      const hasAllPostos =
+        data &&
+        Array.isArray(data) &&
+        [1, 2, 3, 4, 5, 6].every((n) => data.some((u: any) => u.name === `Posto ${n}`));
+      if (hasAllPostos && data.length === 6) {
         return data.map((u: any) => ({
           ...u,
+          bed_range: u.bed_range || undefined,
           census_reference_hour: u.census_reference_hour || '08:00',
           census_consolidation_mode: u.census_consolidation_mode || 'daily_mean',
         })) as CareUnitConfig[];
       }
-      const defaultUnit: CareUnitConfig = {
-        id: 'uti-adulto-geral',
-        name: 'Unidade de Terapia Intensiva',
-        bed_count: 60,
-        census_reference_shift: 'Manhã',
-        census_reference_hour: '08:00',
-        census_consolidation_mode: 'daily_mean',
-        is_active: true,
-      };
-      await supabase.from('icu_care_units').upsert([defaultUnit]);
-      return [defaultUnit];
+      await supabase.from('icu_care_units').upsert(DEFAULT_POSTOS, { onConflict: 'id' });
+      return DEFAULT_POSTOS;
     }
     if (!isTableMissingError(error)) throw error;
     useServerFallbackCache = true;
@@ -178,6 +176,7 @@ export const saveCareUnit = async (
     const payload = {
       id,
       name: unit.name.trim(),
+      bed_range: unit.bed_range?.trim() || null,
       bed_count: Math.max(0, Number(unit.bed_count ?? 0) || 0),
       census_reference_shift: unit.census_reference_shift === 'Noite' ? 'Noite' : 'Manhã',
       census_reference_hour: String(unit.census_reference_hour || '08:00').trim(),
@@ -199,7 +198,7 @@ export const saveCareUnit = async (
           actor_id: actor.id,
           actor_name: actor.name,
           actor_role: actor.role,
-          details: `Unidade "${payload.name}" atualizada (${payload.bed_count} leitos operacionais, ref: ${payload.census_reference_shift} ${payload.census_reference_hour}, modo: ${payload.census_consolidation_mode}, ${payload.is_active ? 'Ativa' : 'Inativa'}).`,
+          details: `Posto "${payload.name}" atualizado (${payload.bed_count} leitos operacionais, ref: ${payload.census_reference_shift} ${payload.census_reference_hour}, modo: ${payload.census_consolidation_mode}, ${payload.is_active ? 'Ativo' : 'Inativo'}).`,
         },
       ]);
       return data as CareUnitConfig;
@@ -1081,7 +1080,95 @@ export const computeIndicatorSummary = (
     };
   });
 
-  // 13. Diagnóstico do Controle de Qualidade (Seção 8)
+  // 13. Comparativo entre Postos (calculado no recorte de data/turno/situação para todos os Postos)
+  const allPostoShifts = filterIndicatorShifts(dedupedAll, {
+    ...filters,
+    unitId: 'ALL',
+  }).filter((s) => (filters.status === 'RASCUNHO' ? true : s.status !== 'RASCUNHO'));
+
+  const postoEntries = new Map<string, CareUnitConfig>();
+  units.forEach((u) => {
+    if (u.is_active || allPostoShifts.some((s) => s.unit_id === u.id)) {
+      postoEntries.set(u.id, u);
+    }
+  });
+  allPostoShifts.forEach((s) => {
+    if (!postoEntries.has(s.unit_id)) {
+      postoEntries.set(s.unit_id, {
+        id: s.unit_id,
+        name: s.unit_name || s.unit_id,
+        bed_count: 10,
+        census_reference_shift: 'Manhã',
+        census_reference_hour: '08:00',
+        census_consolidation_mode: 'daily_mean',
+        is_active: true,
+      });
+    }
+  });
+
+  const postoComparison: PostoComparisonItem[] = Array.from(postoEntries.values())
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }))
+    .map((u) => {
+      const pShifts = allPostoShifts.filter((s) => s.unit_id === u.id);
+      const byDay = new Map<string, CareIndicatorShift[]>();
+      pShifts.forEach((s) => {
+        if (!byDay.has(s.shift_date)) byDay.set(s.shift_date, []);
+        byDay.get(s.shift_date)!.push(s);
+      });
+
+      let pHospSum = 0;
+      let pHospDays = 0;
+      let pMvSum = 0;
+      let pMvDays = 0;
+      let pBedDays = 0;
+
+      byDay.forEach((dayList) => {
+        const hVal = resolveDailyCensusMetricValue(dayList, 'patients_hospitalized', u, filters.shiftType);
+        const mvVal = resolveDailyCensusMetricValue(dayList, 'patients_on_mv', u, filters.shiftType);
+        if (hVal !== null) {
+          pHospSum += hVal;
+          pHospDays += 1;
+          if (u.bed_count > 0) pBedDays += u.bed_count;
+        }
+        if (mvVal !== null) {
+          pMvSum += mvVal;
+          pMvDays += 1;
+        }
+      });
+
+      const pSbtPerf = sumShiftKey(pShifts, 'patients_sbt_performed');
+      const pSbtFail = sumShiftKey(pShifts, 'patients_sbt_failed');
+      const pElig48 = sumShiftKey(pShifts, 'eligible_extubations_48h_completed');
+      const pReint48 = sumShiftKey(pShifts, 'reintubations_under_48h');
+      const pTqt72 = sumShiftKey(pShifts, 'tqt_weanings_72h_completed');
+      const pTqtRet72 = sumShiftKey(pShifts, 'tqt_returned_mv_under_72h');
+      const pMobInd = sumShiftKey(pShifts, 'mobilization_indicated');
+      const pMobOut = sumShiftKey(pShifts, 'mobilized_out_of_bed');
+
+      return {
+        unitId: u.id,
+        unitName: u.name,
+        bedRange: u.bed_range,
+        bedCount: u.bed_count,
+        shiftsRecorded: pShifts.length,
+        expectedShifts: daysInPeriod * shiftFactor,
+        censusDaysCount: pHospDays,
+        avgDailyHospitalized: pHospDays > 0 ? pHospSum / pHospDays : null,
+        avgDailyMv: pMvDays > 0 ? pMvSum / pMvDays : null,
+        occupancyRate: pBedDays > 0 && pHospDays > 0 ? (pHospSum / pBedDays) * 100 : null,
+        mvUtilizationRate: pHospSum > 0 && pMvDays > 0 ? (pMvSum / pHospSum) * 100 : null,
+        totalRespiratoryConducts: sumShiftKey(pShifts, 'respiratory_conducts'),
+        sbtPerformed: pSbtPerf,
+        sbtSuccessRate: pSbtPerf > 0 ? (Math.max(0, pSbtPerf - pSbtFail) / pSbtPerf) * 100 : null,
+        reintubationRate: pElig48 > 0 ? (pReint48 / pElig48) * 100 : null,
+        tqtReturnMvRate: pTqt72 > 0 ? (pTqtRet72 / pTqt72) * 100 : null,
+        mobilizationIndicated: pMobInd,
+        mobilizedOutOfBed: pMobOut,
+        mobilizationCoverageRate: pMobInd > 0 ? (pMobOut / pMobInd) * 100 : null,
+      };
+    });
+
+  // 14. Diagnóstico do Controle de Qualidade (Seção 8)
   const denominators = {
     occupancy: {
       num: Number(patientDays.toFixed(1)),
@@ -1184,6 +1271,7 @@ export const computeIndicatorSummary = (
     dailySeries,
     shiftComparison,
     monthlySeries,
+    postoComparison,
     qualityControl: {
       officialOnlyEnforced: filters.status === 'APROVADO',
       excludedPendingOrReturnedCount: awaitingValidationCount + returnedForCorrectionCount,

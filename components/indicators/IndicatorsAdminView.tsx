@@ -3,13 +3,8 @@ import {
   Building2,
   Users,
   FileClock,
-  Database,
-  Plus,
   Save,
-  Copy,
   RefreshCw,
-  CheckCircle2,
-  AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
@@ -23,13 +18,10 @@ import {
   fetchIndicatorAuditLogs,
   fetchIndicatorPermissions,
   formatBrDateTime,
-  isUsingNativeSupabaseTables,
-  resetStorageDetection,
   saveCareUnit,
   saveIndicatorPermission,
 } from '../../services/careIndicatorsApi';
 import { fetchProfiles } from '../../services/api';
-import sqlMigrationText from '../../supabase_care_indicators.sql?raw';
 
 interface Props {
   currentUser: UserProfile;
@@ -44,19 +36,12 @@ const IndicatorsAdminView: React.FC<Props> = ({
   units,
   onUnitsChanged,
 }) => {
-  const [tab, setTab] = useState<'units' | 'permissions' | 'audit' | 'database'>('units');
+  const [tab, setTab] = useState<'units' | 'permissions' | 'audit'>('units');
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [permissions, setPermissions] = useState<IndicatorPermissionEntry[]>([]);
   const [auditLogs, setAuditLogs] = useState<CareIndicatorAuditLog[]>([]);
-  const [isNativeDb, setIsNativeDb] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Unit form state
-  const [newUnitName, setNewUnitName] = useState('');
-  const [newUnitBeds, setNewUnitBeds] = useState(20);
-  const [newUnitRefShift, setNewUnitRefShift] = useState<'Manhã' | 'Noite'>('Manhã');
-  const [newUnitRefHour, setNewUnitRefHour] = useState('08:00');
-  const [newUnitMode, setNewUnitMode] = useState<'daily_mean' | 'reference_shift'>('daily_mean');
   const [editingUnits, setEditingUnits] = useState<Record<string, CareUnitConfig>>({});
 
   useEffect(() => {
@@ -70,16 +55,14 @@ const IndicatorsAdminView: React.FC<Props> = ({
   const loadAdminData = async () => {
     setIsLoading(true);
     try {
-      const [profs, perms, logs, native] = await Promise.all([
+      const [profs, perms, logs] = await Promise.all([
         fetchProfiles(),
         fetchIndicatorPermissions(),
         fetchIndicatorAuditLogs(),
-        isUsingNativeSupabaseTables(),
       ]);
       setProfiles(profs);
       setPermissions(perms);
       setAuditLogs(logs);
-      setIsNativeDb(native);
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao carregar dados administrativos.');
     } finally {
@@ -93,40 +76,14 @@ const IndicatorsAdminView: React.FC<Props> = ({
 
   const actor = { id: currentUser.id, name: currentUser.full_name, role: indicatorRole };
 
-  const handleCreateUnit = async () => {
-    if (!newUnitName.trim()) {
-      toast.error('Informe o nome da unidade.');
-      return;
-    }
-    try {
-      await saveCareUnit(
-        {
-          name: newUnitName.trim(),
-          bed_count: Math.max(0, Number(newUnitBeds) || 0),
-          census_reference_shift: newUnitRefShift,
-          census_reference_hour: newUnitRefHour || '08:00',
-          census_consolidation_mode: newUnitMode,
-          is_active: true,
-        },
-        actor
-      );
-      setNewUnitName('');
-      toast.success('Unidade adicionada com sucesso.');
-      await onUnitsChanged();
-      await loadAdminData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Erro ao salvar unidade.');
-    }
-  };
-
   const handleSaveUnit = async (u: CareUnitConfig) => {
     try {
       await saveCareUnit(u, actor);
-      toast.success(`Unidade "${u.name}" atualizada.`);
+      toast.success(`Posto "${u.name}" atualizado.`);
       await onUnitsChanged();
       await loadAdminData();
     } catch (err: any) {
-      toast.error(err?.message || 'Erro ao atualizar unidade.');
+      toast.error(err?.message || 'Erro ao atualizar posto.');
     }
   };
 
@@ -137,27 +94,6 @@ const IndicatorsAdminView: React.FC<Props> = ({
       await loadAdminData();
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao salvar permissão.');
-    }
-  };
-
-  const handleCopySql = async () => {
-    try {
-      await navigator.clipboard.writeText(sqlMigrationText);
-      toast.success('Script SQL copiado para a área de transferência.');
-    } catch {
-      toast.error('Não foi possível copiar automaticamente.');
-    }
-  };
-
-  const handleRecheckDb = async () => {
-    resetStorageDetection();
-    const native = await isUsingNativeSupabaseTables();
-    setIsNativeDb(native);
-    if (native) {
-      toast.success('Tabelas nativas do Supabase detectadas e ativas!');
-      await onUnitsChanged();
-    } else {
-      toast.info('Tabelas nativas ainda não encontradas no Supabase; utilizando persistência via servidor API.');
     }
   };
 
@@ -173,19 +109,18 @@ const IndicatorsAdminView: React.FC<Props> = ({
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-4 shadow-xs">
         <div>
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-            Administração e Auditoria do Módulo
+            Gestão dos Postos e Equipe — Fisioterapia UTI
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Configure unidades e leitos, gerencie permissões da equipe e consulte o histórico de auditoria.
+            Os 6 Postos da UTI (Posto 1 a 6) já estão configurados no sistema. Gerencie parâmetros, permissões e auditoria.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           {[
-            { id: 'units', label: 'Unidades e Leitos', icon: Building2 },
-            { id: 'permissions', label: 'Permissões', icon: Users },
-            { id: 'audit', label: 'Auditoria', icon: FileClock },
-            { id: 'database', label: 'Banco Supabase', icon: Database },
+            { id: 'units', label: 'Postos e Leitos (1 a 6)', icon: Building2 },
+            { id: 'permissions', label: 'Permissões da Equipe', icon: Users },
+            { id: 'audit', label: 'Auditoria de Ações', icon: FileClock },
           ].map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -208,84 +143,16 @@ const IndicatorsAdminView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Tab 1: Unidades e Leitos */}
+      {/* Tab 1: Postos e Leitos (1 a 6) */}
       {tab === 'units' && (
-        <div className="space-y-5">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
-              Cadastrar Nova Unidade & Parâmetros de Ocupação
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-              <div className="lg:col-span-2">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                  Nome da Unidade
-                </label>
-                <input
-                  type="text"
-                  value={newUnitName}
-                  onChange={(e) => setNewUnitName(e.target.value)}
-                  placeholder="Ex: UTI Adulto — Posto 1 a 6"
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                  Leitos Operacionais
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={newUnitBeds}
-                  onChange={(e) => setNewUnitBeds(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                  Turno de Referência
-                </label>
-                <select
-                  value={newUnitRefShift}
-                  onChange={(e) => setNewUnitRefShift(e.target.value as any)}
-                  className="w-full h-11 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                >
-                  <option value="Manhã">Manhã</option>
-                  <option value="Noite">Noite</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                  Horário Ref. Censo
-                </label>
-                <input
-                  type="time"
-                  value={newUnitRefHour}
-                  onChange={(e) => setNewUnitRefHour(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                  Consolidação Diária
-                </label>
-                <select
-                  value={newUnitMode}
-                  onChange={(e) => setNewUnitMode(e.target.value as any)}
-                  className="w-full h-11 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                >
-                  <option value="daily_mean">Média Manhã/Noite</option>
-                  <option value="reference_shift">Turno de Referência</option>
-                </select>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleCreateUnit}
-              className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-2"
-            >
-              <Plus className="w-4 h-4" />
-              Adicionar Unidade
-            </button>
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/20 p-4 flex items-center justify-between gap-4 text-xs">
+            <span className="font-semibold text-blue-800 dark:text-blue-200">
+              O sistema possui 6 Postos fixos da UTI (Leitos 01 a 60). Cada posto possui 10 leitos operacionais.
+            </span>
+            <span className="font-extrabold text-blue-700 dark:text-blue-300 tabular-nums shrink-0">
+              {units.length} Postos • 60 Leitos
+            </span>
           </div>
 
           <div className="space-y-3">
@@ -294,26 +161,33 @@ const IndicatorsAdminView: React.FC<Props> = ({
               return (
                 <div
                   key={u.id}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-end"
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end"
                 >
-                  <div className="lg:col-span-3">
-                    <label className="text-xs font-semibold text-slate-500 block mb-1">Unidade</label>
+                  <div className="lg:col-span-2">
+                    <label className="text-xs font-semibold text-slate-500 block mb-1">Posto</label>
                     <input
                       type="text"
+                      disabled
                       value={draft.name}
-                      onChange={(e) =>
-                        setEditingUnits((prev) => ({
-                          ...prev,
-                          [u.id]: { ...draft, name: e.target.value },
-                        }))
-                      }
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
+                      className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-sm font-bold text-slate-700 dark:text-slate-300 cursor-not-allowed"
                     />
                   </div>
                   <div className="lg:col-span-2">
-                    <label className="text-xs font-semibold text-slate-500 block mb-1">
-                      Leitos Operacionais
-                    </label>
+                    <label className="text-xs font-semibold text-slate-500 block mb-1">Faixa de Leitos</label>
+                    <input
+                      type="text"
+                      value={draft.bed_range || ''}
+                      onChange={(e) =>
+                        setEditingUnits((prev) => ({
+                          ...prev,
+                          [u.id]: { ...draft, bed_range: e.target.value },
+                        }))
+                      }
+                      className="w-full h-11 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold"
+                    />
+                  </div>
+                  <div className="lg:col-span-1">
+                    <label className="text-xs font-semibold text-slate-500 block mb-1">Leitos</label>
                     <input
                       type="number"
                       min={0}
@@ -324,7 +198,7 @@ const IndicatorsAdminView: React.FC<Props> = ({
                           [u.id]: { ...draft, bed_count: Math.max(0, Number(e.target.value) || 0) },
                         }))
                       }
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-bold tabular-nums"
+                      className="w-full h-11 px-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-bold tabular-nums"
                     />
                   </div>
                   <div className="lg:col-span-2">
@@ -373,31 +247,14 @@ const IndicatorsAdminView: React.FC<Props> = ({
                       <option value="reference_shift">Turno de Referência</option>
                     </select>
                   </div>
-                  <div className="lg:col-span-1">
-                    <label className="text-xs font-semibold text-slate-500 block mb-1">Status</label>
-                    <select
-                      value={draft.is_active ? 'active' : 'inactive'}
-                      onChange={(e) =>
-                        setEditingUnits((prev) => ({
-                          ...prev,
-                          [u.id]: { ...draft, is_active: e.target.value === 'active' },
-                        }))
-                      }
-                      className="w-full h-11 px-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold"
-                    >
-                      <option value="active">Ativa</option>
-                      <option value="inactive">Inativa</option>
-                    </select>
-                  </div>
-                  <div className="lg:col-span-1 flex justify-end">
+                  <div className="lg:col-span-2 flex justify-end">
                     <button
                       type="button"
                       onClick={() => handleSaveUnit(draft)}
                       className="w-full h-11 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                      title="Salvar configurações da unidade"
                     >
                       <Save className="w-4 h-4" />
-                      Salvar
+                      Salvar Posto
                     </button>
                   </div>
                 </div>
@@ -415,7 +272,7 @@ const IndicatorsAdminView: React.FC<Props> = ({
               Perfis de Acesso ao Módulo de Indicadores
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Fisioterapeuta (coleta e próprios registros), Coordenador (dashboard, validação e relatórios) ou Administrador (acesso completo).
+              Fisioterapeuta (coleta e próprios registros) ou Administrador / Coordenador (dashboard, relatórios e auditoria).
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -462,7 +319,7 @@ const IndicatorsAdminView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Tab 3: Histórico Completo de Auditoria */}
+      {/* Tab 3: Auditoria */}
       {tab === 'audit' && (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
@@ -471,7 +328,7 @@ const IndicatorsAdminView: React.FC<Props> = ({
                 Histórico de Auditoria ({auditLogs.length})
               </h3>
               <p className="text-xs text-slate-500">
-                Rastreabilidade completa de envios, aprovações, devoluções e alterações administrativas.
+                Rastreabilidade de envios, edições e alterações de parâmetros.
               </p>
             </div>
             <button
@@ -505,64 +362,10 @@ const IndicatorsAdminView: React.FC<Props> = ({
                     <span className="text-slate-500 tabular-nums">{formatBrDateTime(log.created_at)}</span>
                   </div>
                   <p className="text-slate-600 dark:text-slate-300">{log.details}</p>
-                  {log.justification && (
-                    <p className="text-rose-600 dark:text-rose-400 font-semibold">
-                      Justificativa: {log.justification}
-                    </p>
-                  )}
                 </div>
               ))}
             </div>
           )}
-        </div>
-      )}
-
-      {/* Tab 4: Banco de Dados Supabase */}
-      {tab === 'database' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              {isNativeDb ? (
-                <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-6 h-6 text-amber-500 shrink-0" />
-              )}
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {isNativeDb
-                    ? 'Tabelas Nativas do Supabase Ativas'
-                    : 'Modo Persistência API Server-Side (Tabelas Supabase Pendentes)'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {isNativeDb
-                    ? 'Os registros estão sendo gravados diretamente nas tabelas PostgreSQL do Supabase.'
-                    : 'Os dados estão sendo salvos de forma persistente no servidor Express (/api/care-indicators). Execute o script SQL abaixo no SQL Editor do Supabase para ativar as tabelas nativas com RLS.'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopySql}
-                className="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                Copiar SQL
-              </button>
-              <button
-                type="button"
-                onClick={handleRecheckDb}
-                className="h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Reverificar
-              </button>
-            </div>
-          </div>
-
-          <pre className="p-4 rounded-xl bg-slate-950 text-slate-200 text-xs overflow-x-auto max-h-80 leading-relaxed font-mono">
-            {sqlMigrationText}
-          </pre>
         </div>
       )}
     </div>

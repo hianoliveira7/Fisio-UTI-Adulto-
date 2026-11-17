@@ -4,11 +4,12 @@
 -- persistência relacional nativa com controle de unicidade e auditoria.
 -- ============================================================================
 
--- 1. Unidades de Terapia Intensiva configuráveis
+-- 1. Postos da Unidade de Terapia Intensiva configuráveis (Posto 1 a 6)
 CREATE TABLE IF NOT EXISTS public.icu_care_units (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  bed_count INTEGER NOT NULL DEFAULT 60 CHECK (bed_count >= 0),
+  bed_range TEXT,
+  bed_count INTEGER NOT NULL DEFAULT 10 CHECK (bed_count >= 0),
   census_reference_shift TEXT NOT NULL DEFAULT 'Manhã' CHECK (census_reference_shift IN ('Manhã', 'Noite')),
   census_reference_hour TEXT NOT NULL DEFAULT '08:00',
   census_consolidation_mode TEXT NOT NULL DEFAULT 'daily_mean' CHECK (census_consolidation_mode IN ('daily_mean', 'reference_shift')),
@@ -17,8 +18,14 @@ CREATE TABLE IF NOT EXISTS public.icu_care_units (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-INSERT INTO public.icu_care_units (id, name, bed_count, census_reference_shift, census_reference_hour, census_consolidation_mode, is_active)
-VALUES ('uti-adulto-geral', 'Unidade de Terapia Intensiva', 60, 'Manhã', '08:00', 'daily_mean', true)
+INSERT INTO public.icu_care_units (id, name, bed_range, bed_count, census_reference_shift, census_reference_hour, census_consolidation_mode, is_active)
+VALUES
+  ('posto-1', 'Posto 1', 'Leitos 01 a 10', 10, 'Manhã', '08:00', 'daily_mean', true),
+  ('posto-2', 'Posto 2', 'Leitos 11 a 20', 10, 'Manhã', '08:00', 'daily_mean', true),
+  ('posto-3', 'Posto 3', 'Leitos 21 a 30', 10, 'Manhã', '08:00', 'daily_mean', true),
+  ('posto-4', 'Posto 4', 'Leitos 31 a 40', 10, 'Manhã', '08:00', 'daily_mean', true),
+  ('posto-5', 'Posto 5', 'Leitos 41 a 50', 10, 'Manhã', '08:00', 'daily_mean', true),
+  ('posto-6', 'Posto 6', 'Leitos 51 a 60', 10, 'Manhã', '08:00', 'daily_mean', true)
 ON CONFLICT (id) DO NOTHING;
 
 -- 2. Permissões específicas do módulo de Indicadores (Fisioterapeuta / Coordenador / Administrador)
@@ -91,6 +98,7 @@ CREATE TABLE IF NOT EXISTS public.icu_indicator_shifts (
 );
 
 -- Caso a tabela já exista de versão anterior, garante as novas colunas complementares:
+ALTER TABLE public.icu_care_units ADD COLUMN IF NOT EXISTS bed_range TEXT;
 ALTER TABLE public.icu_care_units ADD COLUMN IF NOT EXISTS census_reference_hour TEXT NOT NULL DEFAULT '08:00';
 ALTER TABLE public.icu_care_units ADD COLUMN IF NOT EXISTS census_consolidation_mode TEXT NOT NULL DEFAULT 'daily_mean';
 ALTER TABLE public.icu_indicator_shifts ADD COLUMN IF NOT EXISTS eligible_extubations_48h_completed INTEGER CHECK (eligible_extubations_48h_completed >= 0);

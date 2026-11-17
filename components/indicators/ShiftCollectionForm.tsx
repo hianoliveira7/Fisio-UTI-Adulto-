@@ -16,9 +16,12 @@ import {
   Wind,
   PersonStanding,
   FileCheck2,
+  CopyCheck,
+  Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
+import { fetchAdmissions } from '../../services/api';
 import {
   CareIndicatorShift,
   CareUnitConfig,
@@ -41,6 +44,7 @@ interface Props {
   currentUser: UserProfile;
   indicatorRole: IndicatorRole;
   units: CareUnitConfig[];
+  existingShifts?: CareIndicatorShift[];
   initialShift?: CareIndicatorShift | null;
   onSaved: () => Promise<void> | void;
   onCancel: () => void;
@@ -48,12 +52,21 @@ interface Props {
 }
 
 const STEPS = [
-  { id: 1, title: 'Identificação do Plantão' },
-  { id: 2, title: 'Censo Assistencial' },
-  { id: 3, title: 'Ventilação Mecânica e Desmame' },
-  { id: 4, title: 'Mobilização e Funcionalidade' },
-  { id: 5, title: 'Revisão e Envio' },
+  { id: 1, title: 'Identificação do Plantão', short: 'Plantão' },
+  { id: 2, title: 'Censo Assistencial', short: 'Censo' },
+  { id: 3, title: 'Ventilação Mecânica e Desmame', short: 'VM / Desmame' },
+  { id: 4, title: 'Mobilização e Funcionalidade', short: 'Mobilização' },
+  { id: 5, title: 'Revisão e Envio', short: 'Revisão' },
 ] as const;
+
+const CENSUS_BASE_KEYS: (keyof IndicatorNumericMetrics)[] = [
+  'patients_hospitalized',
+  'patients_on_mv',
+  'patients_intubated_tot',
+  'patients_tracheostomized',
+  'patients_tqt_off_mv',
+  'patients_oxygen_therapy',
+];
 
 const getTodayIso = () => {
   const d = new Date();
@@ -63,16 +76,26 @@ const getTodayIso = () => {
   return `${y}-${m}-${day}`;
 };
 
+const detectDefaultShiftByClock = (): IndicatorShiftType => {
+  const hour = new Date().getHours();
+  return hour >= 7 && hour < 19 ? 'Manhã' : 'Noite';
+};
+
 const ShiftCollectionForm: React.FC<Props> = ({
   currentUser,
   indicatorRole,
   units,
+  existingShifts = [],
   initialShift,
   onSaved,
   onCancel,
   onOpenMyRecords,
 }) => {
-  const activeUnits = useMemo(() => units.filter((u) => u.is_active), [units]);
+  const activeUnits = useMemo(() => {
+    const active = units.filter((u) => u.is_active);
+    const base = active.length > 0 ? active : units;
+    return base.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
+  }, [units]);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [editingShiftId, setEditingShiftId] = useState<string | undefined>(initialShift?.id);
@@ -81,9 +104,11 @@ const ShiftCollectionForm: React.FC<Props> = ({
   );
   const [shiftDate, setShiftDate] = useState<string>(initialShift?.shift_date || getTodayIso());
   const [unitId, setUnitId] = useState<string>(
-    initialShift?.unit_id || activeUnits[0]?.id || units[0]?.id || 'uti-adulto-geral'
+    initialShift?.unit_id || activeUnits[0]?.id || units[0]?.id || 'posto-1'
   );
-  const [shiftType, setShiftType] = useState<IndicatorShiftType>(initialShift?.shift_type || 'Manhã');
+  const [shiftType, setShiftType] = useState<IndicatorShiftType>(
+    initialShift?.shift_type || detectDefaultShiftByClock()
+  );
 
   const [metrics, setMetrics] = useState<IndicatorNumericMetrics>(() => {
     if (!initialShift) return { ...EMPTY_METRICS };
@@ -105,7 +130,21 @@ const ShiftCollectionForm: React.FC<Props> = ({
     [units, activeUnits, unitId]
   );
 
-  // Sync duplicate detection on Step 1 identifiers
+  // Último plantão enviado/aprovado para o Posto selecionado (referência rápida para Censo)
+  const lastShiftForPosto = useMemo(() => {
+    return (
+      existingShifts
+        .filter(
+          (s) =>
+            s.unit_id === unitId &&
+            s.id !== editingShiftId &&
+            (s.status === 'APROVADO' || s.status === 'AGUARDANDO_VALIDACAO')
+        )
+        .sort((a, b) => b.shift_date.localeCompare(a.shift_date) || b.updated_at.localeCompare(a.updated_at))[0] ||
+      null
+    );
+  }, [existingShifts, unitId, editingShiftId]);
+
   useEffect(() => {
     let active = true;
     const run = async () => {
@@ -156,6 +195,83 @@ const ShiftCollectionForm: React.FC<Props> = ({
     toast.info('Registro carregado para continuidade.');
   };
 
+  const handleCopyPreviousCensus = () => {
+    if (!lastShiftForPosto) return;
+    setMetrics((prev) => {
+      const next = { ...prev };
+      CENSUS_BASE_KEYS.forEach((k) => {
+        const v = lastShiftForPosto[k];
+        if (v !== null && v !== undefined) {
+          next[k] = v;
+        }
+      });
+      return next;
+    });
+    toast.success(
+      `Censo base copiado de ${formatBrDate(lastShiftForPosto.shift_date)} (${lastShiftForPosto.shift_type}). Ajuste apenas o que mudou neste plantão.`
+    );
+  };
+
+  const [isAutoFetchingCensus, setIsAutoFetchingCensus] = useState(false);
+
+  const handleAutoFetchSystemCensus = async () => {
+    setIsAutoFetchingCensus(true);
+    try {
+      const postoNum = selectedUnit?.name.replace(/[^0-9]/g, '') || '1';
+      const admissions = await fetchAdmissions(undefined, postoNum, false);
+      const targetDate = new Date(shiftDate);
+      let hospitalizedCount = 0;
+      let mvCount = 0;
+      let totCount = 0;
+      let tqtCount = 0;
+      let tqtOffMvCount = 0;
+      let o2Count = 0;
+      let nivCount = 0;
+
+      admissions.forEach((adm: any) => {
+        const admDate = new Date(adm.created_at);
+        const outcomeDate = adm.outcome_date ? new Date(adm.outcome_date) : null;
+        if (admDate <= targetDate && (!outcomeDate || outcomeDate >= targetDate)) {
+          hospitalizedCount += 1;
+          const status = (adm.respiratory_status || '').toLowerCase();
+          const disp = (adm.outro_disp || '').toLowerCase();
+          const isVm = Boolean(adm.is_vm || status.includes('vm') || status.includes('intubado') || status.includes('tot'));
+          const isTqt = Boolean(status.includes('tqt') || status.includes('traqueostomia'));
+          const isVni = Boolean(disp.includes('vni') || status.includes('vni'));
+          const isO2 = Boolean(disp.includes('cateter') || disp.includes('máscara') || disp.includes('o2') || disp.includes('baixo fluxo') || disp.includes('alto fluxo'));
+
+          if (isVm) {
+            mvCount += 1;
+            if (status.includes('tot') || !isTqt) totCount += 1;
+          }
+          if (isTqt) {
+            tqtCount += 1;
+            if (!isVm) tqtOffMvCount += 1;
+          }
+          if (isVni) nivCount += 1;
+          if (isO2 && !isVm && !isVni) o2Count += 1;
+        }
+      });
+
+      setMetrics((prev) => ({
+        ...prev,
+        patients_hospitalized: hospitalizedCount > 0 ? hospitalizedCount : prev.patients_hospitalized,
+        patients_on_mv: mvCount > 0 ? mvCount : prev.patients_on_mv,
+        patients_intubated_tot: totCount > 0 ? totCount : prev.patients_intubated_tot,
+        patients_tracheostomized: tqtCount > 0 ? tqtCount : prev.patients_tracheostomized,
+        patients_tqt_off_mv: tqtOffMvCount > 0 ? tqtOffMvCount : prev.patients_tqt_off_mv,
+        patients_oxygen_therapy: o2Count > 0 ? o2Count : prev.patients_oxygen_therapy,
+        patients_niv: nivCount > 0 ? nivCount : prev.patients_niv,
+      }));
+
+      toast.success(`Censo consultado do sistema para ${selectedUnit?.name} em ${formatBrDate(shiftDate)}!`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao consultar censo do sistema.');
+    } finally {
+      setIsAutoFetchingCensus(false);
+    }
+  };
+
   const handleFillUnfilledWithZero = (categoryGroups?: string[]) => {
     setMetrics((prev) => {
       const next = { ...prev };
@@ -167,12 +283,12 @@ const ShiftCollectionForm: React.FC<Props> = ({
       });
       return next;
     });
-    toast.success('Campos ainda não preenchidos definidos como 0.');
+    toast.success('Campos pendentes definidos como 0.');
   };
 
   const handleSaveDraft = async () => {
     if (duplicateShift) {
-      toast.error('Já existe um registro para este profissional, unidade, data e turno.');
+      toast.error('Já existe um registro para este profissional, posto, data e turno.');
       return;
     }
     setIsSaving(true);
@@ -183,7 +299,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
           professional_id: currentUser.id,
           professional_name: currentUser.full_name,
           unit_id: selectedUnit?.id || unitId,
-          unit_name: selectedUnit?.name || 'Unidade de Terapia Intensiva',
+          unit_name: selectedUnit?.name || 'Posto 1',
           shift_date: shiftDate,
           shift_type: shiftType,
           status: editingStatus === 'DEVOLVIDO_CORRECAO' ? 'DEVOLVIDO_CORRECAO' : 'RASCUNHO',
@@ -194,7 +310,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
           actor_id: currentUser.id,
           actor_name: currentUser.full_name,
           actor_role: indicatorRole,
-          details: `Rascunho salvo para ${formatBrDate(shiftDate)} (${shiftType}).`,
+          details: `Rascunho salvo — ${selectedUnit?.name || unitId} (${formatBrDate(shiftDate)} • ${shiftType}).`,
         },
       });
       setEditingShiftId(saved.id);
@@ -210,7 +326,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
 
   const handleFinalSubmit = async () => {
     if (duplicateShift) {
-      toast.error('Já existe um registro para este profissional, unidade, data e turno.');
+      toast.error('Já existe um registro para este profissional, posto, data e turno.');
       setShowConfirmModal(false);
       return;
     }
@@ -235,7 +351,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
           professional_id: currentUser.id,
           professional_name: currentUser.full_name,
           unit_id: selectedUnit?.id || unitId,
-          unit_name: selectedUnit?.name || 'Unidade de Terapia Intensiva',
+          unit_name: selectedUnit?.name || 'Posto 1',
           shift_date: shiftDate,
           shift_type: shiftType,
           status: 'AGUARDANDO_VALIDACAO',
@@ -249,8 +365,8 @@ const ShiftCollectionForm: React.FC<Props> = ({
           actor_name: currentUser.full_name,
           actor_role: indicatorRole,
           details: isCorrectionResubmit
-            ? `Registro corrigido e reenviado para validação (${formatBrDate(shiftDate)} • ${shiftType}).`
-            : `Plantão finalizado e enviado para validação da coordenação (${formatBrDate(shiftDate)} • ${shiftType}).`,
+            ? `Registro corrigido e reenviado (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`
+            : `Plantão finalizado e enviado para validação (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`,
         },
       });
       setShowConfirmModal(false);
@@ -278,7 +394,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
             Registro enviado com sucesso! Os dados foram encaminhados para validação da coordenação.
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 mb-8">
-            Unidade: <strong>{selectedUnit?.name}</strong> • Data: <strong>{formatBrDate(shiftDate)}</strong> • Turno:{' '}
+            Posto: <strong>{selectedUnit?.name}</strong> • Data: <strong>{formatBrDate(shiftDate)}</strong> • Turno:{' '}
             <strong>{shiftType}</strong>
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -294,7 +410,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
               onClick={onCancel}
               className="w-full sm:w-auto h-12 px-6 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-sm hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
             >
-              Voltar ao Menu Principal
+              Voltar ao Início
             </button>
           </div>
         </div>
@@ -311,14 +427,39 @@ const ShiftCollectionForm: React.FC<Props> = ({
   const getIssuesForField = (key: keyof IndicatorNumericMetrics) =>
     issues.filter((i) => i.fields.includes(key));
 
+  const getStepBadgeInfo = (stepId: number) => {
+    const stepErrors = blockingErrors.filter((e) => e.step === stepId).length;
+    if (stepId === 1) {
+      return { countText: duplicateShift ? 'Duplicado' : 'OK', complete: !duplicateShift, hasError: Boolean(duplicateShift) };
+    }
+    if (stepId === 2) {
+      const filled = censoFields.filter((f) => metrics[f.key] !== null && metrics[f.key] !== undefined).length;
+      return { countText: `${filled}/${censoFields.length}`, complete: filled === censoFields.length && stepErrors === 0, hasError: stepErrors > 0 };
+    }
+    if (stepId === 3) {
+      const req = [...desmameFields, ...eventosVmFields].filter((f) => !f.optional);
+      const filled = req.filter((f) => metrics[f.key] !== null && metrics[f.key] !== undefined).length;
+      return { countText: `${filled}/${req.length}`, complete: filled === req.length && stepErrors === 0, hasError: stepErrors > 0 };
+    }
+    if (stepId === 4) {
+      const filled = mobFields.filter((f) => metrics[f.key] !== null && metrics[f.key] !== undefined).length;
+      return { countText: `${filled}/${mobFields.length}`, complete: filled === mobFields.length && stepErrors === 0, hasError: stepErrors > 0 };
+    }
+    return {
+      countText: missingFields.length === 0 && blockingErrors.length === 0 ? 'Pronto' : 'Revisar',
+      complete: missingFields.length === 0 && blockingErrors.length === 0,
+      hasError: blockingErrors.length > 0,
+    };
+  };
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-12">
-      {/* Barra de Progresso Superior */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+    <div className="max-w-5xl mx-auto space-y-5 pb-20">
+      {/* Barra de Progresso Superior com contadores reais por etapa */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              Etapa {step} de {STEPS.length}
+              Etapa {step} de {STEPS.length} • {selectedUnit?.name || 'Posto'} ({shiftType})
             </span>
             <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
               {STEPS[step - 1].title}
@@ -326,37 +467,42 @@ const ShiftCollectionForm: React.FC<Props> = ({
           </div>
           {editingStatus === 'DEVOLVIDO_CORRECAO' && (
             <span className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800">
-              Modo Correção Solicitada pela Coordenação
+              Modo Correção Solicitada
             </span>
           )}
         </div>
 
-        <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-4">
+        <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3.5">
           <div
             className="h-full bg-blue-600 transition-all duration-300 rounded-full"
             style={{ width: `${progressPct}%` }}
           />
         </div>
 
-        <div className="grid grid-cols-5 gap-2">
+        <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
           {STEPS.map((s) => {
             const isCurrent = s.id === step;
-            const isDone = s.id < step;
+            const badge = getStepBadgeInfo(s.id);
             return (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setStep(s.id as any)}
-                className={`text-left px-2.5 py-2 rounded-xl border text-xs transition-all ${
-                  isCurrent
+                className={`text-left px-2 sm:px-3 py-2 rounded-xl border text-xs transition-all ${
+                  badge.hasError
+                    ? 'border-rose-400 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 font-bold'
+                    : isCurrent
                     ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold'
-                    : isDone
-                    ? 'border-emerald-200 bg-emerald-50/50 dark:bg-emerald-950/30 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold'
+                    : badge.complete
+                    ? 'border-emerald-200 bg-emerald-50/60 dark:bg-emerald-950/30 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold'
                     : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
               >
-                <span className="block text-[10px] opacity-75">Etapa {s.id}</span>
-                <span className="truncate block">{s.title.split(' ')[0]}</span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] opacity-75">E{s.id}</span>
+                  <span className="text-[10px] tabular-nums font-bold">{badge.countText}</span>
+                </div>
+                <span className="truncate block mt-0.5">{s.short}</span>
               </button>
             );
           })}
@@ -378,11 +524,10 @@ const ShiftCollectionForm: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ETAPA 1 — IDENTIFICAÇÃO DO PLANTÃO */}
+      {/* ETAPA 1 — IDENTIFICAÇÃO DO PLANTÃO E POSTO */}
       {step === 1 && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-6 shadow-xs">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Profissional autenticado */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-7 space-y-6 shadow-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mb-1.5">
                 <UserCheck className="w-4 h-4 text-blue-600" />
@@ -398,7 +543,6 @@ const ShiftCollectionForm: React.FC<Props> = ({
               </p>
             </div>
 
-            {/* Data */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40 p-4">
               <label
                 htmlFor="shift-date"
@@ -413,54 +557,95 @@ const ShiftCollectionForm: React.FC<Props> = ({
                 value={shiftDate}
                 onChange={(e) => setShiftDate(e.target.value)}
                 disabled={Boolean(editingShiftId)}
-                className="w-full h-12 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-60"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-60"
               />
             </div>
           </div>
 
-          {/* Unidade */}
+          {/* Seleção Visual Rápida do Posto (Posto 1 a 6) */}
           <div>
-            <label
-              htmlFor="shift-unit"
-              className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mb-2"
-            >
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mb-3">
               <Building2 className="w-4 h-4 text-blue-600" />
-              Unidade
+              Selecione o Posto da UTI
             </label>
-            <select
-              id="shift-unit"
-              value={unitId}
-              onChange={(e) => setUnitId(e.target.value)}
-              disabled={Boolean(editingShiftId)}
-              className="w-full h-12 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-60"
-            >
-              {(activeUnits.length > 0 ? activeUnits : units).map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({u.bed_count} leitos)
-                </option>
-              ))}
-            </select>
+
+            {activeUnits.length <= 8 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {activeUnits.map((u) => {
+                  const isSelected = unitId === u.id;
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      disabled={Boolean(editingShiftId)}
+                      onClick={() => setUnitId(u.id)}
+                      className={`text-left rounded-xl border-2 p-3 transition-all ${
+                        isSelected
+                          ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-800 dark:text-slate-100 hover:border-blue-400'
+                      } disabled:opacity-70`}
+                    >
+                      <span className="text-sm font-extrabold block">{u.name}</span>
+                      <span
+                        className={`text-[11px] block mt-0.5 ${
+                          isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {u.bed_range || `${u.bed_count} leitos`}
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold block mt-1 ${
+                          isSelected ? 'text-blue-100' : 'text-blue-600 dark:text-blue-400'
+                        }`}
+                      >
+                        {u.bed_count} leitos oper.
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <select
+                value={unitId}
+                onChange={(e) => setUnitId(e.target.value)}
+                disabled={Boolean(editingShiftId)}
+                className="w-full h-12 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold text-base outline-none"
+              >
+                {activeUnits.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.bed_count} leitos)
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
-          {/* Turno — Dois Botões Grandes */}
+          {/* Turno — Dois Botões Grandes (pré-selecionado pelo horário) */}
           <div>
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-3">
-              Selecione o Turno
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex items-center justify-between mb-3">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Selecione o Turno
+              </label>
+              {!editingShiftId && (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Sugerido automaticamente pelo horário atual
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <button
                 type="button"
                 disabled={Boolean(editingShiftId)}
                 onClick={() => setShiftType('Manhã')}
-                className={`h-24 rounded-2xl border-2 flex items-center justify-center gap-4 px-6 transition-all ${
+                className={`h-20 rounded-2xl border-2 flex items-center justify-center gap-4 px-6 transition-all ${
                   shiftType === 'Manhã'
                     ? 'border-blue-600 bg-blue-600 text-white shadow-md'
                     : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-blue-300'
                 } disabled:opacity-70`}
               >
-                <Sun className="w-7 h-7" />
+                <Sun className="w-6 h-6" />
                 <div className="text-left">
-                  <span className="block text-lg font-bold">Manhã</span>
+                  <span className="block text-base font-bold">Manhã</span>
                   <span className={`text-xs ${shiftType === 'Manhã' ? 'text-blue-100' : 'text-slate-500'}`}>
                     Plantão Diurno
                   </span>
@@ -471,15 +656,15 @@ const ShiftCollectionForm: React.FC<Props> = ({
                 type="button"
                 disabled={Boolean(editingShiftId)}
                 onClick={() => setShiftType('Noite')}
-                className={`h-24 rounded-2xl border-2 flex items-center justify-center gap-4 px-6 transition-all ${
+                className={`h-20 rounded-2xl border-2 flex items-center justify-center gap-4 px-6 transition-all ${
                   shiftType === 'Noite'
                     ? 'border-blue-600 bg-blue-600 text-white shadow-md'
                     : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-blue-300'
                 } disabled:opacity-70`}
               >
-                <Moon className="w-7 h-7" />
+                <Moon className="w-6 h-6" />
                 <div className="text-left">
-                  <span className="block text-lg font-bold">Noite</span>
+                  <span className="block text-base font-bold">Noite</span>
                   <span className={`text-xs ${shiftType === 'Noite' ? 'text-blue-100' : 'text-slate-500'}`}>
                     Plantão Noturno
                   </span>
@@ -498,7 +683,8 @@ const ShiftCollectionForm: React.FC<Props> = ({
                     Registro duplicado detectado para este plantão
                   </p>
                   <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
-                    Você já possui um registro em {formatBrDate(duplicateShift.shift_date)} ({duplicateShift.shift_type}) com situação{' '}
+                    Você já possui um registro para <strong>{duplicateShift.unit_name}</strong> em{' '}
+                    {formatBrDate(duplicateShift.shift_date)} ({duplicateShift.shift_type}) com situação{' '}
                     <strong>{duplicateShift.status.replace(/_/g, ' ')}</strong>.
                   </p>
                 </div>
@@ -525,7 +711,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ETAPA 2 — CENSO ASSISTENCIAL */}
+      {/* ETAPA 2 — CENSO ASSISTENCIAL (Grade Compacta 2 Colunas + Cópia do último plantão do Posto) */}
       {step === 2 && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 px-1">
@@ -534,38 +720,71 @@ const ShiftCollectionForm: React.FC<Props> = ({
                 <Activity className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Censo Assistencial</h3>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Censo Assistencial — {selectedUnit?.name}
+                </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Informe os valores inteiros (≥ 0). Utilize 0 quando não houver ocorrência no turno.
+                  Valores inteiros (≥ 0) referentes aos leitos do Posto selecionado.
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => handleFillUnfilledWithZero(['CENSO'])}
-              className="h-10 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-400 hover:text-blue-700 transition-colors"
-            >
-              Definir vazios como 0
-            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isAutoFetchingCensus}
+                onClick={handleAutoFetchSystemCensus}
+                className="h-10 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 shadow-xs"
+              >
+                <Sparkles className={`w-4 h-4 ${isAutoFetchingCensus ? 'animate-spin' : ''}`} />
+                {isAutoFetchingCensus ? 'Consultando...' : 'Consultar censo do dia'}
+              </button>
+              {lastShiftForPosto && (
+                <button
+                  type="button"
+                  onClick={handleCopyPreviousCensus}
+                  className="h-10 px-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <CopyCheck className="w-4 h-4" />
+                  Copiar censo anterior ({formatBrDate(lastShiftForPosto.shift_date)} · {lastShiftForPosto.shift_type})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleFillUnfilledWithZero(['CENSO'])}
+                className="h-10 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-400 hover:text-blue-700 transition-colors"
+              >
+                Preencher vazios com 0
+              </button>
+            </div>
           </div>
 
-          <div className="space-y-3">
-            {censoFields.map((field) => (
-              <IndicatorStepperCard
-                key={field.key}
-                field={field}
-                value={metrics[field.key]}
-                onChange={(v) => updateMetric(field.key, v)}
-                issues={getIssuesForField(field.key)}
-              />
-            ))}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {censoFields.map((field) => {
+              const prevVal = lastShiftForPosto ? lastShiftForPosto[field.key] : null;
+              const hint =
+                lastShiftForPosto && prevVal !== null && prevVal !== undefined
+                  ? `Último plantão (${lastShiftForPosto.shift_type}): ${prevVal}`
+                  : null;
+              return (
+                <IndicatorStepperCard
+                  key={field.key}
+                  field={field}
+                  value={metrics[field.key]}
+                  onChange={(v) => updateMetric(field.key, v)}
+                  issues={getIssuesForField(field.key)}
+                  compact
+                  referenceHint={hint}
+                />
+              );
+            })}
           </div>
         </div>
       )}
 
       {/* ETAPA 3 — VENTILAÇÃO MECÂNICA E DESMAME */}
       {step === 3 && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 px-1">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center border border-blue-200 dark:border-blue-800">
@@ -573,10 +792,10 @@ const ShiftCollectionForm: React.FC<Props> = ({
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Ventilação Mecânica e Desmame
+                  Ventilação Mecânica e Desmame — {selectedUnit?.name}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Acompanhamento do processo de desmame separado dos eventos ventilatórios.
+                  Desmame separado dos eventos ventilatórios e denominadores 48h/72h.
                 </p>
               </div>
             </div>
@@ -585,70 +804,95 @@ const ShiftCollectionForm: React.FC<Props> = ({
               onClick={() => handleFillUnfilledWithZero(['DESMAME', 'EVENTOS_VM'])}
               className="h-10 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-400 hover:text-blue-700 transition-colors"
             >
-              Definir vazios como 0
+              Tudo zerado nesta etapa (0)
             </button>
           </div>
 
           {/* Subseção A: Acompanhamento do Desmame */}
-          <div className="rounded-2xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/40 dark:bg-blue-950/15 p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-blue-200/70 dark:border-blue-900/50 pb-2.5">
+          <div className="rounded-2xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/40 dark:bg-blue-950/15 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200/70 dark:border-blue-900/50 pb-2.5">
               <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
                 1. Acompanhamento do Desmame
               </span>
-              <span className="text-xs text-slate-500">
-                VM informada no censo:{' '}
-                <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
-                  {metrics.patients_on_mv ?? '—'}
-                </strong>
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-slate-500">
+                  VM no censo:{' '}
+                  <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
+                    {metrics.patients_on_mv ?? '—'}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleFillUnfilledWithZero(['DESMAME'])}
+                  className="text-[11px] font-bold text-blue-700 hover:underline"
+                >
+                  Zerar pendentes (0)
+                </button>
+              </div>
             </div>
-            {desmameFields.map((field) => (
-              <IndicatorStepperCard
-                key={field.key}
-                field={field}
-                value={metrics[field.key]}
-                onChange={(v) => updateMetric(field.key, v)}
-                issues={getIssuesForField(field.key)}
-              />
-            ))}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {desmameFields.map((field) => (
+                <IndicatorStepperCard
+                  key={field.key}
+                  field={field}
+                  value={metrics[field.key]}
+                  onChange={(v) => updateMetric(field.key, v)}
+                  issues={getIssuesForField(field.key)}
+                  compact
+                />
+              ))}
+            </div>
           </div>
 
           {/* Subseção B: Eventos Ventilatórios */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 sm:p-5 space-y-3">
-            <div className="border-b border-slate-200 dark:border-slate-800 pb-2.5 space-y-1">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 block">
-                2. Eventos Ventilatórios e Acompanhamento (48h / 72h)
-              </span>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Informe nos campos complementares apenas as extubações (48h) e retiradas de VM em TQT (72h) cujo período de acompanhamento já foi concluído. Eventos ainda em acompanhamento não entram no cálculo definitivo das taxas.
-              </p>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 block">
+                  2. Eventos Ventilatórios e Acompanhamento (48h / 72h)
+                </span>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Informe nos denominadores apenas eventos cuja janela (48h / 72h) já foi concluída.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleFillUnfilledWithZero(['EVENTOS_VM'])}
+                className="h-9 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-blue-400 inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                Sem eventos neste plantão (0)
+              </button>
             </div>
-            {eventosVmFields.map((field) => (
-              <IndicatorStepperCard
-                key={field.key}
-                field={field}
-                value={metrics[field.key]}
-                onChange={(v) => updateMetric(field.key, v)}
-                issues={getIssuesForField(field.key)}
-              />
-            ))}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {eventosVmFields.map((field) => (
+                <IndicatorStepperCard
+                  key={field.key}
+                  field={field}
+                  value={metrics[field.key]}
+                  onChange={(v) => updateMetric(field.key, v)}
+                  issues={getIssuesForField(field.key)}
+                  compact
+                />
+              ))}
+            </div>
           </div>
         </div>
       )}
 
       {/* ETAPA 4 — MOBILIZAÇÃO E FUNCIONALIDADE */}
       {step === 4 && (
-        <div className="rounded-2xl border-2 border-blue-200 dark:border-blue-900 bg-linear-to-b from-blue-50/60 to-white dark:from-blue-950/25 dark:to-slate-900 p-4 sm:p-6 space-y-4">
+        <div className="rounded-2xl border-2 border-blue-200 dark:border-blue-900 bg-linear-to-b from-blue-50/60 to-white dark:from-blue-950/25 dark:to-slate-900 p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
-                <PersonStanding className="w-6 h-6" />
+              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+                <PersonStanding className="w-5 h-5" />
               </div>
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
-                  Destaque Assistencial
+                  Destaque Assistencial • {selectedUnit?.name}
                 </span>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                   Mobilização e Funcionalidade
                 </h3>
               </div>
@@ -658,11 +902,11 @@ const ShiftCollectionForm: React.FC<Props> = ({
               onClick={() => handleFillUnfilledWithZero(['MOBILIZACAO'])}
               className="h-10 px-3.5 rounded-xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 transition-colors"
             >
-              Definir vazios como 0
+              Preencher vazios com 0
             </button>
           </div>
 
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {mobFields.map((field) => (
               <IndicatorStepperCard
                 key={field.key}
@@ -671,6 +915,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
                 onChange={(v) => updateMetric(field.key, v)}
                 issues={getIssuesForField(field.key)}
                 accentVariant="teal"
+                compact
               />
             ))}
           </div>
@@ -679,8 +924,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
 
       {/* ETAPA 5 — REVISÃO E ENVIO DO PLANTÃO */}
       {step === 5 && (
-        <div className="space-y-5">
-          {/* Resumo de identificação */}
+        <div className="space-y-4">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center border border-blue-200 dark:border-blue-800">
@@ -691,7 +935,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
                   Revisão Geral antes do Envio
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {currentUser.full_name} • {selectedUnit?.name} • {formatBrDate(shiftDate)} • Turno{' '}
+                  {currentUser.full_name} • <strong>{selectedUnit?.name}</strong> • {formatBrDate(shiftDate)} • Turno{' '}
                   {shiftType}
                 </p>
               </div>
@@ -707,16 +951,15 @@ const ShiftCollectionForm: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Alertas de Validação Automática */}
           {missingFields.length > 0 && (
             <div className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
                 <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
-                  Existem {missingFields.length} indicador(es) ainda não preenchido(s)
+                  Existem {missingFields.length} indicador(es) obrigatório(s) não preenchido(s)
                 </p>
                 <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
-                  Para evitar confusão entre valor zero e ausência de preenchimento, confirme todos os campos (informando 0 quando aplicável) antes do envio definitivo. Você ainda pode salvar como rascunho.
+                  Confirme todos os campos (informando 0 quando não houver ocorrências) antes do envio definitivo.
                 </p>
               </div>
             </div>
@@ -750,7 +993,6 @@ const ShiftCollectionForm: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Cards de Revisão por Categoria */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {[
               { title: 'Censo Assistencial', stepNum: 2 as const, fields: censoFields },
@@ -779,16 +1021,18 @@ const ShiftCollectionForm: React.FC<Props> = ({
                     const val = metrics[f.key];
                     const isEmpty = val === null || val === undefined;
                     return (
-                      <div key={f.key} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <div key={f.key} className="px-4 py-2 flex items-center justify-between gap-3">
                         <span className="text-xs text-slate-700 dark:text-slate-300">{f.shortLabel}</span>
                         <span
                           className={`text-sm font-bold tabular-nums ${
                             isEmpty
-                              ? 'text-amber-600 dark:text-amber-400'
+                              ? f.optional
+                                ? 'text-slate-400'
+                                : 'text-amber-600 dark:text-amber-400'
                               : 'text-slate-900 dark:text-white'
                           }`}
                         >
-                          {isEmpty ? 'Não preenchido' : val}
+                          {isEmpty ? (f.optional ? 'Opcional (vazio)' : 'Não preenchido') : val}
                         </span>
                       </div>
                     );
@@ -800,38 +1044,38 @@ const ShiftCollectionForm: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Rodapé de Navegação e Ações */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-xs">
+      {/* Rodapé Fixo de Navegação e Ações (Sticky Footer) */}
+      <div className="sticky bottom-3 z-20 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shadow-lg">
         <div className="flex items-center gap-2">
           {step > 1 ? (
             <button
               type="button"
               onClick={() => setStep((s) => Math.max(1, s - 1) as any)}
-              className="h-12 px-5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-sm flex items-center justify-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+              className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              {step === 5 ? 'VOLTAR E EDITAR' : 'Etapa Anterior'}
+              {step === 5 ? 'Voltar e Editar' : 'Anterior'}
             </button>
           ) : (
             <button
               type="button"
               onClick={onCancel}
-              className="h-12 px-5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-sm hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+              className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
             >
               Cancelar
             </button>
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <button
             type="button"
             disabled={isSaving || Boolean(duplicateShift)}
             onClick={handleSaveDraft}
-            className="h-12 px-5 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold text-sm flex items-center justify-center gap-2 hover:bg-blue-100 disabled:opacity-50 transition-colors"
+            className="h-11 px-4 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 hover:bg-blue-100 disabled:opacity-50 transition-colors"
           >
             <Save className="w-4 h-4" />
-            SALVAR COMO RASCUNHO
+            Salvar Rascunho
           </button>
 
           {step < 5 ? (
@@ -839,7 +1083,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
               type="button"
               disabled={step === 1 && Boolean(duplicateShift)}
               onClick={() => setStep((s) => Math.min(5, s + 1) as any)}
-              className="h-12 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-xs"
+              className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-xs"
             >
               Próxima Etapa
               <ArrowRight className="w-4 h-4" />
@@ -854,10 +1098,10 @@ const ShiftCollectionForm: React.FC<Props> = ({
                 missingFields.length > 0
               }
               onClick={() => setShowConfirmModal(true)}
-              className="h-12 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-xs"
+              className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-xs"
             >
               <Send className="w-4 h-4" />
-              FINALIZAR E ENVIAR
+              Finalizar e Enviar
             </button>
           )}
         </div>
@@ -887,7 +1131,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
                 <strong>Profissional:</strong> {currentUser.full_name}
               </p>
               <p>
-                <strong>Unidade:</strong> {selectedUnit?.name}
+                <strong>Posto:</strong> {selectedUnit?.name}
               </p>
               <p>
                 <strong>Data / Turno:</strong> {formatBrDate(shiftDate)} • {shiftType}

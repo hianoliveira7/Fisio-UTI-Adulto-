@@ -13,7 +13,8 @@ export type CensusConsolidationMode = 'daily_mean' | 'reference_shift';
 export interface CareUnitConfig {
   id: string;
   name: string;
-  bed_count: number; // Leitos operacionais
+  bed_range?: string; // Ex: "Leitos 01 a 10"
+  bed_count: number; // Leitos operacionais do Posto
   census_reference_shift: IndicatorShiftType;
   census_reference_hour?: string; // Ex: "08:00"
   census_consolidation_mode?: CensusConsolidationMode;
@@ -21,6 +22,15 @@ export interface CareUnitConfig {
   created_at?: string;
   updated_at?: string;
 }
+
+export const DEFAULT_POSTOS: CareUnitConfig[] = [
+  { id: 'posto-1', name: 'Posto 1', bed_range: 'Leitos 01 a 10', bed_count: 10, census_reference_shift: 'Manhã', census_reference_hour: '08:00', census_consolidation_mode: 'daily_mean', is_active: true },
+  { id: 'posto-2', name: 'Posto 2', bed_range: 'Leitos 11 a 20', bed_count: 10, census_reference_shift: 'Manhã', census_reference_hour: '08:00', census_consolidation_mode: 'daily_mean', is_active: true },
+  { id: 'posto-3', name: 'Posto 3', bed_range: 'Leitos 21 a 30', bed_count: 10, census_reference_shift: 'Manhã', census_reference_hour: '08:00', census_consolidation_mode: 'daily_mean', is_active: true },
+  { id: 'posto-4', name: 'Posto 4', bed_range: 'Leitos 31 a 40', bed_count: 10, census_reference_shift: 'Manhã', census_reference_hour: '08:00', census_consolidation_mode: 'daily_mean', is_active: true },
+  { id: 'posto-5', name: 'Posto 5', bed_range: 'Leitos 41 a 50', bed_count: 10, census_reference_shift: 'Manhã', census_reference_hour: '08:00', census_consolidation_mode: 'daily_mean', is_active: true },
+  { id: 'posto-6', name: 'Posto 6', bed_range: 'Leitos 51 a 60', bed_count: 10, census_reference_shift: 'Manhã', census_reference_hour: '08:00', census_consolidation_mode: 'daily_mean', is_active: true },
+];
 
 export interface IndicatorPermissionEntry {
   user_id: string;
@@ -459,6 +469,28 @@ export interface QualityControlReport {
   tqtPendingFollowupTotal: number;
 }
 
+export interface PostoComparisonItem {
+  unitId: string;
+  unitName: string;
+  bedRange?: string;
+  bedCount: number;
+  shiftsRecorded: number;
+  expectedShifts: number;
+  censusDaysCount: number;
+  avgDailyHospitalized: number | null;
+  avgDailyMv: number | null;
+  occupancyRate: number | null;
+  mvUtilizationRate: number | null;
+  totalRespiratoryConducts: number;
+  sbtPerformed: number;
+  sbtSuccessRate: number | null;
+  reintubationRate: number | null;
+  tqtReturnMvRate: number | null;
+  mobilizationIndicated: number;
+  mobilizedOutOfBed: number;
+  mobilizationCoverageRate: number | null;
+}
+
 export interface ComputedIndicatorSummary {
   totalShiftsRecorded: number;
   expectedShifts: number;
@@ -522,7 +554,7 @@ export interface ComputedIndicatorSummary {
     therapeuticWalk: { num: number; den: number; formula: string };
   };
 
-  // Consolidação nos 3 níveis: Diário, Mensal (resumo acima) e Anual
+  // Consolidação nos 3 níveis: Diário, Mensal (resumo acima) e Anual + Comparativo por Posto
   dailyConsolidation: DailyConsolidationRow[];
   dailySeries: {
     date: string;
@@ -562,6 +594,8 @@ export interface ComputedIndicatorSummary {
     mobilizationCoverageRate: number | null;
     occupancyRate: number | null;
   }[];
+
+  postoComparison: PostoComparisonItem[];
 
   qualityControl: QualityControlReport;
 }

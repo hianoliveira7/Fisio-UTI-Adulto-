@@ -11,6 +11,11 @@ import {
   Filter,
   Info,
   ShieldCheck,
+  Building2,
+  ChevronDown,
+  ChevronUp,
+  TrendingUp,
+  TrendingDown,
 } from 'lucide-react';
 import { UserProfile } from '../../types';
 import {
@@ -30,6 +35,9 @@ interface Props {
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
   profiles: UserProfile[];
+  externalFilters?: DashboardFilters;
+  onFiltersChange?: (next: DashboardFilters) => void;
+  hideTopFilters?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -191,14 +199,54 @@ const InteractiveSvgLineChart: React.FC<{
   );
 };
 
-const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) => {
+const renderDeltaBadge = (
+  current: number | null,
+  previous: number | null,
+  unit: 'pp' | 'pts',
+  higherIsBetter = true
+) => {
+  if (current === null || previous === null || Number.isNaN(current) || Number.isNaN(previous)) {
+    return <span className="text-[11px] text-slate-400">Sem base mês anterior</span>;
+  }
+  const diff = current - previous;
+  if (Math.abs(diff) < 0.05) {
+    return <span className="text-[11px] text-slate-500">Estável vs mês ant.</span>;
+  }
+  const isPositive = diff > 0;
+  const isGood = higherIsBetter ? isPositive : !isPositive;
+  const sign = isPositive ? '+' : '';
+  const suffix = unit === 'pp' ? ' pp' : '';
+  return (
+    <span
+      className={`inline-flex items-center gap-1 text-[11px] font-bold tabular-nums ${
+        isGood ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+      }`}
+    >
+      {isPositive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+      {sign}
+      {diff.toFixed(1).replace('.', ',')}
+      {suffix} vs mês ant.
+    </span>
+  );
+};
+
+const IndicatorsDashboardView: React.FC<Props> = ({
+  shifts,
+  units,
+  profiles,
+  externalFilters,
+  onFiltersChange,
+  hideTopFilters = false,
+}) => {
   const now = new Date();
   const initialYear = now.getFullYear();
   const initialMonth = now.getMonth();
   const initialBounds = getMonthBounds(initialYear, initialMonth);
 
-  const [consolidationTab, setConsolidationTab] = useState<'mensal' | 'diario' | 'anual'>('mensal');
-  const [filters, setFilters] = useState<DashboardFilters>({
+  const [consolidationTab, setConsolidationTab] = useState<'postos' | 'mensal' | 'diario' | 'anual'>('postos');
+  const [showQualityDetails, setShowQualityDetails] = useState(false);
+
+  const [internalFilters, setInternalFilters] = useState<DashboardFilters>({
     startDate: initialBounds.start,
     endDate: initialBounds.end,
     month: initialMonth,
@@ -206,8 +254,15 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
     unitId: 'ALL',
     shiftType: 'ALL',
     professionalId: 'ALL',
-    status: 'APROVADO', // Exclusivamente aprovados como padrão oficial
+    status: 'APROVADO',
   });
+
+  const filters = externalFilters || internalFilters;
+  const setFilters = (updater: DashboardFilters | ((prev: DashboardFilters) => DashboardFilters)) => {
+    const next = typeof updater === 'function' ? updater(filters) : updater;
+    if (onFiltersChange) onFiltersChange(next);
+    else setInternalFilters(next);
+  };
 
   const handleMonthYearChange = (nextMonth: number | 'ALL', nextYear: number) => {
     if (nextMonth === 'ALL') {
@@ -235,9 +290,29 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
     [shifts, units, filters]
   );
 
+  // Comparativo automático com mês anterior (quando um mês específico está selecionado)
+  const previousMonthSummary = useMemo(() => {
+    if (filters.month === 'ALL') return null;
+    const prevMonth = filters.month === 0 ? 11 : filters.month - 1;
+    const prevYear = filters.month === 0 ? filters.year - 1 : filters.year;
+    const bounds = getMonthBounds(prevYear, prevMonth);
+    return computeIndicatorSummary(shifts, units, {
+      ...filters,
+      month: prevMonth,
+      year: prevYear,
+      startDate: bounds.start,
+      endDate: bounds.end,
+    });
+  }, [shifts, units, filters]);
+
   const filteredRawCount = useMemo(
     () => filterIndicatorShifts(shifts, filters).length,
     [shifts, filters]
+  );
+
+  const sortedPostos = useMemo(
+    () => units.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true })),
+    [units]
   );
 
   const professionalOptions = useMemo(() => {
@@ -291,469 +366,724 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
     return Array.from(yrs).sort((a, b) => b - a);
   }, [shifts, now]);
 
+  const selectedPostoLabel =
+    filters.unitId === 'ALL'
+      ? 'Todos os Postos (UTI Geral)'
+      : units.find((u) => u.id === filters.unitId)?.name || filters.unitId;
+
   return (
-    <div className="space-y-6 pb-10">
-      {/* Filtros Superiores */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center border border-blue-200 dark:border-blue-800">
-              <Filter className="w-5 h-5" />
+    <div className="space-y-5 pb-10">
+      {/* Filtros Superiores (Ocultos quando a Central Gerencial já fornece a barra compartilhada) */}
+      {!hideTopFilters && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center border border-blue-200 dark:border-blue-800">
+                <Filter className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  Dashboard de Indicadores — Comparativo por Posto
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Resultados oficiais calculados exclusivamente com registros aprovados, sem duplicidades e sem divisão por zero.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {filters.status !== 'APROVADO' && (
+                <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                  Prévia não oficial
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => handleMonthYearChange(now.getMonth(), now.getFullYear())}
+                className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50"
+              >
+                Mês Atual
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div>
+              <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Data Inicial</label>
+              <input
+                type="date"
+                value={filters.startDate}
+                onChange={(e) => setFilters((p) => ({ ...p, startDate: e.target.value, month: 'ALL' }))}
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                Dashboard da Coordenação — Indicadores Consolidados
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Resultados oficiais calculados exclusivamente com registros aprovados, sem duplicidades e sem divisão por zero.
+              <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Data Final</label>
+              <input
+                type="date"
+                value={filters.endDate}
+                onChange={(e) => setFilters((p) => ({ ...p, endDate: e.target.value, month: 'ALL' }))}
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Mês</label>
+              <select
+                value={filters.month}
+                onChange={(e) =>
+                  handleMonthYearChange(
+                    e.target.value === 'ALL' ? 'ALL' : Number(e.target.value),
+                    filters.year
+                  )
+                }
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              >
+                <option value="ALL">Todos os meses</option>
+                {MONTH_NAMES.map((m, idx) => (
+                  <option key={m} value={idx}>{m}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Ano</label>
+              <select
+                value={filters.year}
+                onChange={(e) => handleMonthYearChange(filters.month, Number(e.target.value))}
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Posto</label>
+              <select
+                value={filters.unitId}
+                onChange={(e) => setFilters((p) => ({ ...p, unitId: e.target.value }))}
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              >
+                <option value="ALL">Todos os Postos</option>
+                {sortedPostos.map((u) => (
+                  <option key={u.id} value={u.id}>{u.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Turno</label>
+              <select
+                value={filters.shiftType}
+                onChange={(e) => setFilters((p) => ({ ...p, shiftType: e.target.value as any }))}
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              >
+                <option value="ALL">Manhã e Noite</option>
+                <option value="Manhã">Manhã</option>
+                <option value="Noite">Noite</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Profissional</label>
+              <select
+                value={filters.professionalId}
+                onChange={(e) => setFilters((p) => ({ ...p, professionalId: e.target.value }))}
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              >
+                <option value="ALL">Toda a equipe</option>
+                {professionalOptions.map((prof) => (
+                  <option key={prof.id} value={prof.id}>{prof.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Situação</label>
+              <select
+                value={filters.status}
+                onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value as any }))}
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              >
+                <option value="APROVADO">Somente Aprovados (Oficial)</option>
+                <option value="ENVIADOS">Aprovados + Aguardando (Prévia)</option>
+                <option value="AGUARDANDO_VALIDACAO">Aguardando Validação</option>
+                <option value="DEVOLVIDO_CORRECAO">Devolvidos p/ Correção</option>
+                <option value="ALL">Todos (incl. Rascunhos)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CAMADA 1: RESUMO EXECUTIVO (ACIMA DA DOBRA — 6 KPIs com comparativo vs mês anterior) */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+              Resumo Executivo • {selectedPostoLabel}
+            </span>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {summary.totalShiftsRecorded} de {summary.expectedShifts} plantão(ões) consolidados • Pendentes fora do oficial:{' '}
+              <strong className="text-amber-600">{summary.awaitingValidationCount}</strong>
+            </p>
+          </div>
+          {filters.unitId !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => setFilters((p) => ({ ...p, unitId: 'ALL' }))}
+              className="h-8 px-3 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100"
+            >
+              Ver Todos os Postos
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase text-slate-500">Taxa de Ocupação</span>
+              <Building2 className="w-4 h-4 text-blue-600" />
+            </div>
+            <p className="text-2xl font-extrabold text-blue-700 dark:text-blue-400 tabular-nums mt-1">
+              {formatRate(summary.occupancyRate)}
+            </p>
+            <div className="mt-1.5 space-y-0.5">
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                {summary.denominators.occupancy.num} / {summary.denominators.occupancy.den} leitos-dia
               </p>
+              {renderDeltaBadge(summary.occupancyRate, previousMonthSummary?.occupancyRate ?? null, 'pp', true)}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {filters.status !== 'APROVADO' && (
-              <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
-                Prévia não oficial (inclui não aprovados)
-              </span>
-            )}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase text-slate-500">Média Internados/dia</span>
+              <Activity className="w-4 h-4 text-blue-600" />
+            </div>
+            <p className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
+              {formatDecimal(summary.avgDailyHospitalized)}
+            </p>
+            <div className="mt-1.5 space-y-0.5">
+              <p className="text-[11px] text-slate-500 tabular-nums">{summary.censusDaysCount} dia(s) válidos</p>
+              {renderDeltaBadge(
+                summary.avgDailyHospitalized,
+                previousMonthSummary?.avgDailyHospitalized ?? null,
+                'pts',
+                true
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase text-slate-500">Média em VM/dia</span>
+              <Wind className="w-4 h-4 text-sky-600" />
+            </div>
+            <p className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
+              {formatDecimal(summary.avgDailyMv)}
+            </p>
+            <div className="mt-1.5 space-y-0.5">
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                Utilização VM: <strong>{formatRate(summary.mvUtilizationRate)}</strong>
+              </p>
+              {renderDeltaBadge(summary.avgDailyMv, previousMonthSummary?.avgDailyMv ?? null, 'pts', false)}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase text-slate-500">Sucesso no TRE</span>
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            </div>
+            <p className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
+              {formatRate(summary.sbtSuccessRate)}
+            </p>
+            <div className="mt-1.5 space-y-0.5">
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                {summary.denominators.sbtSuccess.num} / {summary.denominators.sbtSuccess.den} TRE • Meta ≥ 75%
+              </p>
+              {renderDeltaBadge(summary.sbtSuccessRate, previousMonthSummary?.sbtSuccessRate ?? null, 'pp', true)}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase text-slate-500">Cob. Mobilização</span>
+              <PersonStanding className="w-4 h-4 text-emerald-600" />
+            </div>
+            <p className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
+              {formatRate(summary.mobilizationCoverageRate)}
+            </p>
+            <div className="mt-1.5 space-y-0.5">
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                {summary.denominators.mobilizationCoverage.num} / {summary.denominators.mobilizationCoverage.den} indicados
+              </p>
+              {renderDeltaBadge(
+                summary.mobilizationCoverageRate,
+                previousMonthSummary?.mobilizationCoverageRate ?? null,
+                'pp',
+                true
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase text-slate-500">Reintubação &lt; 48h</span>
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
+            </div>
+            <p className="text-2xl font-extrabold text-rose-700 dark:text-rose-400 tabular-nums mt-1">
+              {formatRate(summary.reintubationRate)}
+            </p>
+            <div className="mt-1.5 space-y-0.5">
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                {summary.denominators.reintubation.num} / {summary.denominators.reintubation.den} concluídas • Meta &lt; 10%
+              </p>
+              {renderDeltaBadge(summary.reintubationRate, previousMonthSummary?.reintubationRate ?? null, 'pp', false)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Seletor das 4 Visões Analíticas (com Comparativo entre Postos em destaque) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-xs">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 px-2">
+          Análise Detalhada:
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'postos', label: 'Comparativo entre Postos' },
+            { id: 'mensal', label: 'Consolidação Mensal & Gráficos' },
+            { id: 'diario', label: 'Consolidação Diária (Manhã / Noite)' },
+            { id: 'anual', label: `Consolidado Anual (${filters.year})` },
+          ].map((t) => (
             <button
+              key={t.id}
               type="button"
-              onClick={() => handleMonthYearChange(now.getMonth(), now.getFullYear())}
-              className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50"
+              onClick={() => setConsolidationTab(t.id as any)}
+              className={`h-9 px-4 rounded-xl text-xs font-bold transition-colors ${
+                consolidationTab === t.id
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+              }`}
             >
-              Mês Atual
+              {t.label}
             </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-          <div>
-            <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">
-              Data Inicial
-            </label>
-            <input
-              type="date"
-              value={filters.startDate}
-              onChange={(e) => setFilters((p) => ({ ...p, startDate: e.target.value, month: 'ALL' }))}
-              className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-            />
-          </div>
-
-          <div>
-            <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">
-              Data Final
-            </label>
-            <input
-              type="date"
-              value={filters.endDate}
-              onChange={(e) => setFilters((p) => ({ ...p, endDate: e.target.value, month: 'ALL' }))}
-              className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-            />
-          </div>
-
-          <div>
-            <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Mês</label>
-            <select
-              value={filters.month}
-              onChange={(e) =>
-                handleMonthYearChange(
-                  e.target.value === 'ALL' ? 'ALL' : Number(e.target.value),
-                  filters.year
-                )
-              }
-              className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-            >
-              <option value="ALL">Todos os meses</option>
-              {MONTH_NAMES.map((m, idx) => (
-                <option key={m} value={idx}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Ano</label>
-            <select
-              value={filters.year}
-              onChange={(e) => handleMonthYearChange(filters.month, Number(e.target.value))}
-              className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-            >
-              {availableYears.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Unidade</label>
-            <select
-              value={filters.unitId}
-              onChange={(e) => setFilters((p) => ({ ...p, unitId: e.target.value }))}
-              className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-            >
-              <option value="ALL">Todas as Unidades</option>
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Turno</label>
-            <select
-              value={filters.shiftType}
-              onChange={(e) => setFilters((p) => ({ ...p, shiftType: e.target.value as any }))}
-              className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-            >
-              <option value="ALL">Manhã e Noite</option>
-              <option value="Manhã">Manhã</option>
-              <option value="Noite">Noite</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">
-              Profissional
-            </label>
-            <select
-              value={filters.professionalId}
-              onChange={(e) => setFilters((p) => ({ ...p, professionalId: e.target.value }))}
-              className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-            >
-              <option value="ALL">Toda a equipe</option>
-              {professionalOptions.map((prof) => (
-                <option key={prof.id} value={prof.id}>
-                  {prof.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">
-              Situação
-            </label>
-            <select
-              value={filters.status}
-              onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value as any }))}
-              className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
-            >
-              <option value="APROVADO">Somente Aprovados (Oficial)</option>
-              <option value="ENVIADOS">Aprovados + Aguardando (Prévia)</option>
-              <option value="AGUARDANDO_VALIDACAO">Aguardando Validação</option>
-              <option value="DEVOLVIDO_CORRECAO">Devolvidos p/ Correção</option>
-              <option value="ALL">Todos (incl. Rascunhos)</option>
-            </select>
-          </div>
+          ))}
         </div>
       </div>
 
-      {/* Cards de Resumo (8 Cards Principais) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase">Média Diária Internados</span>
-            <Activity className="w-5 h-5 text-blue-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-            {formatDecimal(summary.avgDailyHospitalized)}
-          </p>
-          <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            Pacientes-dia: <strong>{summary.patientDays.toFixed(1).replace('.', ',')}</strong> ({summary.censusDaysCount} dias válidos)
-          </p>
-        </div>
+      {/* ABA 1: COMPARATIVO ENTRE POSTOS (Sempre compara Posto 1 a 6 lado a lado no recorte de período) */}
+      {consolidationTab === 'postos' && (
+        <div className="space-y-5">
+          {summary.postoComparison.every((p) => p.shiftsRecorded === 0) ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center space-y-2 shadow-xs">
+              <Building2 className="w-10 h-10 text-slate-300 mx-auto" />
+              <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
+                Não existem dados aprovados entre os Postos para este período.
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Os cards e gráficos de comparação entre Posto 1 e Posto 6 aparecerão automaticamente assim que houver plantões registrados/aprovados no período filtrado.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Cards por Posto (clique para focar ou alternar) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {summary.postoComparison.map((p) => {
+                  const isFocused = filters.unitId === p.unitId;
+                  return (
+                    <button
+                      key={p.unitId}
+                      type="button"
+                      onClick={() =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          unitId: isFocused ? 'ALL' : p.unitId,
+                        }))
+                      }
+                      className={`text-left rounded-2xl border p-4 sm:p-5 transition-all shadow-xs ${
+                        isFocused
+                          ? 'border-blue-600 bg-blue-50/40 dark:bg-blue-950/25 ring-2 ring-blue-500/20'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-base font-extrabold text-slate-900 dark:text-white">
+                              {p.unitName}
+                            </span>
+                            {isFocused && (
+                              <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-bold">
+                                Filtrado
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-slate-500">
+                            {p.bedRange ? `${p.bedRange} • ` : ''}
+                            {p.bedCount} leitos • {p.shiftsRecorded}/{p.expectedShifts} plantões
+                          </span>
+                        </div>
+                        <span className="text-lg font-extrabold text-blue-700 dark:text-blue-400 tabular-nums">
+                          {formatRate(p.occupancyRate)}
+                        </span>
+                      </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase">Média Diária em VM</span>
-            <Wind className="w-5 h-5 text-sky-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-            {formatDecimal(summary.avgDailyMv)}
-          </p>
-          <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            Pacientes-dia em VM: <strong>{summary.mvPatientDays.toFixed(1).replace('.', ',')}</strong>
-          </p>
-        </div>
+                      <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">Média Int / VM</span>
+                          <strong className="text-slate-900 dark:text-white tabular-nums">
+                            {formatDecimal(p.avgDailyHospitalized)} / {formatDecimal(p.avgDailyMv)}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">Sucesso TRE</span>
+                          <strong className="text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            {formatRate(p.sbtSuccessRate)}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">Cob. Mobiliz.</span>
+                          <strong className="text-blue-700 dark:text-blue-400 tabular-nums">
+                            {formatRate(p.mobilizationCoverageRate)}
+                          </strong>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase">Condutas Respiratórias</span>
-            <BarChart3 className="w-5 h-5 text-blue-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-            {summary.totalRespiratoryConducts}
-          </p>
-          <p className="text-xs text-slate-500 mt-1">Procedimentos somados no período</p>
-        </div>
+              {/* Gráficos Horizontais Comparativos entre Postos */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Taxa de Ocupação e Utilização de VM por Posto
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Comparativo percentual calculado sobre leitos-dia operacionais e pacientes-dia válidos.
+                    </p>
+                  </div>
+                  <div className="space-y-3">
+                    {summary.postoComparison.map((p) => (
+                      <div key={p.unitId} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-bold text-slate-800 dark:text-slate-200">{p.unitName}</span>
+                          <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                            Ocupação: <strong className="text-blue-600">{formatRate(p.occupancyRate)}</strong> • VM:{' '}
+                            <strong className="text-sky-600">{formatRate(p.mvUtilizationRate)}</strong>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-blue-600 rounded-full"
+                              style={{ width: `${Math.min(100, p.occupancyRate ?? 0)}%` }}
+                            />
+                          </div>
+                          <div className="h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-sky-500 rounded-full"
+                              style={{ width: `${Math.min(100, p.mvUtilizationRate ?? 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase">Total de TRE Realizados</span>
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-            {summary.totals.patients_sbt_performed}
-          </p>
-          <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            TRE bem-sucedidos: <strong>{summary.sbtSuccessfulCount}</strong> • Eventos
-          </p>
-        </div>
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Sucesso no TRE e Cobertura de Mobilização por Posto
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Taxas de qualidade assistencial comparadas entre todos os Postos (denominador 0 = Não aplicável).
+                    </p>
+                  </div>
+                  <div className="space-y-3">
+                    {summary.postoComparison.map((p) => (
+                      <div key={p.unitId} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-bold text-slate-800 dark:text-slate-200">{p.unitName}</span>
+                          <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                            TRE: <strong className="text-emerald-600">{formatRate(p.sbtSuccessRate)}</strong> • Mobiliz.:{' '}
+                            <strong className="text-teal-600">{formatRate(p.mobilizationCoverageRate)}</strong>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-emerald-600 rounded-full"
+                              style={{ width: `${Math.min(100, p.sbtSuccessRate ?? 0)}%` }}
+                            />
+                          </div>
+                          <div className="h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-teal-500 rounded-full"
+                              style={{ width: `${Math.min(100, p.mobilizationCoverageRate ?? 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase">Plantões Registrados</span>
-            <Calendar className="w-5 h-5 text-blue-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-            {summary.totalShiftsRecorded}
-          </p>
-          <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            Esperados: <strong>{summary.expectedShifts}</strong> (Atendimentos no período)
-          </p>
+              {/* Tabela Completa Comparativa entre Postos */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Matriz Comparativa Completa — Posto 1 a 6
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Clique em qualquer linha para filtrar o restante do painel para aquele Posto específico.
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-900">
+                        <th className="px-4 py-3">Posto</th>
+                        <th className="px-3 py-3 text-right">Leitos</th>
+                        <th className="px-3 py-3 text-right">Plantões</th>
+                        <th className="px-3 py-3 text-right">Média Int/dia</th>
+                        <th className="px-3 py-3 text-right">Média VM/dia</th>
+                        <th className="px-3 py-3 text-right">Ocupação</th>
+                        <th className="px-3 py-3 text-right">Condutas</th>
+                        <th className="px-3 py-3 text-right">Sucesso TRE</th>
+                        <th className="px-3 py-3 text-right">Reintub. &lt;48h</th>
+                        <th className="px-3 py-3 text-right">TQT &lt;72h</th>
+                        <th className="px-4 py-3 text-right">Cob. Mobiliz.</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {summary.postoComparison.map((p) => {
+                        const isFocused = filters.unitId === p.unitId;
+                        return (
+                          <tr
+                            key={p.unitId}
+                            onClick={() =>
+                              setFilters((prev) => ({
+                                ...prev,
+                                unitId: isFocused ? 'ALL' : p.unitId,
+                              }))
+                            }
+                            className={`cursor-pointer transition-colors ${
+                              isFocused
+                                ? 'bg-blue-50/70 dark:bg-blue-950/30 font-semibold'
+                                : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
+                              {p.unitName}
+                              {p.bedRange && (
+                                <span className="block text-[10px] font-normal text-slate-400">
+                                  {p.bedRange}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums">{p.bedCount}</td>
+                            <td className="px-3 py-3 text-right tabular-nums">
+                              {p.shiftsRecorded} / {p.expectedShifts}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums">
+                              {formatDecimal(p.avgDailyHospitalized)}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums">{formatDecimal(p.avgDailyMv)}</td>
+                            <td className="px-3 py-3 text-right tabular-nums font-bold text-blue-700 dark:text-blue-400">
+                              {formatRate(p.occupancyRate)}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums">{p.totalRespiratoryConducts}</td>
+                            <td className="px-3 py-3 text-right tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                              {formatRate(p.sbtSuccessRate)}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums font-semibold text-rose-700 dark:text-rose-400">
+                              {formatRate(p.reintubationRate)}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums font-semibold text-orange-700 dark:text-orange-400">
+                              {formatRate(p.tqtReturnMvRate)}
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                              {formatRate(p.mobilizationCoverageRate)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
+      )}
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase">Mobilizações Fora Leito</span>
-            <PersonStanding className="w-5 h-5 text-emerald-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-            {summary.totalMobilizedOutOfBed}
-          </p>
-          <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            Indicados não mobilizados: <strong>{summary.mobilizationIndicatedNotMobilized}</strong>
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase">
-              Aguardando Validação
-            </span>
-            <Clock className="w-5 h-5 text-amber-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-amber-900 dark:text-amber-200 tabular-nums">
-            {summary.awaitingValidationCount}
-          </p>
-          <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
-            Excluídos dos resultados oficiais
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-rose-700 dark:text-rose-300 uppercase">
-              Devolvidos p/ Correção
-            </span>
-            <AlertTriangle className="w-5 h-5 text-rose-600" />
-          </div>
-          <p className="text-3xl font-extrabold text-rose-900 dark:text-rose-200 tabular-nums">
-            {summary.returnedForCorrectionCount}
-          </p>
-          <p className="text-xs text-rose-700 dark:text-rose-400 mt-1">
-            Excluídos dos resultados oficiais
-          </p>
-        </div>
-      </div>
-
-      {/* Estado Vazio Estrito (Sem dados fictícios) */}
-      {filteredRawCount === 0 ? (
+      {/* Estado Vazio Estrito para abas Mensal/Diário/Anual */}
+      {consolidationTab !== 'postos' && filteredRawCount === 0 ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center space-y-2 shadow-xs">
           <BarChart3 className="w-10 h-10 text-slate-300 mx-auto" />
           <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
             Não existem dados para o período selecionado.
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Nenhum plantão com a situação selecionada foi encontrado neste recorte. Registros pendentes ou devolvidos não são incluídos no filtro oficial (Somente Aprovados).
+            Nenhum plantão com a situação selecionada foi encontrado neste recorte ({selectedPostoLabel}).
           </p>
         </div>
       ) : (
         <>
-          {/* Seletor dos 3 Níveis de Consolidação: Mensal (padrão) / Diário / Anual */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-xs">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 px-2">
-              Nível de Consolidação dos Dados:
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {[
-                { id: 'mensal', label: 'Consolidação Mensal & Gráficos' },
-                { id: 'diario', label: 'Consolidação Diária (Manhã / Noite)' },
-                { id: 'anual', label: `Consolidado Anual (${filters.year})` },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setConsolidationTab(t.id as any)}
-                  className={`h-9 px-4 rounded-xl text-xs font-bold transition-colors ${
-                    consolidationTab === t.id
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Censo Assistencial Completo (6 Médias Diárias + Natureza Explícita) */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
-                Censo Assistencial (Médias Diárias Únicas) & Procedimentos
-              </h3>
-              <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <Info className="w-3.5 h-3.5 text-blue-600" />
-                Manhã e Noite consolidados como observações do mesmo dia (sem soma duplicada)
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-              {[
-                { label: 'Média Internados', val: formatDecimal(summary.avgDailyHospitalized), tag: 'Pacientes-dia' },
-                { label: 'Média em VM', val: formatDecimal(summary.avgDailyMv), tag: 'Pacientes-dia' },
-                { label: 'Média Intubados (TOT)', val: formatDecimal(summary.avgDailyIntubatedTot), tag: 'Pacientes-dia' },
-                { label: 'Média TQT', val: formatDecimal(summary.avgDailyTracheostomized), tag: 'Pacientes-dia' },
-                { label: 'Média TQT fora VM', val: formatDecimal(summary.avgDailyTqtOffVm), tag: 'Pacientes-dia' },
-                { label: 'Média Oxigenoterapia', val: formatDecimal(summary.avgDailyOxygenTherapy), tag: 'Pacientes-dia' },
-                { label: 'VNI (Total Plantões)', val: String(summary.totalNivPatientsByShift), tag: 'Pacientes/plantão' },
-                { label: 'Total Extubações', val: String(summary.totalExtubations), tag: 'Eventos' },
-              ].map((c) => (
-                <div
-                  key={c.label}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3"
-                >
-                  <span className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400 block">
-                    {c.tag}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mt-0.5">
-                    {c.label}
-                  </span>
-                  <span className="text-xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-1 block">
-                    {c.val}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Taxas Assistenciais Percentuais (Sempre com Numerador e Denominador) */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
-                Taxas de Qualidade Assistencial (%) — Numerador / Denominador
-              </h3>
-              {(summary.qualityControl.extubationsPendingFollowupTotal > 0 ||
-                summary.qualityControl.tqtPendingFollowupTotal > 0) && (
-                <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-                  Em acompanhamento (excluídos do cálculo definitivo):{' '}
-                  {summary.qualityControl.extubationsPendingFollowupTotal} extub. (&lt;48h) •{' '}
-                  {summary.qualityControl.tqtPendingFollowupTotal} TQT (&lt;72h)
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-              {[
-                {
-                  label: 'Taxa de Ocupação',
-                  value: formatRate(summary.occupancyRate),
-                  denInfo: `${summary.denominators.occupancy.num} pac-dia / ${summary.denominators.occupancy.den} leitos-dia`,
-                  formula: summary.denominators.occupancy.formula,
-                  color: 'text-blue-700 dark:text-blue-400',
-                },
-                {
-                  label: 'Taxa de Utilização da VM',
-                  value: formatRate(summary.mvUtilizationRate),
-                  denInfo: `${summary.denominators.mvUtilization.num} pac-dia VM / ${summary.denominators.mvUtilization.den} pac-dia`,
-                  formula: summary.denominators.mvUtilization.formula,
-                  color: 'text-sky-700 dark:text-sky-400',
-                },
-                {
-                  label: 'Taxa de Sucesso do TRE',
-                  value: formatRate(summary.sbtSuccessRate),
-                  denInfo: `${summary.denominators.sbtSuccess.num} sucessos / ${summary.denominators.sbtSuccess.den} TRE realizados`,
-                  formula: summary.denominators.sbtSuccess.formula,
-                  color: 'text-emerald-700 dark:text-emerald-400',
-                },
-                {
-                  label: 'Taxa de Falha do TRE',
-                  value: formatRate(summary.sbtFailureRate),
-                  denInfo: `${summary.denominators.sbtFailure.num} falhas / ${summary.denominators.sbtFailure.den} TRE realizados`,
-                  formula: summary.denominators.sbtFailure.formula,
-                  color: 'text-amber-700 dark:text-amber-400',
-                },
-                {
-                  label: 'Taxa de Reintubação (< 48h)',
-                  value: formatRate(summary.reintubationRate),
-                  denInfo: `${summary.denominators.reintubation.num} reintub. / ${summary.denominators.reintubation.den} extub. 48h concluídas`,
-                  formula: summary.denominators.reintubation.formula,
-                  color: 'text-rose-700 dark:text-rose-400',
-                },
-                {
-                  label: 'Retorno à VM em TQT (< 72h)',
-                  value: formatRate(summary.tqtReturnMvRate),
-                  denInfo: `${summary.denominators.tqtReturnMv.num} retornos / ${summary.denominators.tqtReturnMv.den} retiradas 72h concluídas`,
-                  formula: summary.denominators.tqtReturnMv.formula,
-                  color: 'text-orange-700 dark:text-orange-400',
-                },
-                {
-                  label: 'Cobertura de Mobilização',
-                  value: formatRate(summary.mobilizationCoverageRate),
-                  denInfo: `${summary.denominators.mobilizationCoverage.num} mobilizados / ${summary.denominators.mobilizationCoverage.den} indicações`,
-                  formula: summary.denominators.mobilizationCoverage.formula,
-                  color: 'text-emerald-700 dark:text-emerald-400',
-                },
-                {
-                  label: 'Sedestação na Poltrona',
-                  value: formatRate(summary.armchairRate),
-                  denInfo: `${summary.denominators.armchair.num} poltrona / ${summary.denominators.armchair.den} indicações`,
-                  formula: 'Denominador: indicações de mobilização',
-                  color: 'text-teal-700 dark:text-teal-400',
-                },
-                {
-                  label: 'Deambulação',
-                  value: formatRate(summary.ambulationRate),
-                  denInfo: `${summary.denominators.ambulation.num} deamb. / ${summary.denominators.ambulation.den} indicações`,
-                  formula: 'Denominador: indicações de mobilização',
-                  color: 'text-emerald-700 dark:text-emerald-400',
-                },
-                {
-                  label: 'Passeio Terapêutico',
-                  value: formatRate(summary.therapeuticWalkRate),
-                  denInfo: `${summary.denominators.therapeuticWalk.num} passeios / ${summary.denominators.therapeuticWalk.den} indicações`,
-                  formula: 'Denominador: indicações de mobilização',
-                  color: 'text-indigo-700 dark:text-indigo-400',
-                },
-              ].map((kpi) => (
-                <div
-                  key={kpi.label}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between"
-                  title={kpi.formula}
-                >
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 block">
-                    {kpi.label}
-                  </span>
-                  <p className={`text-2xl font-extrabold tabular-nums mt-1 ${kpi.color}`}>
-                    {kpi.value}
-                  </p>
-                  <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mt-1 tabular-nums">
-                    {kpi.denInfo}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* VISÃO 1: CONSOLIDAÇÃO MENSAL & 6 GRÁFICOS INTERATIVOS */}
+          {/* ABA 2: CONSOLIDAÇÃO MENSAL & GRÁFICOS */}
           {consolidationTab === 'mensal' && (
-            <>
+            <div className="space-y-5">
+              {/* Censo Assistencial Completo (6 Médias Diárias + Natureza Explícita) */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+                    Censo Assistencial (Médias Diárias Únicas) & Procedimentos
+                  </h3>
+                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    <Info className="w-3.5 h-3.5 text-blue-600" />
+                    Manhã e Noite consolidados como observações do mesmo dia (sem soma duplicada)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+                  {[
+                    { label: 'Média Internados', val: formatDecimal(summary.avgDailyHospitalized), tag: 'Pacientes-dia' },
+                    { label: 'Média em VM', val: formatDecimal(summary.avgDailyMv), tag: 'Pacientes-dia' },
+                    { label: 'Média Intubados (TOT)', val: formatDecimal(summary.avgDailyIntubatedTot), tag: 'Pacientes-dia' },
+                    { label: 'Média TQT', val: formatDecimal(summary.avgDailyTracheostomized), tag: 'Pacientes-dia' },
+                    { label: 'Média TQT fora VM', val: formatDecimal(summary.avgDailyTqtOffVm), tag: 'Pacientes-dia' },
+                    { label: 'Média Oxigenoterapia', val: formatDecimal(summary.avgDailyOxygenTherapy), tag: 'Pacientes-dia' },
+                    { label: 'VNI (Total Plantões)', val: String(summary.totalNivPatientsByShift), tag: 'Pacientes/plantão' },
+                    { label: 'Condutas Resp.', val: String(summary.totalRespiratoryConducts), tag: 'Procedimentos' },
+                  ].map((c) => (
+                    <div
+                      key={c.label}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3"
+                    >
+                      <span className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400 block">
+                        {c.tag}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mt-0.5">
+                        {c.label}
+                      </span>
+                      <span className="text-xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-1 block">
+                        {c.val}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Taxas Assistenciais Percentuais (Sempre com Numerador e Denominador) */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+                    Taxas de Qualidade Assistencial (%) — Numerador / Denominador
+                  </h3>
+                  {(summary.qualityControl.extubationsPendingFollowupTotal > 0 ||
+                    summary.qualityControl.tqtPendingFollowupTotal > 0) && (
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+                      Em acompanhamento (excluídos): {summary.qualityControl.extubationsPendingFollowupTotal} extub. (&lt;48h) •{' '}
+                      {summary.qualityControl.tqtPendingFollowupTotal} TQT (&lt;72h)
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                  {[
+                    {
+                      label: 'Taxa de Ocupação',
+                      value: formatRate(summary.occupancyRate),
+                      denInfo: `${summary.denominators.occupancy.num} pac-dia / ${summary.denominators.occupancy.den} leitos-dia`,
+                      formula: summary.denominators.occupancy.formula,
+                      color: 'text-blue-700 dark:text-blue-400',
+                    },
+                    {
+                      label: 'Taxa de Utilização da VM',
+                      value: formatRate(summary.mvUtilizationRate),
+                      denInfo: `${summary.denominators.mvUtilization.num} pac-dia VM / ${summary.denominators.mvUtilization.den} pac-dia`,
+                      formula: summary.denominators.mvUtilization.formula,
+                      color: 'text-sky-700 dark:text-sky-400',
+                    },
+                    {
+                      label: 'Taxa de Sucesso do TRE',
+                      value: formatRate(summary.sbtSuccessRate),
+                      denInfo: `${summary.denominators.sbtSuccess.num} sucessos / ${summary.denominators.sbtSuccess.den} TRE realizados`,
+                      formula: summary.denominators.sbtSuccess.formula,
+                      color: 'text-emerald-700 dark:text-emerald-400',
+                    },
+                    {
+                      label: 'Taxa de Falha do TRE',
+                      value: formatRate(summary.sbtFailureRate),
+                      denInfo: `${summary.denominators.sbtFailure.num} falhas / ${summary.denominators.sbtFailure.den} TRE realizados`,
+                      formula: summary.denominators.sbtFailure.formula,
+                      color: 'text-amber-700 dark:text-amber-400',
+                    },
+                    {
+                      label: 'Taxa de Reintubação (< 48h)',
+                      value: formatRate(summary.reintubationRate),
+                      denInfo: `${summary.denominators.reintubation.num} reintub. / ${summary.denominators.reintubation.den} extub. 48h concluídas`,
+                      formula: summary.denominators.reintubation.formula,
+                      color: 'text-rose-700 dark:text-rose-400',
+                    },
+                    {
+                      label: 'Retorno à VM em TQT (< 72h)',
+                      value: formatRate(summary.tqtReturnMvRate),
+                      denInfo: `${summary.denominators.tqtReturnMv.num} retornos / ${summary.denominators.tqtReturnMv.den} retiradas 72h concluídas`,
+                      formula: summary.denominators.tqtReturnMv.formula,
+                      color: 'text-orange-700 dark:text-orange-400',
+                    },
+                    {
+                      label: 'Cobertura de Mobilização',
+                      value: formatRate(summary.mobilizationCoverageRate),
+                      denInfo: `${summary.denominators.mobilizationCoverage.num} mobilizados / ${summary.denominators.mobilizationCoverage.den} indicações`,
+                      formula: summary.denominators.mobilizationCoverage.formula,
+                      color: 'text-emerald-700 dark:text-emerald-400',
+                    },
+                    {
+                      label: 'Sedestação na Poltrona',
+                      value: formatRate(summary.armchairRate),
+                      denInfo: `${summary.denominators.armchair.num} poltrona / ${summary.denominators.armchair.den} indicações`,
+                      formula: 'Denominador: indicações de mobilização',
+                      color: 'text-teal-700 dark:text-teal-400',
+                    },
+                    {
+                      label: 'Deambulação',
+                      value: formatRate(summary.ambulationRate),
+                      denInfo: `${summary.denominators.ambulation.num} deamb. / ${summary.denominators.ambulation.den} indicações`,
+                      formula: 'Denominador: indicações de mobilização',
+                      color: 'text-emerald-700 dark:text-emerald-400',
+                    },
+                    {
+                      label: 'Passeio Terapêutico',
+                      value: formatRate(summary.therapeuticWalkRate),
+                      denInfo: `${summary.denominators.therapeuticWalk.num} passeios / ${summary.denominators.therapeuticWalk.den} indicações`,
+                      formula: 'Denominador: indicações de mobilização',
+                      color: 'text-indigo-700 dark:text-indigo-400',
+                    },
+                  ].map((kpi) => (
+                    <div
+                      key={kpi.label}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between"
+                      title={kpi.formula}
+                    >
+                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 block">
+                        {kpi.label}
+                      </span>
+                      <p className={`text-2xl font-extrabold tabular-nums mt-1 ${kpi.color}`}>
+                        {kpi.value}
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mt-1 tabular-nums">
+                        {kpi.denInfo}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 <InteractiveSvgLineChart
                   title="Evolução Diária — Pacientes Internados"
@@ -770,13 +1100,12 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Distribuição dos indicadores de VM */}
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                     Distribuição dos Indicadores de Ventilação Mecânica
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                    Suporte ventilatório, desmame (TRE = {summary.totals.patients_sbt_performed}, bem-sucedidos = {summary.sbtSuccessfulCount}) e eventos ventilatórios separados por natureza.
+                    Desmame (TRE = {summary.totals.patients_sbt_performed}, bem-sucedidos = {summary.sbtSuccessfulCount}) e eventos ventilatórios.
                   </p>
                   <div className="space-y-2.5">
                     {(() => {
@@ -784,12 +1113,8 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                       return vmDistributionItems.map((item) => (
                         <div key={item.label} className="space-y-1">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-slate-700 dark:text-slate-300">
-                              {item.label}
-                            </span>
-                            <span className="font-bold tabular-nums text-slate-900 dark:text-white">
-                              {item.value}
-                            </span>
+                            <span className="font-medium text-slate-700 dark:text-slate-300">{item.label}</span>
+                            <span className="font-bold tabular-nums text-slate-900 dark:text-white">{item.value}</span>
                           </div>
                           <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                             <div
@@ -803,7 +1128,6 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                   </div>
                 </div>
 
-                {/* Comparação entre Manhã e Noite */}
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col justify-between">
                   <div>
                     <h4 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -861,16 +1185,10 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                               <div className="h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-blue-600 rounded-full"
-                                  style={{ width: `${(mNum / maxPair) * 100}%` }}
-                                />
+                                <div className="h-full bg-blue-600 rounded-full" style={{ width: `${(mNum / maxPair) * 100}%` }} />
                               </div>
                               <div className="h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-slate-500 rounded-full"
-                                  style={{ width: `${(nNum / maxPair) * 100}%` }}
-                                />
+                                <div className="h-full bg-slate-500 rounded-full" style={{ width: `${(nNum / maxPair) * 100}%` }} />
                               </div>
                             </div>
                           </div>
@@ -891,14 +1209,13 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Indicadores de Mobilização (sem soma entre modalidades) */}
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">
                   <div>
                     <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                       Indicadores de Mobilização e Funcionalidade
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Denominador comum: pacientes com indicação ({summary.totals.mobilization_indicated}). Modalidades não são somadas entre si devido à sobreposição.
+                      Denominador comum: pacientes com indicação ({summary.totals.mobilization_indicated}). Modalidades não são somadas entre si.
                     </p>
                   </div>
                   <div className="space-y-3">
@@ -907,12 +1224,8 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                       return mobilizationItems.map((item) => (
                         <div key={item.label} className="space-y-1">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-slate-700 dark:text-slate-300">
-                              {item.label}
-                            </span>
-                            <span className="font-bold tabular-nums text-slate-900 dark:text-white">
-                              {item.value}
-                            </span>
+                            <span className="font-medium text-slate-700 dark:text-slate-300">{item.label}</span>
+                            <span className="font-bold tabular-nums text-slate-900 dark:text-white">{item.value}</span>
                           </div>
                           <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                             <div
@@ -926,10 +1239,9 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                   </div>
                 </div>
 
-                {/* Evolução Mensal dos Indicadores Assistenciais */}
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Evolução Mensal dos Indicadores Assistenciais ({filters.year})
+                    Evolução Mensal dos Indicadores ({filters.year})
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
                     Condutas respiratórias e mobilizações fora do leito por mês (somente dados reais).
@@ -963,9 +1275,7 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                                   style={{ height: `${Math.max(m.mobilizedOutOfBed > 0 ? 4 : 0, hMob)}px` }}
                                 />
                               </div>
-                              <span className="text-[10px] font-semibold text-slate-500 mt-2">
-                                {m.monthLabel}
-                              </span>
+                              <span className="text-[10px] font-semibold text-slate-500 mt-2">{m.monthLabel}</span>
                             </div>
                           );
                         })}
@@ -983,10 +1293,10 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                   </div>
                 </div>
               </div>
-            </>
+            </div>
           )}
 
-          {/* VISÃO 2: CONSOLIDAÇÃO DIÁRIA (MANHÃ | NOITE | CONSOLIDAÇÃO DIÁRIA) */}
+          {/* ABA 3: CONSOLIDAÇÃO DIÁRIA */}
           {consolidationTab === 'diario' && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
               <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
@@ -994,7 +1304,7 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                   Consolidação Diária: Manhã, Noite e Censo Consolidado do Dia
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Os turnos Manhã e Noite são exibidos separadamente e consolidados para o censo diário sem somar os dois turnos como pacientes diferentes.
+                  Manhã e Noite consolidados no mesmo dia sem somar turnos como pacientes diferentes.
                 </p>
               </div>
               <div className="overflow-x-auto">
@@ -1002,7 +1312,7 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-900">
                       <th className="px-4 py-3">Data</th>
-                      <th className="px-4 py-3">Unidade</th>
+                      <th className="px-4 py-3">Posto</th>
                       <th className="px-4 py-3">Manhã (Int / VM / Cond)</th>
                       <th className="px-4 py-3">Noite (Int / VM / Cond)</th>
                       <th className="px-4 py-3 text-right">Censo Dia (Int / VM)</th>
@@ -1015,7 +1325,7 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                     {summary.dailyConsolidation.map((row) => (
                       <tr key={`${row.date}-${row.unitName}`} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
                         <td className="px-4 py-3 font-bold tabular-nums">{formatBrDate(row.date)}</td>
-                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{row.unitName}</td>
+                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300 font-semibold">{row.unitName}</td>
                         <td className="px-4 py-3 tabular-nums">
                           {row.morning ? (
                             <span>
@@ -1039,12 +1349,8 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
                         <td className="px-4 py-3 text-right font-bold tabular-nums text-blue-700 dark:text-blue-400">
                           {formatDecimal(row.consolidatedHospitalized)} / {formatDecimal(row.consolidatedMv)}
                         </td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                          {row.dayRespiratoryConducts}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                          {row.dayExtubationsTotal}
-                        </td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.dayRespiratoryConducts}</td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.dayExtubationsTotal}</td>
                         <td className="px-4 py-3 text-right font-bold tabular-nums text-emerald-600">
                           {row.dayMobilizedOutOfBed}
                         </td>
@@ -1056,13 +1362,13 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
             </div>
           )}
 
-          {/* VISÃO 3: CONSOLIDADO ANUAL COMPARATIVO */}
+          {/* ABA 4: CONSOLIDADO ANUAL COMPARATIVO */}
           {consolidationTab === 'anual' && (
             <div className="space-y-5">
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                 <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Comparativo Anual ({filters.year}) — Evolução Mês a Mês
+                    Comparativo Anual ({filters.year}) — Evolução Mês a Mês ({selectedPostoLabel})
                   </h4>
                 </div>
                 <div className="overflow-x-auto">
@@ -1121,61 +1427,80 @@ const IndicatorsDashboardView: React.FC<Props> = ({ shifts, units, profiles }) =
               </div>
             </div>
           )}
-
-          {/* Painel de Controle de Qualidade dos Cálculos (Seção 8) */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-blue-600" />
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                Controle de Qualidade e Rastreabilidade dos Cálculos
-              </h4>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1">
-                <span className="font-bold text-slate-700 dark:text-slate-200 block">
-                  Filtro Oficial & Status
-                </span>
-                <p className="text-slate-600 dark:text-slate-400">
-                  {summary.qualityControl.officialOnlyEnforced
-                    ? 'Ativo: apenas registros APROVADOS considerados.'
-                    : 'Modo prévia: inclui registros não aprovados.'}{' '}
-                  Pendentes/devolvidos fora do oficial: <strong>{summary.qualityControl.excludedPendingOrReturnedCount}</strong>.
-                </p>
-              </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1">
-                <span className="font-bold text-slate-700 dark:text-slate-200 block">
-                  Duplicidades e Incompletude
-                </span>
-                <p className="text-slate-600 dark:text-slate-400">
-                  Duplicados ignorados: <strong>{summary.qualityControl.duplicateRecordsIgnoredCount}</strong> •
-                  Incompletos: <strong>{summary.qualityControl.incompleteRecordsCount}</strong> •
-                  Inconsistências: <strong>{summary.qualityControl.inconsistentRecordsCount}</strong>.
-                </p>
-              </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1">
-                <span className="font-bold text-slate-700 dark:text-slate-200 block">
-                  Ausência de Plantões (até hoje)
-                </span>
-                <p className="text-slate-600 dark:text-slate-400">
-                  Turnos sem registro: <strong>{summary.qualityControl.missingShiftSlotsCount}</strong>
-                  {summary.qualityControl.missingShiftExamples.length > 0 &&
-                    ` (${summary.qualityControl.missingShiftExamples.join(', ')})`}
-                </p>
-              </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1">
-                <span className="font-bold text-slate-700 dark:text-slate-200 block">
-                  Proteção Divisão por Zero
-                </span>
-                <p className="text-slate-600 dark:text-slate-400">
-                  {summary.qualityControl.zeroDenominatorRates.length === 0
-                    ? 'Todos os denominadores do recorte estão > 0.'
-                    : `Exibidos como "Não aplicável": ${summary.qualityControl.zeroDenominatorRates.join(', ')}.`}
-                </p>
-              </div>
-            </div>
-          </div>
         </>
       )}
+
+      {/* Painel Recolhível de Controle de Qualidade e Rastreabilidade dos Cálculos */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+        <button
+          type="button"
+          onClick={() => setShowQualityDetails((v) => !v)}
+          className="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+            <span className="text-xs font-bold text-slate-900 dark:text-white">
+              Controle de Qualidade e Rastreabilidade dos Cálculos
+            </span>
+            <span className="text-[11px] text-slate-500 hidden sm:inline">
+              • {summary.qualityControl.officialOnlyEnforced ? 'Somente Aprovados (Oficial)' : 'Modo Prévia'} •{' '}
+              Duplicados ignorados: {summary.qualityControl.duplicateRecordsIgnoredCount} • Lacunas até hoje:{' '}
+              {summary.qualityControl.missingShiftSlotsCount}
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-600">
+            {showQualityDetails ? 'Ocultar detalhes' : 'Ver auditoria'}
+            {showQualityDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+
+        {showQualityDetails && (
+          <div className="px-5 pb-5 pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1">
+              <span className="font-bold text-slate-700 dark:text-slate-200 block">
+                Filtro Oficial & Status
+              </span>
+              <p className="text-slate-600 dark:text-slate-400">
+                {summary.qualityControl.officialOnlyEnforced
+                  ? 'Ativo: apenas registros APROVADOS considerados.'
+                  : 'Modo prévia: inclui registros não aprovados.'}{' '}
+                Pendentes/devolvidos fora do oficial:{' '}
+                <strong>{summary.qualityControl.excludedPendingOrReturnedCount}</strong>.
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1">
+              <span className="font-bold text-slate-700 dark:text-slate-200 block">
+                Duplicidades e Incompletude
+              </span>
+              <p className="text-slate-600 dark:text-slate-400">
+                Duplicados ignorados: <strong>{summary.qualityControl.duplicateRecordsIgnoredCount}</strong> •
+                Incompletos: <strong>{summary.qualityControl.incompleteRecordsCount}</strong> •
+                Inconsistências: <strong>{summary.qualityControl.inconsistentRecordsCount}</strong>.
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1">
+              <span className="font-bold text-slate-700 dark:text-slate-200 block">
+                Ausência de Plantões (até hoje)
+              </span>
+              <p className="text-slate-600 dark:text-slate-400">
+                Turnos sem registro: <strong>{summary.qualityControl.missingShiftSlotsCount}</strong>
+                {summary.qualityControl.missingShiftExamples.length > 0 &&
+                  ` (${summary.qualityControl.missingShiftExamples.join(', ')})`}
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1">
+              <span className="font-bold text-slate-700 dark:text-slate-200 block">
+                Proteção Divisão por Zero
+              </span>
+              <p className="text-slate-600 dark:text-slate-400">
+                {summary.qualityControl.zeroDenominatorRates.length === 0
+                  ? 'Todos os denominadores do recorte estão > 0.'
+                  : `Exibidos como "Não aplicável": ${summary.qualityControl.zeroDenominatorRates.join(', ')}.`}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

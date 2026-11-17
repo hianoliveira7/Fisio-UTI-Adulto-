@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FileBarChart,
   FileSpreadsheet,
@@ -36,6 +36,11 @@ interface Props {
   currentUser: UserProfile;
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
+  externalUnitId?: string;
+  externalShiftType?: 'ALL' | 'Manhã' | 'Noite';
+  externalMonth?: number | 'ALL';
+  externalYear?: number;
+  externalStatus?: DashboardFilters['status'];
 }
 
 const MONTH_NAMES = [
@@ -64,18 +69,53 @@ const getWeekAgoIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-const IndicatorsReportsView: React.FC<Props> = ({ currentUser, shifts, units }) => {
+const IndicatorsReportsView: React.FC<Props> = ({
+  currentUser,
+  shifts,
+  units,
+  externalUnitId,
+  externalShiftType,
+  externalMonth,
+  externalYear,
+  externalStatus,
+}) => {
   const now = new Date();
   const [reportKind, setReportKind] = useState<'diario' | 'semanal' | 'mensal'>('mensal');
   const [dailyDate, setDailyDate] = useState(getTodayIso());
   const [weekStart, setWeekStart] = useState(getWeekAgoIso());
   const [weekEnd, setWeekEnd] = useState(getTodayIso());
-  const [month, setMonth] = useState(now.getMonth());
-  const [year, setYear] = useState(now.getFullYear());
-  const [unitId, setUnitId] = useState<string>('ALL');
-  const [shiftType, setShiftType] = useState<'ALL' | 'Manhã' | 'Noite'>('ALL');
+  const [month, setMonth] = useState(
+    typeof externalMonth === 'number' ? externalMonth : now.getMonth()
+  );
+  const [year, setYear] = useState(externalYear ?? now.getFullYear());
+  const [unitId, setUnitId] = useState<string>(externalUnitId ?? 'ALL');
+  const [shiftType, setShiftType] = useState<'ALL' | 'Manhã' | 'Noite'>(externalShiftType ?? 'ALL');
   // Relatórios oficiais utilizam exclusivamente registros aprovados pela coordenação
-  const [statusScope, setStatusScope] = useState<'APROVADO' | 'ENVIADOS'>('APROVADO');
+  const [statusScope, setStatusScope] = useState<'APROVADO' | 'ENVIADOS'>(
+    externalStatus === 'ENVIADOS' ? 'ENVIADOS' : 'APROVADO'
+  );
+
+  useEffect(() => {
+    if (externalUnitId !== undefined) setUnitId(externalUnitId);
+  }, [externalUnitId]);
+
+  useEffect(() => {
+    if (externalShiftType !== undefined) setShiftType(externalShiftType);
+  }, [externalShiftType]);
+
+  useEffect(() => {
+    if (typeof externalMonth === 'number') setMonth(externalMonth);
+  }, [externalMonth]);
+
+  useEffect(() => {
+    if (externalYear !== undefined) setYear(externalYear);
+  }, [externalYear]);
+
+  useEffect(() => {
+    if (externalStatus !== undefined) {
+      setStatusScope(externalStatus === 'ENVIADOS' ? 'ENVIADOS' : 'APROVADO');
+    }
+  }, [externalStatus]);
 
   const filters: DashboardFilters = useMemo(() => {
     if (reportKind === 'diario') {
@@ -123,7 +163,7 @@ const IndicatorsReportsView: React.FC<Props> = ({ currentUser, shifts, units }) 
   const metadata: ReportMetadata = useMemo(() => {
     const unitLabel =
       unitId === 'ALL'
-        ? 'Todas as Unidades'
+        ? 'Todos os Postos'
         : units.find((u) => u.id === unitId)?.name || unitId;
 
     const periodLabel =
@@ -190,7 +230,7 @@ const IndicatorsReportsView: React.FC<Props> = ({ currentUser, shifts, units }) 
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                Relatórios Gerenciais — Fisioterapia UTI
+                Relatórios Gerenciais — Fisioterapia (Postos 1 a 6)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Relatórios oficiais utilizam exclusivamente registros aprovados pela coordenação, com rastreabilidade de numerador e denominador.
@@ -312,17 +352,18 @@ const IndicatorsReportsView: React.FC<Props> = ({ currentUser, shifts, units }) 
 
           <div>
             <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">
-              Unidade
+              Posto
             </label>
             <select
               value={unitId}
               onChange={(e) => setUnitId(e.target.value)}
               className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
             >
-              <option value="ALL">Todas as Unidades</option>
+              <option value="ALL">Todos os Postos</option>
               {units.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name}
+                  {u.bed_range ? ` (${u.bed_range})` : ''}
                 </option>
               ))}
             </select>
@@ -368,7 +409,7 @@ const IndicatorsReportsView: React.FC<Props> = ({ currentUser, shifts, units }) 
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Building2 className="w-4 h-4 text-blue-600" />
-            Unidade: <strong>{metadata.unitLabel}</strong>
+            Posto: <strong>{metadata.unitLabel}</strong>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Calendar className="w-4 h-4 text-blue-600" />
@@ -425,6 +466,73 @@ const IndicatorsReportsView: React.FC<Props> = ({ currentUser, shifts, units }) 
               </div>
             ))}
           </div>
+
+          {/* Prévia Comparativa entre Postos (quando múltiplos postos avaliados) */}
+          {unitId === 'ALL' && summary.postoComparison.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Comparativo Consolidado entre Postos
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Incluído automaticamente como aba dedicada no Excel (.xlsx) e quadro comparativo no PDF.
+                  </p>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase bg-slate-50/50 dark:bg-slate-900">
+                      <th className="px-4 py-3">Posto</th>
+                      <th className="px-3 py-3 text-right">Leitos</th>
+                      <th className="px-3 py-3 text-right">Plantões</th>
+                      <th className="px-3 py-3 text-right">Média Intern.</th>
+                      <th className="px-3 py-3 text-right">Ocupação</th>
+                      <th className="px-3 py-3 text-right">Média VM</th>
+                      <th className="px-3 py-3 text-right">Sucesso TRE</th>
+                      <th className="px-3 py-3 text-right">Mobilização</th>
+                      <th className="px-4 py-3 text-right">Condutas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {summary.postoComparison.map((p) => (
+                      <tr key={p.unitId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                        <td className="px-4 py-2.5 font-bold text-slate-900 dark:text-white">
+                          {p.unitName}
+                          {p.bedRange && (
+                            <span className="block text-[11px] font-normal text-slate-500">
+                              {p.bedRange}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{p.bedCount}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{p.shiftsRecorded}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums font-semibold">
+                          {formatDecimal(p.avgDailyHospitalized)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums font-bold text-blue-600 dark:text-blue-400">
+                          {formatRate(p.occupancyRate)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">
+                          {formatDecimal(p.avgDailyMv)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">
+                          {formatRate(p.sbtSuccessRate)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-emerald-600">
+                          {formatRate(p.mobilizationCoverageRate)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right tabular-nums font-semibold">
+                          {p.totalRespiratoryConducts}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Consolidado por Categoria (Espelho da Planilha Excel com Natureza Explícita) */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
@@ -497,6 +605,7 @@ const IndicatorsReportsView: React.FC<Props> = ({ currentUser, shifts, units }) 
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase bg-slate-50/50 dark:bg-slate-900">
                     <th className="px-4 py-3">Data</th>
+                    <th className="px-4 py-3">Posto</th>
                     <th className="px-4 py-3">Turno</th>
                     <th className="px-4 py-3">Profissional</th>
                     <th className="px-4 py-3">Situação</th>
@@ -515,6 +624,9 @@ const IndicatorsReportsView: React.FC<Props> = ({ currentUser, shifts, units }) 
                       <tr key={s.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
                         <td className="px-4 py-2.5 font-semibold tabular-nums">
                           {formatBrDate(s.shift_date)}
+                        </td>
+                        <td className="px-4 py-2.5 font-semibold text-slate-700 dark:text-slate-200">
+                          {s.unit_name}
                         </td>
                         <td className="px-4 py-2.5">{s.shift_type}</td>
                         <td className="px-4 py-2.5 font-medium">{s.professional_name}</td>

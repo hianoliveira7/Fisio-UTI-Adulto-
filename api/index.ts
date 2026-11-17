@@ -245,6 +245,7 @@ app.post('/api/care-indicators/units', (req, res) => {
   const record = {
     id,
     name: String(unit.name).trim(),
+    bed_range: unit.bed_range ? String(unit.bed_range).trim() : (existingIdx >= 0 ? store.units[existingIdx].bed_range : undefined),
     bed_count: Math.max(0, Number(unit.bed_count ?? 10) || 0),
     census_reference_shift: unit.census_reference_shift === 'Noite' ? 'Noite' : 'Manhã',
     census_reference_hour: String(unit.census_reference_hour || '08:00').trim(),
@@ -267,7 +268,7 @@ app.post('/api/care-indicators/units', (req, res) => {
       actor_id: req.body.actor.id,
       actor_name: req.body.actor.name,
       actor_role: req.body.actor.role,
-      details: `Unidade "${record.name}" configurada (${record.bed_count} leitos operacionais, ref: ${record.census_reference_shift} ${record.census_reference_hour}, modo: ${record.census_consolidation_mode}, ${record.is_active ? 'Ativa' : 'Inativa'}).`,
+      details: `Posto "${record.name}" configurado (${record.bed_count} leitos operacionais, ref: ${record.census_reference_shift} ${record.census_reference_hour}, modo: ${record.census_consolidation_mode}, ${record.is_active ? 'Ativo' : 'Inativo'}).`,
       created_at: now,
     });
   }

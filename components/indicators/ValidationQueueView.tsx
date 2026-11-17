@@ -10,6 +10,14 @@ import {
   User,
   Clock,
   MessageSquareWarning,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  CalendarDays,
+  CheckSquare,
+  Square,
+  History,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
@@ -17,15 +25,19 @@ import {
   CareIndicatorAuditLog,
   CareIndicatorShift,
   CareUnitConfig,
+  INDICATOR_FIELDS,
   IndicatorRole,
 } from '../../types/careIndicators';
 import {
   fetchIndicatorAuditLogs,
   formatBrDate,
   formatBrDateTime,
+  getMissingMetricFields,
   saveIndicatorShift,
+  validateShiftIndicators,
 } from '../../services/careIndicatorsApi';
 import ShiftDetailModal, { ShiftStatusBadge } from './ShiftDetailModal';
+import ShiftCoverageCalendar from './ShiftCoverageCalendar';
 
 interface Props {
   currentUser: UserProfile;
@@ -33,6 +45,10 @@ interface Props {
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
   onRefresh: () => Promise<void> | void;
+  externalUnitId?: string | 'ALL';
+  externalShiftType?: 'ALL' | 'Manhã' | 'Noite';
+  calendarMonth?: number;
+  calendarYear?: number;
 }
 
 const ValidationQueueView: React.FC<Props> = ({
@@ -41,18 +57,36 @@ const ValidationQueueView: React.FC<Props> = ({
   shifts,
   units,
   onRefresh,
+  externalUnitId,
+  externalShiftType,
+  calendarMonth,
+  calendarYear,
 }) => {
+  const now = new Date();
   const [statusFilter, setStatusFilter] = useState<'PENDENTES' | 'ALL' | CareIndicatorShift['status']>('PENDENTES');
-  const [unitFilter, setUnitFilter] = useState<string>('ALL');
-  const [shiftTypeFilter, setShiftTypeFilter] = useState<'ALL' | 'Manhã' | 'Noite'>('ALL');
+  const [localUnitFilter, setLocalUnitFilter] = useState<string>('ALL');
+  const [localShiftTypeFilter, setLocalShiftTypeFilter] = useState<'ALL' | 'Manhã' | 'Noite'>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  const [showCalendar, setShowCalendar] = useState(true);
 
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedShift, setSelectedShift] = useState<CareIndicatorShift | null>(null);
+  const [mobileModalShift, setMobileModalShift] = useState<CareIndicatorShift | null>(null);
   const [selectedLogs, setSelectedLogs] = useState<CareIndicatorAuditLog[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
 
   const [returnTarget, setReturnTarget] = useState<CareIndicatorShift | null>(null);
   const [returnJustification, setReturnJustification] = useState('');
+
+  const unitFilter = externalUnitId !== undefined ? externalUnitId : localUnitFilter;
+  const shiftTypeFilter = externalShiftType !== undefined ? externalShiftType : localShiftTypeFilter;
+  const activeMonth = calendarMonth !== undefined ? calendarMonth : now.getMonth();
+  const activeYear = calendarYear !== undefined ? calendarYear : now.getFullYear();
+
+  const sortedPostos = useMemo(
+    () => units.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true })),
+    [units]
+  );
 
   const submittedTeamShifts = useMemo(() => {
     return shifts
@@ -76,7 +110,6 @@ const ValidationQueueView: React.FC<Props> = ({
         );
       })
       .sort((a, b) => {
-        // Prioridade para aguardando validação e solicitações de correção
         const prioA = a.status === 'AGUARDANDO_VALIDACAO' ? 0 : a.correction_requested_reason ? 1 : 2;
         const prioB = b.status === 'AGUARDANDO_VALIDACAO' ? 0 : b.correction_requested_reason ? 1 : 2;
         if (prioA !== prioB) return prioA - prioB;
@@ -85,12 +118,37 @@ const ValidationQueueView: React.FC<Props> = ({
   }, [shifts, statusFilter, unitFilter, shiftTypeFilter, searchTerm]);
 
   const pendingCount = useMemo(
-    () => shifts.filter((s) => s.status === 'AGUARDANDO_VALIDACAO').length,
+    () =>
+      shifts.filter(
+        (s) => s.status === 'AGUARDANDO_VALIDACAO' || Boolean(s.correction_requested_reason)
+      ).length,
     [shifts]
   );
 
-  const openShiftReview = async (shift: CareIndicatorShift) => {
+  const getQualityBadge = (shift: CareIndicatorShift) => {
+    const missing = getMissingMetricFields(shift);
+    const issues = validateShiftIndicators(shift);
+    const errors = issues.filter((i) => i.severity === 'error');
+    const warnings = issues.filter((i) => i.severity === 'warning');
+    const clean = missing.length === 0 && errors.length === 0 && warnings.length === 0;
+    return { missing, errors, warnings, clean };
+  };
+
+  const approvableInQueue = useMemo(
+    () => submittedTeamShifts.filter((s) => s.status !== 'APROVADO'),
+    [submittedTeamShifts]
+  );
+
+  const cleanApprovableIds = useMemo(
+    () => approvableInQueue.filter((s) => getQualityBadge(s).clean).map((s) => s.id),
+    [approvableInQueue]
+  );
+
+  const openShiftReview = async (shift: CareIndicatorShift, openMobileModal = false) => {
     setSelectedShift(shift);
+    if (openMobileModal) {
+      setMobileModalShift(shift);
+    }
     try {
       const logs = await fetchIndicatorAuditLogs(shift.id);
       setSelectedLogs(logs);
@@ -99,34 +157,84 @@ const ValidationQueueView: React.FC<Props> = ({
     }
   };
 
+  const selectedIndex = useMemo(
+    () => (selectedShift ? submittedTeamShifts.findIndex((s) => s.id === selectedShift.id) : -1),
+    [selectedShift, submittedTeamShifts]
+  );
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleSelectAllClean = () => {
+    if (cleanApprovableIds.length === 0) {
+      toast.info('Nenhum registro pendente 100% consistente na fila atual.');
+      return;
+    }
+    setSelectedIds(cleanApprovableIds);
+  };
+
+  const approveSingleShift = async (shift: CareIndicatorShift) => {
+    const nowIso = new Date().toISOString();
+    await saveIndicatorShift({
+      shift: {
+        ...shift,
+        status: 'APROVADO',
+        validated_at: nowIso,
+        validated_by_id: currentUser.id,
+        validated_by_name: currentUser.full_name,
+        return_justification: null,
+        correction_requested_reason: null,
+        correction_requested_at: null,
+      },
+      audit: {
+        action: 'APROVADO',
+        actor_id: currentUser.id,
+        actor_name: currentUser.full_name,
+        actor_role: indicatorRole,
+        details: `Registro aprovado pela coordenação (${shift.unit_name} • ${formatBrDate(shift.shift_date)} • ${shift.shift_type} — ${shift.professional_name}).`,
+      },
+    });
+  };
+
   const handleApprove = async (shift: CareIndicatorShift) => {
     setIsProcessing(true);
     try {
-      const now = new Date().toISOString();
-      await saveIndicatorShift({
-        shift: {
-          ...shift,
-          status: 'APROVADO',
-          validated_at: now,
-          validated_by_id: currentUser.id,
-          validated_by_name: currentUser.full_name,
-          return_justification: null,
-          correction_requested_reason: null,
-          correction_requested_at: null,
-        },
-        audit: {
-          action: 'APROVADO',
-          actor_id: currentUser.id,
-          actor_name: currentUser.full_name,
-          actor_role: indicatorRole,
-          details: `Registro aprovado pela coordenação (${formatBrDate(shift.shift_date)} • ${shift.shift_type} — ${shift.professional_name}).`,
-        },
-      });
-      toast.success('Registro aprovado com sucesso! Edição comum bloqueada.');
-      setSelectedShift(null);
+      await approveSingleShift(shift);
+      toast.success('Registro aprovado com sucesso!');
+      setSelectedIds((prev) => prev.filter((id) => id !== shift.id));
+      if (mobileModalShift?.id === shift.id) setMobileModalShift(null);
+      // Avança automaticamente para o próximo da fila se houver
+      const nextCandidate = submittedTeamShifts.find((s) => s.id !== shift.id && s.status !== 'APROVADO');
+      setSelectedShift(nextCandidate || null);
       await onRefresh();
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao aprovar registro.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleBatchApprove = async () => {
+    const targets = submittedTeamShifts.filter(
+      (s) => selectedIds.includes(s.id) && s.status !== 'APROVADO'
+    );
+    if (targets.length === 0) return;
+
+    setIsProcessing(true);
+    let okCount = 0;
+    try {
+      for (const s of targets) {
+        await approveSingleShift(s);
+        okCount += 1;
+      }
+      toast.success(`${okCount} plantão(ões) aprovado(s) em lote!`);
+      setSelectedIds([]);
+      setSelectedShift(null);
+      await onRefresh();
+    } catch (err: any) {
+      toast.error(err?.message || `Erro durante aprovação em lote (${okCount} concluídos).`);
+      await onRefresh();
     } finally {
       setIsProcessing(false);
     }
@@ -140,12 +248,12 @@ const ValidationQueueView: React.FC<Props> = ({
     }
     setIsProcessing(true);
     try {
-      const now = new Date().toISOString();
+      const nowIso = new Date().toISOString();
       await saveIndicatorShift({
         shift: {
           ...returnTarget,
           status: 'DEVOLVIDO_CORRECAO',
-          validated_at: now,
+          validated_at: nowIso,
           validated_by_id: currentUser.id,
           validated_by_name: currentUser.full_name,
           return_justification: returnJustification.trim(),
@@ -157,13 +265,14 @@ const ValidationQueueView: React.FC<Props> = ({
           actor_id: currentUser.id,
           actor_name: currentUser.full_name,
           actor_role: indicatorRole,
-          details: `Registro devolvido para correção (${formatBrDate(returnTarget.shift_date)} • ${returnTarget.shift_type} — ${returnTarget.professional_name}).`,
+          details: `Registro devolvido para correção (${returnTarget.unit_name} • ${formatBrDate(returnTarget.shift_date)} • ${returnTarget.shift_type} — ${returnTarget.professional_name}).`,
           justification: returnJustification.trim(),
         },
       });
-      toast.success('Registro devolvido para correção com justificativa registrada.');
+      toast.success('Registro devolvido para correção com justificativa.');
       setReturnTarget(null);
       setReturnJustification('');
+      setMobileModalShift(null);
       setSelectedShift(null);
       await onRefresh();
     } catch (err: any) {
@@ -173,46 +282,70 @@ const ValidationQueueView: React.FC<Props> = ({
     }
   };
 
+  const categories = [
+    { id: 'censo', title: 'Censo Assistencial', groups: ['CENSO'] },
+    { id: 'desmame', title: 'Desmame', groups: ['DESMAME'] },
+    { id: 'eventos', title: 'Eventos VM (48h/72h)', groups: ['EVENTOS_VM'] },
+    { id: 'mob', title: 'Mobilização', groups: ['MOBILIZACAO'] },
+  ];
+
+  const isControlledFilters = externalUnitId !== undefined;
+
   return (
-    <div className="space-y-6">
-      {/* Cabeçalho e Filtros */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Cabeçalho, Controles em Lote e Filtros */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center border border-blue-200 dark:border-blue-800">
-              <ShieldCheck className="w-6 h-6" />
+            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center border border-blue-200 dark:border-blue-800">
+              <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                VALIDAÇÃO DOS INDICADORES
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                Validação e Auditoria da Equipe
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Audite os plantões enviados pela equipe, aprove registros consistentes ou devolva com justificativa.
+                Selecione um plantão para conferir lado a lado ou aprove múltiplos registros consistentes em lote.
               </p>
             </div>
           </div>
 
-          <div className="px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-bold text-amber-800 dark:text-amber-300 tabular-nums">
-            {pendingCount} plantão(ões) aguardando validação
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCalendar((v) => !v)}
+              className={`h-9 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                showCalendar
+                  ? 'border-blue-300 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:border-blue-800 dark:text-blue-300'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              {showCalendar ? 'Ocultar Mapa' : 'Mapa Semáforo'}
+            </button>
+
+            <span className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-bold text-amber-800 dark:text-amber-300 tabular-nums">
+              {pendingCount} pendente(s)
+            </span>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${isControlledFilters ? 'lg:grid-cols-2' : 'lg:grid-cols-4'} gap-3 pt-2 border-t border-slate-100 dark:border-slate-800`}>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Profissional, unidade ou data..."
-              className="w-full h-11 pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 outline-none focus:border-blue-600"
+              placeholder="Buscar profissional, posto ou data..."
+              className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 outline-none focus:border-blue-600"
             />
           </div>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600"
+            className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600"
           >
             <option value="PENDENTES">Pendentes & Solicitações de Correção</option>
             <option value="ALL">Todos os enviados</option>
@@ -221,32 +354,85 @@ const ValidationQueueView: React.FC<Props> = ({
             <option value="DEVOLVIDO_CORRECAO">Devolvidos para Correção</option>
           </select>
 
-          <select
-            value={unitFilter}
-            onChange={(e) => setUnitFilter(e.target.value)}
-            className="h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600"
-          >
-            <option value="ALL">Todas as Unidades</option>
-            {units.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
+          {!isControlledFilters && (
+            <>
+              <select
+                value={unitFilter}
+                onChange={(e) => setLocalUnitFilter(e.target.value)}
+                className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600"
+              >
+                <option value="ALL">Todos os Postos</option>
+                {sortedPostos.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
 
-          <select
-            value={shiftTypeFilter}
-            onChange={(e) => setShiftTypeFilter(e.target.value as any)}
-            className="h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600"
-          >
-            <option value="ALL">Todos os Turnos</option>
-            <option value="Manhã">Manhã</option>
-            <option value="Noite">Noite</option>
-          </select>
+              <select
+                value={shiftTypeFilter}
+                onChange={(e) => setLocalShiftTypeFilter(e.target.value as any)}
+                className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600"
+              >
+                <option value="ALL">Todos os Turnos</option>
+                <option value="Manhã">Manhã</option>
+                <option value="Noite">Noite</option>
+              </select>
+            </>
+          )}
         </div>
+
+        {/* Barra de Aprovação em Lote */}
+        {approvableInQueue.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSelectAllClean}
+                className="h-9 px-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 inline-flex items-center gap-1.5"
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                Selecionar consistentes ({cleanApprovableIds.length})
+              </button>
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="h-9 px-3 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-800"
+                >
+                  Limpar seleção ({selectedIds.length})
+                </button>
+              )}
+            </div>
+
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={handleBatchApprove}
+                className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {isProcessing ? 'Aprovando...' : `Aprovar selecionados (${selectedIds.length})`}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Lista de Plantões para Validação */}
+      {/* Mapa Semáforo de Cobertura */}
+      {showCalendar && (
+        <ShiftCoverageCalendar
+          shifts={shifts}
+          units={units}
+          month={activeMonth}
+          year={activeYear}
+          selectedUnitId={unitFilter}
+          onSelectShift={(s) => openShiftReview(s, false)}
+        />
+      )}
+
+      {/* Split View: Lista à Esquerda + Conferência Lado a Lado à Direita */}
       {submittedTeamShifts.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
           <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
@@ -257,120 +443,316 @@ const ValidationQueueView: React.FC<Props> = ({
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {submittedTeamShifts.map((shift) => (
-            <div
-              key={shift.id}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs hover:border-blue-300 transition-colors"
-            >
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
-                    <User className="w-4 h-4 text-blue-600" />
-                    {shift.professional_name}
-                  </span>
-                  <ShiftStatusBadge status={shift.status} />
-                  {shift.correction_requested_reason && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold">
-                      <MessageSquareWarning className="w-3.5 h-3.5" />
-                      Solicitou Correção
-                    </span>
-                  )}
-                </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Coluna Esquerda: Fila de Plantões */}
+          <div className={`${selectedShift ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-3`}>
+            {submittedTeamShifts.map((shift) => {
+              const q = getQualityBadge(shift);
+              const isSelected = selectedIds.includes(shift.id);
+              const isActiveDetail = selectedShift?.id === shift.id;
+              return (
+                <div
+                  key={shift.id}
+                  onClick={() => openShiftReview(shift, false)}
+                  className={`cursor-pointer rounded-2xl border p-4 transition-all shadow-xs ${
+                    isActiveDetail
+                      ? 'border-blue-600 bg-blue-50/30 dark:bg-blue-950/20 ring-2 ring-blue-500/20'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      {shift.status !== 'APROVADO' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSelectId(shift.id);
+                          }}
+                          className="mt-0.5 text-slate-400 hover:text-blue-600 shrink-0"
+                          title="Selecionar para aprovação em lote"
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="w-5 h-5 text-blue-600" />
+                          ) : (
+                            <Square className="w-5 h-5" />
+                          )}
+                        </button>
+                      )}
 
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                    {formatBrDate(shift.shift_date)} • Turno <strong>{shift.shift_type}</strong>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5" />
-                    {shift.unit_name}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5" />
-                    Enviado: {formatBrDateTime(shift.submitted_at)}
-                  </span>
-                </div>
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
+                            <User className="w-4 h-4 text-blue-600" />
+                            {shift.professional_name}
+                          </span>
+                          <ShiftStatusBadge status={shift.status} />
+                          {q.clean ? (
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                              Sem inconsistências
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+                              <AlertTriangle className="w-3 h-3" />
+                              {q.errors.length > 0
+                                ? `${q.errors.length} erro(s)`
+                                : `${q.warnings.length + q.missing.length} alerta(s)`}
+                            </span>
+                          )}
+                          {shift.correction_requested_reason && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-semibold">
+                              <MessageSquareWarning className="w-3 h-3" />
+                              Solicitou Correção
+                            </span>
+                          )}
+                        </div>
 
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums pt-0.5">
-                  <span>Internados: <strong>{shift.patients_hospitalized ?? 0}</strong></span>
-                  <span>VM: <strong>{shift.patients_on_mv ?? 0}</strong></span>
-                  <span>Condutas Resp.: <strong>{shift.respiratory_conducts ?? 0}</strong></span>
-                  <span>TRE: <strong>{shift.patients_sbt_performed ?? 0}</strong></span>
-                  <span>Mobilizados: <strong>{shift.mobilized_out_of_bed ?? 0}</strong></span>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1 font-semibold text-blue-700 dark:text-blue-400">
+                            <Building2 className="w-3.5 h-3.5" />
+                            {shift.unit_name}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5" />
+                            {formatBrDate(shift.shift_date)} • <strong>{shift.shift_type}</strong>
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5" />
+                            {formatBrDateTime(shift.submitted_at)}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                          <span>Internados: <strong>{shift.patients_hospitalized ?? '—'}</strong></span>
+                          <span>VM: <strong>{shift.patients_on_mv ?? '—'}</strong></span>
+                          <span>Condutas: <strong>{shift.respiratory_conducts ?? '—'}</strong></span>
+                          <span>TRE: <strong>{shift.patients_sbt_performed ?? '—'}</strong></span>
+                          <span>Mobilizados: <strong>{shift.mobilized_out_of_bed ?? '—'}</strong></span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex flex-wrap items-center gap-2 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openShiftReview(shift, true)}
+                        className="lg:hidden h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 text-xs font-semibold flex items-center gap-1.5"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Conferir
+                      </button>
+
+                      {shift.status !== 'APROVADO' && (
+                        <button
+                          type="button"
+                          disabled={isProcessing}
+                          onClick={() => handleApprove(shift)}
+                          className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Aprovar
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() => {
+                          setReturnTarget(shift);
+                          setReturnJustification('');
+                        }}
+                        className="h-9 px-3 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Devolver
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Coluna Direita: Painel Lateral de Conferência Lado a Lado (Desktop) */}
+          {selectedShift && (
+            <div className="hidden lg:block lg:col-span-5 sticky top-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold uppercase text-blue-600 block">
+                    Conferência Lado a Lado
+                  </span>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {selectedShift.unit_name} • {formatBrDate(selectedShift.shift_date)} ({selectedShift.shift_type})
+                  </h4>
+                  <p className="text-xs text-slate-500">{selectedShift.professional_name}</p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={selectedIndex <= 0}
+                    onClick={() => selectedIndex > 0 && openShiftReview(submittedTeamShifts[selectedIndex - 1], false)}
+                    className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 disabled:opacity-35 hover:bg-slate-100"
+                    title="Plantão anterior"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedIndex < 0 || selectedIndex >= submittedTeamShifts.length - 1}
+                    onClick={() =>
+                      selectedIndex < submittedTeamShifts.length - 1 &&
+                      openShiftReview(submittedTeamShifts[selectedIndex + 1], false)
+                    }
+                    className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 disabled:opacity-35 hover:bg-slate-100"
+                    title="Próximo plantão"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedShift(null)}
+                    className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:bg-slate-100"
+                    title="Fechar painel"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openShiftReview(shift)}
-                  className="h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
-                >
-                  <Eye className="w-4 h-4" />
-                  Abrir e Conferir
-                </button>
-
-                {shift.status !== 'APROVADO' && (
-                  <button
-                    type="button"
-                    disabled={isProcessing}
-                    onClick={() => handleApprove(shift)}
-                    className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    APROVAR REGISTRO
-                  </button>
+              <div className="p-4 space-y-4 max-h-[68vh] overflow-y-auto">
+                {selectedShift.correction_requested_reason && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <strong>Solicitação de correção:</strong> {selectedShift.correction_requested_reason}
+                  </div>
                 )}
 
+                {(() => {
+                  const q = getQualityBadge(selectedShift);
+                  if (q.errors.length === 0 && q.warnings.length === 0) return null;
+                  return (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-1 text-xs text-amber-900">
+                      <p className="font-bold">Alertas de validação clínica:</p>
+                      {[...q.errors, ...q.warnings].map((iss) => (
+                        <p key={iss.id}>• {iss.message}</p>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {categories.map((cat) => {
+                  const fields = INDICATOR_FIELDS.filter((f) => cat.groups.includes(f.category));
+                  return (
+                    <div
+                      key={cat.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+                    >
+                      <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                        <span className="text-[11px] font-bold uppercase text-blue-700 dark:text-blue-400">
+                          {cat.title}
+                        </span>
+                      </div>
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {fields.map((f) => {
+                          const v = selectedShift[f.key];
+                          return (
+                            <div key={f.key} className="px-3 py-1.5 flex items-center justify-between text-xs">
+                              <span className="text-slate-600 dark:text-slate-300">{f.shortLabel}</span>
+                              <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+                                {v === null || v === undefined ? '—' : v}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {selectedLogs.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5 text-blue-600" />
+                      <span className="text-[11px] font-bold uppercase text-slate-600 dark:text-slate-300">
+                        Auditoria ({selectedLogs.length})
+                      </span>
+                    </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto">
+                      {selectedLogs.map((log) => (
+                        <div key={log.id} className="px-3 py-2 text-[11px] space-y-0.5">
+                          <div className="flex justify-between font-bold text-slate-800 dark:text-slate-200">
+                            <span>{log.action.replace(/_/g, ' ')}</span>
+                            <span className="text-slate-400 tabular-nums">{formatBrDateTime(log.created_at)}</span>
+                          </div>
+                          <p className="text-slate-500">{log.details}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   disabled={isProcessing}
                   onClick={() => {
-                    setReturnTarget(shift);
+                    setReturnTarget(selectedShift);
                     setReturnJustification('');
                   }}
-                  className="h-10 px-4 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                  className="h-10 px-3.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5"
                 >
-                  <RotateCcw className="w-4 h-4" />
-                  DEVOLVER PARA CORREÇÃO
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Devolver
                 </button>
+                {selectedShift.status !== 'APROVADO' && (
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => handleApprove(selectedShift)}
+                    className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Aprovar Registro
+                  </button>
+                )}
               </div>
             </div>
-          ))}
+          )}
         </div>
       )}
 
-      {/* Modal de Conferência Completa */}
+      {/* Modal de Conferência Completa no Mobile */}
       <ShiftDetailModal
-        shift={selectedShift}
+        shift={mobileModalShift}
         auditLogs={selectedLogs}
-        onClose={() => setSelectedShift(null)}
+        onClose={() => setMobileModalShift(null)}
         footerActions={
-          selectedShift ? (
+          mobileModalShift ? (
             <>
               <button
                 type="button"
                 disabled={isProcessing}
                 onClick={() => {
-                  setReturnTarget(selectedShift);
+                  setReturnTarget(mobileModalShift);
                   setReturnJustification('');
                 }}
                 className="h-11 px-4 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-sm font-bold flex items-center gap-2"
               >
                 <RotateCcw className="w-4 h-4" />
-                DEVOLVER PARA CORREÇÃO
+                Devolver
               </button>
-              {selectedShift.status !== 'APROVADO' && (
+              {mobileModalShift.status !== 'APROVADO' && (
                 <button
                   type="button"
                   disabled={isProcessing}
-                  onClick={() => handleApprove(selectedShift)}
+                  onClick={() => handleApprove(mobileModalShift)}
                   className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  APROVAR REGISTRO
+                  Aprovar Registro
                 </button>
               )}
             </>
@@ -386,9 +768,9 @@ const ValidationQueueView: React.FC<Props> = ({
               Devolver Registro para Correção
             </h4>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Plantão de <strong>{returnTarget.professional_name}</strong> em{' '}
+              {returnTarget.unit_name} • Plantão de <strong>{returnTarget.professional_name}</strong> em{' '}
               <strong>{formatBrDate(returnTarget.shift_date)}</strong> ({returnTarget.shift_type}).
-              Informe obrigatoriamente a justificativa para que o profissional possa ajustar os dados.
+              Informe obrigatoriamente a justificativa.
             </p>
             <textarea
               rows={4}

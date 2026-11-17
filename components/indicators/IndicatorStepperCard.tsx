@@ -8,6 +8,8 @@ interface Props {
   onChange: (newValue: number | null) => void;
   issues?: ValidationRuleIssue[];
   accentVariant?: 'blue' | 'sky' | 'teal';
+  compact?: boolean;
+  referenceHint?: string | null;
 }
 
 const IndicatorStepperCard: React.FC<Props> = ({
@@ -16,6 +18,8 @@ const IndicatorStepperCard: React.FC<Props> = ({
   onChange,
   issues = [],
   accentVariant = 'blue',
+  compact = false,
+  referenceHint = null,
 }) => {
   const hasError = issues.some((i) => i.severity === 'error');
   const hasWarning = !hasError && issues.some((i) => i.severity === 'warning');
@@ -64,84 +68,107 @@ const IndicatorStepperCard: React.FC<Props> = ({
 
   return (
     <div
-      className={`rounded-2xl border p-4 sm:p-5 transition-all shadow-xs ${borderStyle}`}
+      className={`rounded-2xl border transition-all shadow-xs flex flex-col justify-between ${
+        compact ? 'p-3.5 sm:p-4' : 'p-4 sm:p-5'
+      } ${borderStyle}`}
     >
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className={compact ? 'space-y-3' : 'flex flex-col md:flex-row md:items-center justify-between gap-4'}>
         <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 leading-snug">
-              {field.label}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h4
+              className={`font-semibold text-slate-900 dark:text-slate-100 leading-snug ${
+                compact ? 'text-sm' : 'text-sm sm:text-base'
+              }`}
+            >
+              {compact ? field.shortLabel : field.label}
             </h4>
             {isUnfilled ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                Não preenchido
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                Pendente
               </span>
             ) : (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
-                Preenchido
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+                OK
               </span>
             )}
           </div>
           {field.description && (
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed line-clamp-2">
               {field.description}
+            </p>
+          )}
+          {referenceHint && (
+            <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400 mt-1 tabular-nums">
+              {referenceHint}
             </p>
           )}
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 self-end md:self-center">
-          {isUnfilled && (
+        <div className={`flex items-center gap-2 shrink-0 ${compact ? 'justify-between sm:justify-end pt-1 border-t border-slate-100 dark:border-slate-800/80' : 'self-end md:self-center'}`}>
+          {isUnfilled ? (
             <button
               type="button"
               onClick={() => onChange(0)}
-              className="h-12 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 transition-colors"
+              className={`px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 transition-colors ${
+                compact ? 'h-11' : 'h-12'
+              }`}
               title="Definir como zero"
             >
               Zero (0)
             </button>
+          ) : (
+            <span />
           )}
 
-          <button
-            type="button"
-            onClick={handleDecrement}
-            aria-label={`Diminuir ${field.shortLabel}`}
-            className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-all shadow-xs"
-          >
-            <Minus className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={handleDecrement}
+              aria-label={`Diminuir ${field.shortLabel}`}
+              className={`rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-all shadow-xs ${
+                compact ? 'w-11 h-11' : 'w-12 h-12 sm:w-14 sm:h-14'
+              }`}
+            >
+              <Minus className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
 
-          <input
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            value={isUnfilled ? '' : String(value)}
-            placeholder="—"
-            onChange={handleInputChange}
-            aria-label={field.label}
-            className={`w-20 sm:w-24 h-12 sm:h-14 rounded-xl border text-center text-xl font-bold tabular-nums outline-none transition-all ${
-              hasError
-                ? 'border-rose-400 bg-white dark:bg-slate-950 text-rose-700 dark:text-rose-300 focus:ring-2 focus:ring-rose-500'
-                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20'
-            }`}
-          />
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={isUnfilled ? '' : String(value)}
+              placeholder="—"
+              onChange={handleInputChange}
+              aria-label={field.label}
+              className={`rounded-xl border text-center font-bold tabular-nums outline-none transition-all ${
+                compact ? 'w-16 sm:w-20 h-11 text-lg' : 'w-20 sm:w-24 h-12 sm:h-14 text-xl'
+              } ${
+                hasError
+                  ? 'border-rose-400 bg-white dark:bg-slate-950 text-rose-700 dark:text-rose-300 focus:ring-2 focus:ring-rose-500'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20'
+              }`}
+            />
 
-          <button
-            type="button"
-            onClick={handleIncrement}
-            aria-label={`Aumentar ${field.shortLabel}`}
-            className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white flex items-center justify-center transition-all shadow-sm"
-          >
-            <Plus className="w-5 h-5" />
-          </button>
+            <button
+              type="button"
+              onClick={handleIncrement}
+              aria-label={`Aumentar ${field.shortLabel}`}
+              className={`rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white flex items-center justify-center transition-all shadow-sm ${
+                compact ? 'w-11 h-11' : 'w-12 h-12 sm:w-14 sm:h-14'
+              }`}
+            >
+              <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+          </div>
         </div>
       </div>
 
       {issues.length > 0 && (
-        <div className="mt-3 space-y-1.5">
+        <div className="mt-2.5 space-y-1">
           {issues.map((issue) => (
             <div
               key={issue.id}
-              className={`flex items-start gap-2 text-xs font-medium px-3 py-2 rounded-xl ${
+              className={`flex items-start gap-2 text-xs font-medium px-3 py-1.5 rounded-xl ${
                 issue.severity === 'error'
                   ? 'bg-rose-100/80 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
                   : 'bg-amber-100/80 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
