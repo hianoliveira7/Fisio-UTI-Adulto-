@@ -21,9 +21,9 @@ export interface ReportMetadata {
 
 const STATUS_LABEL_MAP: Record<CareIndicatorShift['status'], string> = {
   RASCUNHO: 'Rascunho',
-  AGUARDANDO_VALIDACAO: 'Aguardando Validação',
-  APROVADO: 'Aprovado',
-  DEVOLVIDO_CORRECAO: 'Devolvido p/ Correção',
+  AGUARDANDO_VALIDACAO: 'Registrado',
+  APROVADO: 'Registrado',
+  DEVOLVIDO_CORRECAO: 'Registrado',
 };
 
 const CATEGORY_LABEL_MAP: Record<string, string> = {
@@ -184,7 +184,114 @@ export const exportIndicatorsToExcel = (
   wsCategories['!cols'] = [{ wch: 30 }, { wch: 62 }, { wch: 26 }, { wch: 24 }, { wch: 18 }];
   XLSX.utils.book_append_sheet(wb, wsCategories, 'Indicadores por Categoria');
 
-  // Aba 4: Planilha Completa de Plantões (preservando null sem converter em 0!)
+  // Regra de continuação Manhã -> Noite no mesmo Posto e mesmo Dia para indicadores de Censo
+  const CENSUS_CONTINUATION_KEYS = new Set<string>([
+    'patients_hospitalized',
+    'patients_on_mv',
+    'patients_intubated_tot',
+    'patients_tracheostomized',
+    'patients_tqt_off_mv',
+    'patients_oxygen_therapy',
+  ]);
+
+  const computeConsolidatedSum = (
+    subset: CareIndicatorShift[],
+    fieldKey: keyof CareIndicatorShift
+  ): number => {
+    if (!CENSUS_CONTINUATION_KEYS.has(fieldKey as string)) {
+      return subset.reduce(
+        (acc, s) => acc + (typeof s[fieldKey] === 'number' ? Number(s[fieldKey]) : 0),
+        0
+      );
+    }
+    const byPostoDay = new Map<string, number[]>();
+    subset.forEach((s) => {
+      const val = s[fieldKey];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        const k = `${s.unit_id}::${s.shift_date}`;
+        if (!byPostoDay.has(k)) byPostoDay.set(k, []);
+        byPostoDay.get(k)!.push(Number(val));
+      }
+    });
+    let total = 0;
+    byPostoDay.forEach((vals) => {
+      if (vals.length > 0) total += Math.max(...vals);
+    });
+    return total;
+  };
+
+  // Aba: Soma dos Indicadores por Posto (Posto 1 a 6 + Soma Geral)
+  const postosNames = ['Posto 1', 'Posto 2', 'Posto 3', 'Posto 4', 'Posto 5', 'Posto 6'];
+  const postosIds = ['posto-1', 'posto-2', 'posto-3', 'posto-4', 'posto-5', 'posto-6'];
+  const sumByPostoHeader = ['Categoria', 'Indicador', ...postosNames, 'Soma Geral'];
+  const sumByPostoRows: any[][] = [
+    ['SOMA DOS INDICADORES POR POSTO (POSTO 1 A 6) — NOITE COMO CONTINUAÇÃO DA MANHÃ NO CENSO'],
+    [`Período: ${meta.periodLabel}`],
+    [],
+    sumByPostoHeader,
+  ];
+  INDICATOR_FIELDS.forEach((f) => {
+    let rowTotal = 0;
+    const postoVals = postosIds.map((pid, idx) => {
+      const pName = postosNames[idx];
+      const subset = shifts.filter((s) => s.unit_id === pid || s.unit_name === pName);
+      const val = computeConsolidatedSum(subset, f.key);
+      rowTotal += val;
+      return val;
+    });
+    sumByPostoRows.push([CATEGORY_LABEL_MAP[f.category], f.label, ...postoVals, rowTotal]);
+  });
+  const wsSumPosto = XLSX.utils.aoa_to_sheet(sumByPostoRows);
+  wsSumPosto['!cols'] = [{ wch: 28 }, { wch: 52 }, ...postosNames.map(() => ({ wch: 12 })), { wch: 14 }];
+  XLSX.utils.book_append_sheet(wb, wsSumPosto, 'Soma por Posto');
+
+  // Aba: Soma dos Indicadores por Dia
+  const uniqueDates = Array.from(new Set(shifts.map((s) => s.shift_date))).sort();
+  const sumByDayHeader = ['Categoria', 'Indicador', ...uniqueDates.map((d) => formatBrDate(d)), 'Soma do Período'];
+  const sumByDayRows: any[][] = [
+    ['SOMA DOS INDICADORES POR DIA — NOITE COMO CONTINUAÇÃO DA MANHÃ NO CENSO'],
+    [`Posto: ${meta.unitLabel} | Período: ${meta.periodLabel}`],
+    [],
+    sumByDayHeader,
+  ];
+  INDICATOR_FIELDS.forEach((f) => {
+    let rowTotal = 0;
+    const dayVals = uniqueDates.map((d) => {
+      const subset = shifts.filter((s) => s.shift_date === d);
+      const val = computeConsolidatedSum(subset, f.key);
+      rowTotal += val;
+      return val;
+    });
+    sumByDayRows.push([CATEGORY_LABEL_MAP[f.category], f.label, ...dayVals, rowTotal]);
+  });
+  const wsSumDay = XLSX.utils.aoa_to_sheet(sumByDayRows);
+  wsSumDay['!cols'] = [{ wch: 28 }, { wch: 52 }, ...uniqueDates.map(() => ({ wch: 12 })), { wch: 16 }];
+  XLSX.utils.book_append_sheet(wb, wsSumDay, 'Soma por Dia');
+
+  // Aba: Soma dos Indicadores por Mês
+  const monthLabels = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const sumByMonthHeader = ['Categoria', 'Indicador', ...monthLabels, 'Soma Total'];
+  const sumByMonthRows: any[][] = [
+    ['SOMA DOS INDICADORES POR MÊS — NOITE COMO CONTINUAÇÃO DA MANHÃ NO CENSO'],
+    [`Posto: ${meta.unitLabel}`],
+    [],
+    sumByMonthHeader,
+  ];
+  INDICATOR_FIELDS.forEach((f) => {
+    let rowTotal = 0;
+    const mVals = monthLabels.map((_, mIdx) => {
+      const subset = shifts.filter((s) => Number(s.shift_date.split('-')[1]) - 1 === mIdx);
+      const val = computeConsolidatedSum(subset, f.key);
+      rowTotal += val;
+      return val;
+    });
+    sumByMonthRows.push([CATEGORY_LABEL_MAP[f.category], f.label, ...mVals, rowTotal]);
+  });
+  const wsSumMonth = XLSX.utils.aoa_to_sheet(sumByMonthRows);
+  wsSumMonth['!cols'] = [{ wch: 28 }, { wch: 52 }, ...monthLabels.map(() => ({ wch: 10 })), { wch: 14 }];
+  XLSX.utils.book_append_sheet(wb, wsSumMonth, 'Soma por Mês');
+
+  // Aba: Planilha Completa de Plantões (preservando null sem converter em 0!)
   const headerCols = [
     'Data',
     'Turno',

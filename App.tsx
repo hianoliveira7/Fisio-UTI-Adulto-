@@ -638,7 +638,7 @@ const App: React.FC = () => {
     else if (title === "HACOR") { e.preventDefault(); setActiveView('hacor'); }
     else if (title === "Protocolos") { e.preventDefault(); setActiveView('protocols'); }
     else if (title === "Estudos") { e.preventDefault(); setActiveView('studies'); }
-    else if (title === "Indicadores Assistenciais") { e.preventDefault(); setActiveView('care_indicators'); }
+    else if (title === "Controle de UTI" || title === "Indicadores Assistenciais" || title === "Indicadores de UTI") { e.preventDefault(); setActiveView('care_indicators'); }
     else if (title === "Pendências") { e.preventDefault(); setIsPendencyModalOpen(true); }
   };
 
@@ -719,10 +719,10 @@ const App: React.FC = () => {
              <button onClick={() => setActiveView('evolution')} className={navItemClass('evolution')} title={isSidebarCollapsed ? 'Evolução' : ''}><i className="fas fa-file-medical-alt w-5 opacity-70"></i> {!isSidebarCollapsed && 'Evolução'}</button>
              <button onClick={() => setActiveView('passagem')} className={navItemClass('passagem')} title={isSidebarCollapsed ? 'Passagem de Plantão' : ''}><i className="fas fa-print w-5 opacity-70"></i> {!isSidebarCollapsed && 'Passagem de Plantão'}</button>
              <button onClick={() => setActiveView('monitoring')} className={navItemClass('monitoring')} title={isSidebarCollapsed ? 'Monitorização' : ''}><i className="fas fa-wave-square w-5 opacity-70"></i> {!isSidebarCollapsed && 'Monitorização'}</button>
-             <button onClick={() => { setActiveView('vmsim'); setSidebarOpen(false); }} className={navItemClass('vmsim')} title={isSidebarCollapsed ? 'Simulador de VM' : ''}><i className="fas fa-lungs w-5 opacity-70 text-emerald-500"></i> {!isSidebarCollapsed && 'Simulador de VM'}</button>
+             <button onClick={() => { setActiveView('care_indicators'); setSidebarOpen(false); }} className={navItemClass('care_indicators')} title={isSidebarCollapsed ? 'Indicadores UTI' : ''}><i className="fas fa-chart-line w-5 opacity-70 text-blue-500"></i> {!isSidebarCollapsed && 'Indicadores UTI'}</button>
              <button onClick={() => setActiveView('calculators')} className={navItemClass('calculators')} title={isSidebarCollapsed ? 'Calculadoras' : ''}><i className="fas fa-calculator w-5 opacity-70"></i> {!isSidebarCollapsed && 'Calculadoras'}</button>
              <button onClick={() => setActiveView('hacor')} className={navItemClass('hacor')} title={isSidebarCollapsed ? 'HACOR' : ''}><i className="fas fa-heartbeat w-5 opacity-70"></i> {!isSidebarCollapsed && 'HACOR'}</button>
-             <button onClick={() => { setActiveView('care_indicators'); setSidebarOpen(false); }} className={navItemClass('care_indicators')} title={isSidebarCollapsed ? 'Indicadores UTI' : ''}><i className="fas fa-chart-line w-5 opacity-70 text-blue-500"></i> {!isSidebarCollapsed && 'Indicadores UTI'}</button>
+             <button onClick={() => { setActiveView('vmsim'); setSidebarOpen(false); }} className={navItemClass('vmsim')} title={isSidebarCollapsed ? 'Simulador de VM' : ''}><i className="fas fa-lungs w-5 opacity-70 text-emerald-500"></i> {!isSidebarCollapsed && 'Simulador de VM'}</button>
              <button onClick={() => setActiveView('roster')} className={navItemClass('roster')} title={isSidebarCollapsed ? 'Escala' : ''}><i className="fas fa-calendar-alt w-5 opacity-70"></i> {!isSidebarCollapsed && 'Escala'}</button>
           </div>
 

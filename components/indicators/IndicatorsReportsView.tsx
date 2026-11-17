@@ -38,6 +38,7 @@ import {
   ReportMetadata,
 } from '../../services/careIndicatorsExport';
 import ShiftDetailModal, { ShiftStatusBadge } from './ShiftDetailModal';
+import IndicatorsSumPanel from './IndicatorsSumPanel';
 
 interface Props {
   currentUser: UserProfile;
@@ -235,10 +236,7 @@ const IndicatorsReportsView: React.FC<Props> = ({
         : 'Relatório Mensal Consolidado';
 
     return {
-      reportTitle:
-        statusScope === 'APROVADO'
-          ? 'Consolidado Oficial — Fisioterapia UTI (Apenas Registros Aprovados)'
-          : 'Prévia Gerencial — Inclui Registros Aguardando Validação',
+      reportTitle: 'Consolidado Oficial — Fisioterapia UTI',
       reportTypeLabel,
       unitLabel,
       periodLabel,
@@ -246,7 +244,7 @@ const IndicatorsReportsView: React.FC<Props> = ({
       generatedAt: new Date().toLocaleString('pt-BR'),
       generatedBy: currentUser.full_name,
     };
-  }, [reportKind, dailyDate, weekStart, weekEnd, month, year, unitId, units, filteredShifts.length, currentUser.full_name, statusScope]);
+  }, [reportKind, dailyDate, weekStart, weekEnd, month, year, unitId, units, filteredShifts.length, currentUser.full_name]);
 
   const handleExportExcel = () => {
     if (filteredShifts.length === 0) {
@@ -287,7 +285,7 @@ const IndicatorsReportsView: React.FC<Props> = ({
                 Relatórios Gerenciais — Fisioterapia (Postos 1 a 6)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Relatórios oficiais utilizam exclusivamente registros aprovados pela coordenação, com rastreabilidade de numerador e denominador.
+                Consolidado de indicadores assistenciais por posto, turno e período, com rastreabilidade de numerador e denominador.
               </p>
             </div>
           </div>
@@ -447,8 +445,7 @@ const IndicatorsReportsView: React.FC<Props> = ({
               onChange={(e) => setStatusScope(e.target.value as any)}
               className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
             >
-              <option value="APROVADO">Somente Aprovados (Oficial)</option>
-              <option value="ENVIADOS">Aprovados + Aguardando (Prévia)</option>
+              <option value="APROVADO">Plantões Registrados</option>
             </select>
           </div>
         </div>
@@ -459,7 +456,7 @@ const IndicatorsReportsView: React.FC<Props> = ({
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <span className="inline-flex items-center gap-1.5 font-bold text-blue-700 dark:text-blue-300">
             <ShieldCheck className="w-4 h-4" />
-            {statusScope === 'APROVADO' ? 'Relatório Oficial (Aprovados)' : 'Prévia Gerencial'}
+            Relatório Consolidado
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Building2 className="w-4 h-4 text-blue-600" />
@@ -482,6 +479,18 @@ const IndicatorsReportsView: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Painel Completo de Soma dos Indicadores: Por Posto (1 a 6), Por Dia e Por Mês */}
+      <IndicatorsSumPanel
+        shifts={shifts}
+        units={units}
+        selectedYear={filters.year}
+        selectedMonth={filters.month}
+        selectedUnitId={unitId}
+        selectedShiftType={shiftType}
+        startDate={filters.startDate}
+        endDate={filters.endDate}
+      />
+
       {filteredShifts.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center space-y-2">
           <BarChart3 className="w-10 h-10 text-slate-300 mx-auto" />
@@ -489,7 +498,7 @@ const IndicatorsReportsView: React.FC<Props> = ({
             Não existem dados para o período selecionado.
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Os relatórios oficiais utilizam exclusivamente registros aprovados pela coordenação. Ajuste os filtros ou aprove os plantões pendentes na fila de validação.
+            Ajuste os filtros de período, posto ou turno acima para visualizar os plantões registrados.
           </p>
         </div>
       ) : (

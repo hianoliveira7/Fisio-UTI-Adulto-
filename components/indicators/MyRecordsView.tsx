@@ -105,7 +105,13 @@ const MyRecordsView: React.FC<Props> = ({
   const myShifts = useMemo(() => {
     return shifts
       .filter((s) => s.professional_id === currentUser.id)
-      .filter((s) => (statusFilter === 'ALL' ? true : s.status === statusFilter))
+      .filter((s) => {
+        if (statusFilter === 'ALL') return true;
+        if (statusFilter === 'APROVADO') {
+          return s.status === 'APROVADO' || s.status === 'AGUARDANDO_VALIDACAO';
+        }
+        return s.status === statusFilter;
+      })
       .filter((s) => {
         if (!searchTerm.trim()) return true;
         const q = searchTerm.toLowerCase();
@@ -128,40 +134,6 @@ const MyRecordsView: React.FC<Props> = ({
     }
   };
 
-  const handleSubmitCorrectionRequest = async () => {
-    if (!correctionModalShift) return;
-    if (correctionReason.trim().length < 5) {
-      toast.error('Informe uma justificativa clara (mínimo 5 caracteres) para solicitar a correção.');
-      return;
-    }
-    setIsSubmittingRequest(true);
-    try {
-      await saveIndicatorShift({
-        shift: {
-          ...correctionModalShift,
-          correction_requested_at: new Date().toISOString(),
-          correction_requested_reason: correctionReason.trim(),
-        },
-        audit: {
-          action: 'SOLICITACAO_CORRECAO',
-          actor_id: currentUser.id,
-          actor_name: currentUser.full_name,
-          actor_role: indicatorRole,
-          details: `Solicitação de correção registrada para ${formatBrDate(correctionModalShift.shift_date)} (${correctionModalShift.shift_type}).`,
-          justification: correctionReason.trim(),
-        },
-      });
-      toast.success('Solicitação de correção registrada no histórico de auditoria e encaminhada à coordenação.');
-      setCorrectionModalShift(null);
-      setCorrectionReason('');
-      await onRefresh();
-    } catch (err: any) {
-      toast.error(err?.message || 'Erro ao registrar solicitação.');
-    } finally {
-      setIsSubmittingRequest(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* Cabeçalho e Filtros */}
@@ -169,7 +141,7 @@ const MyRecordsView: React.FC<Props> = ({
         <div>
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">Meus Registros</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Consulte seus plantões salvos, enviados e validados pela coordenação.
+            Consulte, edite ou refaça seus plantões registrados por posto e data.
           </p>
         </div>
 
@@ -191,10 +163,8 @@ const MyRecordsView: React.FC<Props> = ({
             className="h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600"
           >
             <option value="ALL">Todas as situações</option>
+            <option value="APROVADO">Registrado</option>
             <option value="RASCUNHO">Rascunho</option>
-            <option value="AGUARDANDO_VALIDACAO">Aguardando Validação</option>
-            <option value="APROVADO">Aprovado</option>
-            <option value="DEVOLVIDO_CORRECAO">Devolvido p/ Correção</option>
           </select>
 
           <button
@@ -229,7 +199,6 @@ const MyRecordsView: React.FC<Props> = ({
       ) : (
         <div className="grid grid-cols-1 gap-3">
           {myShifts.map((shift) => {
-            const canEditDirectly = ['RASCUNHO', 'DEVOLVIDO_CORRECAO'].includes(shift.status);
             return (
               <div
                 key={shift.id}
@@ -245,11 +214,6 @@ const MyRecordsView: React.FC<Props> = ({
                       Turno {shift.shift_type}
                     </span>
                     <ShiftStatusBadge status={shift.status} />
-                    {shift.correction_requested_reason && shift.status !== 'DEVOLVIDO_CORRECAO' && (
-                      <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-semibold">
-                        Correção solicitada
-                      </span>
-                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -259,7 +223,7 @@ const MyRecordsView: React.FC<Props> = ({
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5" />
-                      Envio: {shift.submitted_at ? formatBrDateTime(shift.submitted_at) : 'Não enviado (rascunho)'}
+                      Registro: {shift.submitted_at ? formatBrDateTime(shift.submitted_at) : 'Rascunho salvo'}
                     </span>
                     <span className="tabular-nums">
                       Internados: <strong>{shift.patients_hospitalized ?? '—'}</strong> • VM:{' '}
@@ -267,12 +231,6 @@ const MyRecordsView: React.FC<Props> = ({
                       <strong>{shift.respiratory_conducts ?? '—'}</strong>
                     </span>
                   </div>
-
-                  {shift.status === 'DEVOLVIDO_CORRECAO' && shift.return_justification && (
-                    <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 mt-1">
-                      <strong>Motivo da devolução:</strong> {shift.return_justification}
-                    </p>
-                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -285,30 +243,14 @@ const MyRecordsView: React.FC<Props> = ({
                     Visualizar
                   </button>
 
-                  {canEditDirectly && (
-                    <button
-                      type="button"
-                      onClick={() => onEditShift(shift)}
-                      className="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                      {shift.status === 'DEVOLVIDO_CORRECAO' ? 'Corrigir e Reenviar' : 'Continuar Rascunho'}
-                    </button>
-                  )}
-
-                  {!canEditDirectly && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCorrectionModalShift(shift);
-                        setCorrectionReason('');
-                      }}
-                      className="h-10 px-3.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold flex items-center gap-1.5"
-                    >
-                      <MessageSquareWarning className="w-4 h-4" />
-                      Solicitar Correção
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onEditShift(shift)}
+                    className="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                    {shift.status === 'RASCUNHO' ? 'Continuar Rascunho' : 'Editar'}
+                  </button>
 
                   <button
                     type="button"
@@ -344,7 +286,7 @@ const MyRecordsView: React.FC<Props> = ({
         onDeleteShift={handleExecuteDelete}
         onClose={() => setSelectedShift(null)}
         footerActions={
-          selectedShift && ['RASCUNHO', 'DEVOLVIDO_CORRECAO'].includes(selectedShift.status) ? (
+          selectedShift ? (
             <button
               type="button"
               onClick={() => {
@@ -354,7 +296,7 @@ const MyRecordsView: React.FC<Props> = ({
               }}
               className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
             >
-              {selectedShift.status === 'DEVOLVIDO_CORRECAO' ? 'Corrigir Registro' : 'Editar Rascunho'}
+              Editar Registro
             </button>
           ) : undefined
         }
@@ -405,45 +347,6 @@ const MyRecordsView: React.FC<Props> = ({
                   : deleteConfirmShift.andRedo
                   ? 'Excluir e Refazer Agora'
                   : 'Sim, Excluir Registro'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal de Solicitação Auditável de Correção */}
-      {correctionModalShift && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
-            <h4 className="text-lg font-bold text-slate-900 dark:text-white">
-              Solicitar Correção de Registro
-            </h4>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Registros já enviados ou aprovados não podem ser alterados silenciosamente. Descreva o ajuste necessário para que a coordenação devolva o plantão para edição controlada.
-            </p>
-            <textarea
-              rows={4}
-              value={correctionReason}
-              onChange={(e) => setCorrectionReason(e.target.value)}
-              placeholder="Descreva qual indicador precisa ser corrigido e o motivo..."
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-sm text-slate-900 dark:text-white outline-none focus:border-blue-600"
-            />
-            <div className="flex justify-end gap-2.5">
-              <button
-                type="button"
-                disabled={isSubmittingRequest}
-                onClick={() => setCorrectionModalShift(null)}
-                className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingRequest}
-                onClick={handleSubmitCorrectionRequest}
-                className="h-11 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-60"
-              >
-                {isSubmittingRequest ? 'Enviando...' : 'Registrar Solicitação'}
               </button>
             </div>
           </div>

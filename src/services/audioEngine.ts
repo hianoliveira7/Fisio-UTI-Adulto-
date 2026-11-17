@@ -27,6 +27,7 @@ class VentilatorAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private isMuted: boolean = false;
+  private simulatorActive: boolean = false;
   private stateChangeListeners: Array<(state: string) => void> = [];
 
   // Dedicated sub-bus gain nodes
@@ -37,6 +38,7 @@ class VentilatorAudioEngine {
 
   // Background Ambient Nodes & Timers
   private ambientNoiseSource: AudioBufferSourceNode | null = null;
+  private ambientHumOsc: OscillatorNode | null = null;
   private ambientFilter: BiquadFilterNode | null = null;
   private ambientGainNode: GainNode | null = null;
   private pumpTimer: number | null = null;
@@ -85,6 +87,7 @@ class VentilatorAudioEngine {
     if (typeof window === 'undefined') return;
 
     const unlock = async () => {
+      if (!this.simulatorActive) return;
       try {
         const ctx = this.getOrCreateContext();
         if (ctx && ctx.state === 'suspended') {
@@ -105,12 +108,19 @@ class VentilatorAudioEngine {
   }
 
   public startSimulatorAmbiance() {
+    this.simulatorActive = true;
     const ctx = this.getOrCreateContext();
     if (ctx) {
+      if (this.masterGain) {
+        const vol = this.isMuted || !this.settings.soundEnabled ? 0 : this.settings.masterVolume;
+        this.masterGain.gain.setValueAtTime(vol, ctx.currentTime);
+      }
       if (ctx.state === 'suspended') {
         ctx.resume().then(() => {
-          this.syncAmbianceState();
-          this.notifyState();
+          if (this.simulatorActive) {
+            this.syncAmbianceState();
+            this.notifyState();
+          }
         });
       } else {
         this.syncAmbianceState();
@@ -121,6 +131,7 @@ class VentilatorAudioEngine {
 
   private getOrCreateContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    if (!this.simulatorActive && !this.ctx) return null;
 
     if (!this.ctx) {
       const AudioContextClass =
@@ -131,7 +142,7 @@ class VentilatorAudioEngine {
 
         // Master Gain Bus
         this.masterGain = this.ctx.createGain();
-        const initialVol = this.isMuted || !this.settings.soundEnabled ? 0 : this.settings.masterVolume;
+        const initialVol = !this.simulatorActive || this.isMuted || !this.settings.soundEnabled ? 0 : this.settings.masterVolume;
         this.masterGain.gain.setValueAtTime(initialVol, this.ctx.currentTime);
         this.masterGain.connect(this.ctx.destination);
 
@@ -163,6 +174,7 @@ class VentilatorAudioEngine {
   }
 
   public async resumeAudio(): Promise<boolean> {
+    if (!this.simulatorActive) return false;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx) return false;
@@ -195,7 +207,7 @@ class VentilatorAudioEngine {
     if (this.ctx) {
       const now = this.ctx.currentTime;
       if (this.masterGain) {
-        const vol = this.isMuted || !this.settings.soundEnabled ? 0 : this.settings.masterVolume;
+        const vol = !this.simulatorActive || this.isMuted || !this.settings.soundEnabled ? 0 : this.settings.masterVolume;
         this.masterGain.gain.setValueAtTime(vol, now);
       }
       if (this.breathGain) {
@@ -229,7 +241,7 @@ class VentilatorAudioEngine {
   public setMuted(muted: boolean) {
     this.isMuted = muted;
     if (this.ctx && this.masterGain) {
-      const vol = muted || !this.settings.soundEnabled ? 0 : this.settings.masterVolume;
+      const vol = !this.simulatorActive || muted || !this.settings.soundEnabled ? 0 : this.settings.masterVolume;
       this.masterGain.gain.setValueAtTime(vol, this.ctx.currentTime);
     }
     if (muted) {
@@ -244,14 +256,23 @@ class VentilatorAudioEngine {
   }
 
   public isEnabled(): boolean {
-    return this.settings.soundEnabled && !this.isMuted;
+    return this.simulatorActive && this.settings.soundEnabled && !this.isMuted;
   }
 
   public stopAll() {
+    this.simulatorActive = false;
     this.stopAlarm();
+    this.stopFlatlineTone();
     this.stopIcuBackgroundHum();
     this.stopInfusionPumpSchedule();
     this.stopDistantIcuEchoSchedule();
+    if (this.ctx && this.masterGain) {
+      try {
+        this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      } catch {
+        // ignore
+      }
+    }
     if (this.ctx && this.ctx.state === 'running') {
       try {
         this.ctx.suspend();
@@ -265,7 +286,7 @@ class VentilatorAudioEngine {
   public setMasterVolume(vol: number) {
     const clamped = Math.max(0, Math.min(1, vol));
     this.settings.masterVolume = clamped;
-    if (this.ctx && this.masterGain && !this.isMuted && this.settings.soundEnabled) {
+    if (this.ctx && this.masterGain && this.simulatorActive && !this.isMuted && this.settings.soundEnabled) {
       this.masterGain.gain.setValueAtTime(clamped, this.ctx.currentTime);
     }
   }
@@ -280,6 +301,7 @@ class VentilatorAudioEngine {
 
   private syncAmbianceState() {
     const shouldPlay =
+      this.simulatorActive &&
       this.settings.soundEnabled &&
       !this.isMuted &&
       this.settings.icuAmbianceEnabled &&
@@ -336,6 +358,7 @@ class VentilatorAudioEngine {
       humOsc.connect(humGain);
       humGain.connect(this.ambianceGain);
       humOsc.start();
+      this.ambientHumOsc = humOsc;
 
       this.ambientNoiseSource.connect(this.ambientFilter);
       this.ambientFilter.connect(this.ambianceGain);
@@ -355,6 +378,15 @@ class VentilatorAudioEngine {
       }
       this.ambientNoiseSource = null;
     }
+    if (this.ambientHumOsc) {
+      try {
+        this.ambientHumOsc.stop();
+        this.ambientHumOsc.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.ambientHumOsc = null;
+    }
   }
 
   /**
@@ -364,6 +396,7 @@ class VentilatorAudioEngine {
     if (this.pumpTimer !== null) return;
     this.pumpTimer = window.setInterval(() => {
       if (
+        this.simulatorActive &&
         this.settings.soundEnabled &&
         !this.isMuted &&
         this.settings.infusionPumpEnabled &&
@@ -394,6 +427,7 @@ class VentilatorAudioEngine {
     if (this.distantBeepTimer !== null) return;
     this.distantBeepTimer = window.setInterval(() => {
       if (
+        this.simulatorActive &&
         this.settings.soundEnabled &&
         !this.isMuted &&
         this.settings.icuAmbianceEnabled &&
@@ -414,7 +448,7 @@ class VentilatorAudioEngine {
   }
 
   public playInfusionPumpChime() {
-    if (!this.settings.soundEnabled || !this.settings.infusionPumpEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || !this.settings.infusionPumpEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.ambianceGain) return;
@@ -442,7 +476,7 @@ class VentilatorAudioEngine {
   }
 
   public playInfusionPumpClick() {
-    if (!this.settings.soundEnabled || !this.settings.infusionPumpEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || !this.settings.infusionPumpEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.ambianceGain) return;
@@ -467,6 +501,7 @@ class VentilatorAudioEngine {
   }
 
   public playDistantIcuBeep() {
+    if (!this.simulatorActive || !this.settings.soundEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.ambianceGain) return;
@@ -509,7 +544,7 @@ class VentilatorAudioEngine {
    * - Heated humidifier bubbler gentle gurgle
    */
   public playBreathInspSound(duration: number = 1.0, flowLmin: number = 60, raw: number = 8) {
-    if (!this.settings.soundEnabled || !this.settings.breathSoundsEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || !this.settings.breathSoundsEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.breathGain) return;
@@ -582,7 +617,7 @@ class VentilatorAudioEngine {
    * - Expiratory whistling/wheezing if airway resistance (Raw) is elevated (e.g. COPD/Bronchospasm)
    */
   public playBreathExpSound(duration: number = 1.5, raw: number = 8) {
-    if (!this.settings.soundEnabled || !this.settings.breathSoundsEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || !this.settings.breathSoundsEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.breathGain) return;
@@ -664,7 +699,7 @@ class VentilatorAudioEngine {
    * Patient creates negative pleural suction followed by machine pressure sensor trigger pip.
    */
   public playTriggerSound() {
-    if (!this.settings.soundEnabled || !this.settings.breathSoundsEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || !this.settings.breathSoundsEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.breathGain) return;
@@ -730,7 +765,7 @@ class VentilatorAudioEngine {
    * SpO2 75%: ~400 Hz (G4) - Ominous low hypoxic tone
    */
   public playSpO2Pulse(spo2: number = 98) {
-    if (!this.settings.soundEnabled || !this.settings.pulseOxToneEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || !this.settings.pulseOxToneEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.pulseOxGain) return;
@@ -780,7 +815,7 @@ class VentilatorAudioEngine {
   // =========================================================================
 
   public triggerAlarmPattern(severity: 'high' | 'medium' | 'low') {
-    if (!this.settings.soundEnabled || !this.settings.alarmsEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || !this.settings.alarmsEnabled || this.isMuted) return;
     if (this.currentAlarmSeverity === severity && this.alarmInterval !== null) return;
 
     this.stopAlarm();
@@ -824,7 +859,7 @@ class VentilatorAudioEngine {
     };
 
     const runSequence = () => {
-      if (this.isMuted || !this.settings.soundEnabled || !this.settings.alarmsEnabled) return;
+      if (!this.simulatorActive || this.isMuted || !this.settings.soundEnabled || !this.settings.alarmsEnabled) return;
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running') return;
 
@@ -866,7 +901,7 @@ class VentilatorAudioEngine {
   // =========================================================================
 
   public playClick(pitch: number = 800) {
-    if (!this.settings.soundEnabled || !this.settings.uiClicksEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || !this.settings.uiClicksEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.masterGain) return;
@@ -901,7 +936,7 @@ class VentilatorAudioEngine {
   }
 
   public playConfirmBeep() {
-    if (!this.settings.soundEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.masterGain) return;
@@ -928,7 +963,7 @@ class VentilatorAudioEngine {
   }
 
   public playErrorBeep() {
-    if (!this.settings.soundEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || this.isMuted) return;
     try {
       const ctx = this.getOrCreateContext();
       if (!ctx || ctx.state !== 'running' || !this.masterGain) return;
@@ -959,7 +994,7 @@ class VentilatorAudioEngine {
   private flatlineGain: GainNode | null = null;
 
   public playFlatlineTone() {
-    if (!this.settings.soundEnabled || this.isMuted) return;
+    if (!this.simulatorActive || !this.settings.soundEnabled || this.isMuted) return;
     try {
       this.stopFlatlineTone();
       const ctx = this.getOrCreateContext();

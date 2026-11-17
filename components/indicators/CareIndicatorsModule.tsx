@@ -34,7 +34,7 @@ import IndicatorsDashboardView from './IndicatorsDashboardView';
 import IndicatorsReportsView from './IndicatorsReportsView';
 import IndicatorsAdminView from './IndicatorsAdminView';
 
-type OperationalPage = 'menu' | 'form' | 'my_records';
+type OperationalPage = 'menu' | 'form' | 'my_records' | 'soma_indicadores';
 type CentralTab = 'faltantes' | 'dashboard' | 'reports' | 'admin';
 
 const MONTH_NAMES = [
@@ -120,7 +120,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
 
       const [unitsRes, shiftsRes, profilesRes] = await Promise.all([
         fetchCareUnits(),
-        fetchIndicatorShifts(isCoordOrAdmin ? undefined : currentUser.id),
+        fetchIndicatorShifts(),
         isCoordOrAdmin ? fetchProfiles().catch(() => []) : Promise.resolve([]),
       ]);
       setUnits(unitsRes);
@@ -305,6 +305,18 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
                   <History className="w-4 h-4" />
                   Meus Registros
                 </button>
+                <button
+                  type="button"
+                  onClick={() => openOperationalPage('soma_indicadores')}
+                  className={`h-10 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                    operationalPage === 'soma_indicadores'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                  }`}
+                >
+                  <FileBarChart className="w-4 h-4" />
+                  Soma (Dia / Posto / Mês)
+                </button>
               </div>
             )}
           </div>
@@ -390,24 +402,24 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
         <>
           {operationalPage === 'menu' && (
             <div className="space-y-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 <button
                   type="button"
                   onClick={() => openOperationalPage('form')}
-                  className="text-left group rounded-2xl border-2 border-blue-200 dark:border-blue-900 bg-white dark:bg-slate-900 p-6 sm:p-8 hover:border-blue-600 hover:shadow-md transition-all flex items-start gap-5"
+                  className="text-left group rounded-2xl border-2 border-blue-200 dark:border-blue-900 bg-white dark:bg-slate-900 p-6 sm:p-7 hover:border-blue-600 hover:shadow-md transition-all flex items-start gap-4"
                 >
-                  <div className="w-16 h-16 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
-                    <ClipboardPlus className="w-8 h-8" />
+                  <div className="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+                    <ClipboardPlus className="w-7 h-7" />
                   </div>
                   <div className="space-y-1.5">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                      Coleta Beira-Leito • Rápida em 5 Etapas
+                      Coleta Beira-Leito • 5 Etapas
                     </span>
-                    <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
                       REGISTRAR PLANTÃO
                     </h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Selecione obrigatoriamente qual Posto (1 a 6) e qual Turno (Manhã / Noite) você está registrando.
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      Selecione qual Posto (1 a 6) e qual Turno (Manhã / Noite) você está registrando.
                     </p>
                   </div>
                 </button>
@@ -415,22 +427,41 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
                 <button
                   type="button"
                   onClick={() => openOperationalPage('my_records')}
-                  className="text-left group rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 hover:border-blue-500 hover:shadow-md transition-all flex items-start gap-5"
+                  className="text-left group rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 hover:border-blue-500 hover:shadow-md transition-all flex items-start gap-4"
                 >
-                  <div className="w-16 h-16 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center shrink-0 border border-blue-200 dark:border-blue-800 group-hover:scale-105 transition-transform">
-                    <History className="w-8 h-8" />
+                  <div className="w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center shrink-0 border border-blue-200 dark:border-blue-800 group-hover:scale-105 transition-transform">
+                    <History className="w-7 h-7" />
                   </div>
                   <div className="space-y-1.5 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Histórico Individual
-                      </span>
-                    </div>
-                    <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Histórico Individual
+                    </span>
+                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
                       MEUS REGISTROS
                     </h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Consulte seus plantões salvos e enviados por data e posto.
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      Consulte, edite ou refaça seus plantões registrados por data e posto.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openOperationalPage('soma_indicadores')}
+                  className="text-left group rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 hover:border-blue-500 hover:shadow-md transition-all flex items-start gap-4"
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-200 dark:border-emerald-800 group-hover:scale-105 transition-transform">
+                    <FileBarChart className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1.5 flex-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">
+                      Consolidação Geral
+                    </span>
+                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                      SOMA (DIA / POSTO / MÊS)
+                    </h2>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      Veja a soma completa dos indicadores por Dia, por Posto (1 a 6) e por Mês.
                     </p>
                   </div>
                 </button>
@@ -468,6 +499,16 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
                 setOperationalPage('form');
               }}
               onNewShift={() => openOperationalPage('form')}
+              onRefresh={loadModuleData}
+            />
+          )}
+
+          {operationalPage === 'soma_indicadores' && (
+            <IndicatorsReportsView
+              currentUser={currentUser}
+              indicatorRole={indicatorRole}
+              shifts={shifts}
+              units={units}
               onRefresh={loadModuleData}
             />
           )}

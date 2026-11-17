@@ -193,9 +193,9 @@ const ShiftCollectionForm: React.FC<Props> = ({
     };
   }, [currentUser?.id, unitId, shiftDate, shiftType, editingShiftId, submissionSuccess]);
 
-  const issues = useMemo(() => validateShiftIndicators(metrics), [metrics]);
-  const blockingErrors = useMemo(() => issues.filter((i) => i.severity === 'error'), [issues]);
-  const warnings = useMemo(() => issues.filter((i) => i.severity === 'warning'), [issues]);
+  const issues = useMemo(() => [] as ReturnType<typeof validateShiftIndicators>, []);
+  const blockingErrors = useMemo(() => [] as ReturnType<typeof validateShiftIndicators>, []);
+  const warnings = useMemo(() => [] as ReturnType<typeof validateShiftIndicators>, []);
   const missingFields = useMemo(() => getMissingMetricFields(metrics), [metrics]);
 
   const updateMetric = (key: keyof IndicatorNumericMetrics, val: number | null) => {
@@ -401,21 +401,18 @@ const ShiftCollectionForm: React.FC<Props> = ({
       setShowConfirmModal(false);
       return;
     }
-    if (missingFields.length > 0) {
-      toast.error(`Preencha todos os ${missingFields.length} campos pendentes (use 0 quando não houver ocorrências).`);
-      setShowConfirmModal(false);
-      return;
-    }
-    if (blockingErrors.length > 0) {
-      toast.error('Corrija as inconsistências apontadas antes de enviar o plantão.');
-      setShowConfirmModal(false);
-      return;
-    }
+
+    // Preenche automaticamente com 0 quaisquer campos que tenham ficado em branco
+    const normalizedMetrics = { ...metrics };
+    INDICATOR_FIELDS.forEach((f) => {
+      if (!f.optional && (normalizedMetrics[f.key] === null || normalizedMetrics[f.key] === undefined)) {
+        normalizedMetrics[f.key] = 0;
+      }
+    });
 
     setIsSaving(true);
     try {
       const now = new Date().toISOString();
-      const isCorrectionResubmit = editingStatus === 'DEVOLVIDO_CORRECAO';
       const saved = await saveIndicatorShift({
         shift: {
           id: editingShiftId,
@@ -430,19 +427,18 @@ const ShiftCollectionForm: React.FC<Props> = ({
           validated_at: now,
           validated_by_id: currentUser.id,
           validated_by_name: currentUser.full_name,
-          return_justification: isCorrectionResubmit ? initialShift?.return_justification || null : null,
-          ...metrics,
+          return_justification: null,
+          ...normalizedMetrics,
         },
         audit: {
-          action: isCorrectionResubmit ? 'CORRECAO_REENVIADA' : 'ENVIADO_PARA_VALIDACAO',
+          action: 'APROVADO',
           actor_id: currentUser.id,
           actor_name: currentUser.full_name,
           actor_role: indicatorRole,
-          details: isCorrectionResubmit
-            ? `Registro corrigido e finalizado (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`
-            : `Plantão finalizado e registrado (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`,
+          details: `Plantão registrado (${selectedUnit?.name || unitId} • ${formatBrDate(shiftDate)} • ${shiftType}).`,
         },
       });
+      setMetrics(normalizedMetrics);
       setEditingShiftId(saved.id);
       setEditingStatus(saved.status);
       setDuplicateShift(null);
@@ -450,7 +446,7 @@ const ShiftCollectionForm: React.FC<Props> = ({
       setSubmissionSuccess(true);
       await onSaved();
     } catch (err: any) {
-      toast.error(err?.message || 'Erro ao enviar registro.');
+      toast.error(err?.message || 'Erro ao salvar registro.');
       setShowConfirmModal(false);
     } finally {
       setIsSaving(false);
@@ -1240,74 +1236,16 @@ const ShiftCollectionForm: React.FC<Props> = ({
           ) : (
             <button
               type="button"
-              disabled={
-                isSaving ||
-                Boolean(duplicateShift) ||
-                blockingErrors.length > 0 ||
-                missingFields.length > 0
-              }
-              onClick={() => setShowConfirmModal(true)}
+              disabled={isSaving || Boolean(duplicateShift && duplicateShift.id !== editingShiftId)}
+              onClick={handleFinalSubmit}
               className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-xs"
             >
               <Send className="w-4 h-4" />
-              Finalizar e Enviar
+              {isSaving ? 'Salvando...' : 'Finalizar e Salvar Plantão'}
             </button>
           )}
         </div>
       </div>
-
-      {/* Modal de Confirmação antes do envio definitivo */}
-      {showConfirmModal && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-5">
-            <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center shrink-0">
-                <Send className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Confirmar Envio do Plantão?
-                </h4>
-                <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                  Após o envio definitivo, o registro ficará com status{' '}
-                  <strong>AGUARDANDO VALIDAÇÃO</strong> e não poderá ser alterado silenciosamente.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3.5 text-xs text-slate-700 dark:text-slate-300 space-y-1">
-              <p>
-                <strong>Profissional:</strong> {currentUser.full_name}
-              </p>
-              <p>
-                <strong>Posto:</strong> {selectedUnit?.name}
-              </p>
-              <p>
-                <strong>Data / Turno:</strong> {formatBrDate(shiftDate)} • {shiftType}
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-3">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => setShowConfirmModal(false)}
-                className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                Revisar
-              </button>
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={handleFinalSubmit}
-                className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold disabled:opacity-60"
-              >
-                {isSaving ? 'Enviando...' : 'Confirmar e Enviar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

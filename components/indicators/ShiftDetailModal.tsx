@@ -34,24 +34,11 @@ interface Props {
 export const ShiftStatusBadge: React.FC<{ status: CareIndicatorShift['status'] }> = ({ status }) => {
   switch (status) {
     case 'APROVADO':
+    case 'AGUARDANDO_VALIDACAO':
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
           <CheckCircle2 className="w-3.5 h-3.5" />
-          Aprovado
-        </span>
-      );
-    case 'AGUARDANDO_VALIDACAO':
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
-          <Clock className="w-3.5 h-3.5" />
-          Aguardando Validação
-        </span>
-      );
-    case 'DEVOLVIDO_CORRECAO':
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800">
-          <AlertTriangle className="w-3.5 h-3.5" />
-          Devolvido p/ Correção
+          Registrado
         </span>
       );
     default:

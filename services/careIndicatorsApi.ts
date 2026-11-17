@@ -709,7 +709,7 @@ export const filterIndicatorShifts = (
     if (filters.shiftType !== 'ALL' && s.shift_type !== filters.shiftType) return false;
     if (filters.professionalId !== 'ALL' && s.professional_id !== filters.professionalId) return false;
 
-    if (filters.status === 'ENVIADOS') {
+    if (filters.status === 'ENVIADOS' || filters.status === 'APROVADO') {
       if (s.status !== 'APROVADO' && s.status !== 'AGUARDANDO_VALIDACAO') return false;
     } else if (filters.status !== 'ALL' && s.status !== filters.status) {
       return false;
@@ -737,43 +737,31 @@ const CENSUS_KEYS: CensusMetricKey[] = [
 ];
 
 /**
- * Consolida um indicador de censo no mesmo dia (Manhã e Noite como observações do mesmo dia,
- * sem nunca somar Manhã + Noite como se fossem pacientes diferentes, e sem converter ausência em 0).
+ * Consolida um indicador de censo no mesmo dia para o mesmo Posto:
+ * O turno da Noite é continuação do turno da Manhã (não soma pacientes duplicados).
+ * Ex.: Manhã = 10 e Noite = 10 -> 10 no dia; Manhã = 8 e Noite = 10 -> 10 no dia (Math.max).
  */
 const resolveDailyCensusMetricValue = (
   dayShifts: CareIndicatorShift[],
   key: CensusMetricKey,
-  unit: CareUnitConfig | undefined,
+  _unit: CareUnitConfig | undefined,
   shiftFilter: DashboardFilters['shiftType']
 ): number | null => {
   if (shiftFilter === 'Manhã' || shiftFilter === 'Noite') {
-    const match = dayShifts.filter((s) => s.shift_type === shiftFilter && isFiniteNumber(s[key]));
+    const match = dayShifts
+      .filter((s) => s.shift_type === shiftFilter && isFiniteNumber(s[key]))
+      .map((s) => Number(s[key]));
     if (match.length === 0) return null;
-    const sum = match.reduce((acc, s) => acc + Number(s[key]), 0);
-    return sum / match.length;
+    return Math.max(...match);
   }
 
-  const mode = unit?.census_consolidation_mode || 'daily_mean';
-  const refShift: IndicatorShiftType = unit?.census_reference_shift || 'Manhã';
+  // Observação do turno Manhã e do turno Noite naquele dia no mesmo Posto
+  const validVals = dayShifts
+    .filter((s) => isFiniteNumber(s[key]))
+    .map((s) => Number(s[key]));
 
-  // Observação do turno Manhã e do turno Noite naquele dia
-  const morningVals = dayShifts.filter((s) => s.shift_type === 'Manhã' && isFiniteNumber(s[key])).map((s) => Number(s[key]));
-  const nightVals = dayShifts.filter((s) => s.shift_type === 'Noite' && isFiniteNumber(s[key])).map((s) => Number(s[key]));
-
-  const morningVal = morningVals.length > 0 ? morningVals.reduce((a, b) => a + b, 0) / morningVals.length : null;
-  const nightVal = nightVals.length > 0 ? nightVals.reduce((a, b) => a + b, 0) / nightVals.length : null;
-
-  if (mode === 'reference_shift') {
-    if (refShift === 'Manhã') {
-      return morningVal !== null ? morningVal : nightVal;
-    }
-    return nightVal !== null ? nightVal : morningVal;
-  }
-
-  // Modo padrão ('daily_mean'): consolida Manhã e Noite como observações do mesmo dia (média das observações válidas do dia)
-  const validObs = [morningVal, nightVal].filter((v): v is number => v !== null);
-  if (validObs.length === 0) return null;
-  return validObs.reduce((a, b) => a + b, 0) / validObs.length;
+  if (validVals.length === 0) return null;
+  return Math.max(...validVals);
 };
 
 const toShiftSnapshot = (list: CareIndicatorShift[]): DailyShiftSnapshotView | null => {
@@ -934,6 +922,11 @@ export const computeIndicatorSummary = (
         dayMobilizedOutOfBed,
       });
     });
+
+  // Garante que os totais dos indicadores de Censo reflitam a regra de continuação (Math.max entre Manhã e Noite no mesmo dia/posto)
+  CENSUS_KEYS.forEach((ck) => {
+    totals[ck] = censusAccumulators[ck].sum;
+  });
 
   const avgCensus = (ck: CensusMetricKey): number | null => {
     const acc = censusAccumulators[ck];

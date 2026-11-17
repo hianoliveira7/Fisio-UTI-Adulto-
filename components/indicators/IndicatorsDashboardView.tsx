@@ -30,6 +30,7 @@ import {
   formatDecimal,
   formatRate,
 } from '../../services/careIndicatorsApi';
+import IndicatorsSumPanel from './IndicatorsSumPanel';
 
 interface Props {
   shifts: CareIndicatorShift[];
@@ -501,10 +502,7 @@ const IndicatorsDashboardView: React.FC<Props> = ({
                 onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value as any }))}
                 className="w-full h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
               >
-                <option value="APROVADO">Somente Aprovados (Oficial)</option>
-                <option value="ENVIADOS">Aprovados + Aguardando (Prévia)</option>
-                <option value="AGUARDANDO_VALIDACAO">Aguardando Validação</option>
-                <option value="DEVOLVIDO_CORRECAO">Devolvidos p/ Correção</option>
+                <option value="APROVADO">Somente Finalizados</option>
                 <option value="ALL">Todos (incl. Rascunhos)</option>
               </select>
             </div>
@@ -520,8 +518,7 @@ const IndicatorsDashboardView: React.FC<Props> = ({
               Resumo Executivo • {selectedPostoLabel}
             </span>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {summary.totalShiftsRecorded} de {summary.expectedShifts} plantão(ões) consolidados • Pendentes fora do oficial:{' '}
-              <strong className="text-amber-600">{summary.awaitingValidationCount}</strong>
+              {summary.totalShiftsRecorded} de {summary.expectedShifts} plantão(ões) consolidados no período
             </p>
           </div>
           {filters.unitId !== 'ALL' && (
@@ -641,6 +638,18 @@ const IndicatorsDashboardView: React.FC<Props> = ({
           </div>
         </div>
       </div>
+
+      {/* Painel Completo de Soma dos Indicadores: Por Posto (1 a 6), Por Dia e Por Mês */}
+      <IndicatorsSumPanel
+        shifts={shifts}
+        units={units}
+        selectedYear={filters.year}
+        selectedMonth={filters.month}
+        selectedUnitId={filters.unitId}
+        selectedShiftType={filters.shiftType}
+        startDate={filters.startDate}
+        endDate={filters.endDate}
+      />
 
       {/* Seletor das 4 Visões Analíticas (com Comparativo entre Postos em destaque) */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-xs">
