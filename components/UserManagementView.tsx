@@ -8,7 +8,7 @@ interface Props {
   users: UserProfile[];
   currentUserId?: string;
   passwordRequests?: PasswordResetRequest[];
-  onUpdateRole: (userId: string, newRole: UserRole, assignedPosto?: string) => void;
+  onUpdateRole: (userId: string, newRole: UserRole, assignedPosto?: string, isRotinaFlag?: boolean) => void;
   onApprove: (userId: string) => void;
   onReject: (userId: string) => void;
   onDeleteUser: (userId: string) => void;
@@ -42,12 +42,14 @@ const UserManagementView: React.FC<Props> = ({
   const [rotinaTargetUser, setRotinaTargetUser] = useState<UserProfile | null>(null);
   const [selectedPosto, setSelectedPosto] = useState<string>('1');
 
+  const isUserRotina = (u: UserProfile) => u.role === 'rotina' || u.is_rotina === true;
+
   const roleCounts = useMemo(() => {
     return users.reduce(
       (acc, u) => {
         if (u.role === 'admin') acc.admin += 1;
-        else if (u.role === 'rotina') acc.rotina += 1;
-        else acc.user += 1;
+        if (isUserRotina(u)) acc.rotina += 1;
+        if (u.role === 'user' && !u.is_rotina) acc.user += 1;
         return acc;
       },
       { todos: users.length, admin: 0, rotina: 0, user: 0 }
@@ -59,7 +61,14 @@ const UserManagementView: React.FC<Props> = ({
       const matchesSearch =
         u.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (u.email || '').toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesRole = roleFilter === 'todos' || u.role === roleFilter;
+      const matchesRole =
+        roleFilter === 'todos'
+          ? true
+          : roleFilter === 'rotina'
+            ? isUserRotina(u)
+            : roleFilter === 'admin'
+              ? u.role === 'admin'
+              : u.role === 'user' && !u.is_rotina;
       return matchesSearch && matchesRole;
     });
   }, [users, searchTerm, roleFilter]);
@@ -71,8 +80,17 @@ const UserManagementView: React.FC<Props> = ({
 
   const confirmRotinaAssignment = () => {
     if (!rotinaTargetUser) return;
-    onUpdateRole(rotinaTargetUser.id, 'rotina', selectedPosto);
+    const preserveAdmin = rotinaTargetUser.role === 'admin';
+    onUpdateRole(rotinaTargetUser.id, preserveAdmin ? 'admin' : 'rotina', selectedPosto, true);
     setRotinaTargetUser(null);
+  };
+
+  const removeRotinaFromUser = (user: UserProfile) => {
+    const preserveAdmin = user.role === 'admin';
+    onUpdateRole(user.id, preserveAdmin ? 'admin' : 'user', undefined, false);
+    if (rotinaTargetUser?.id === user.id) {
+      setRotinaTargetUser(null);
+    }
   };
 
   return (
@@ -139,26 +157,48 @@ const UserManagementView: React.FC<Props> = ({
               })}
             </div>
 
-            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 p-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              <strong className="font-bold text-slate-800 dark:text-white">Escopo liberado:</strong> Mapa de cobertura, turnos não registrados, resumo executivo, auditoria de indicadores e autoria de dados exclusivamente do <strong>Posto {selectedPosto}</strong>.
-            </div>
+            {rotinaTargetUser.role === 'admin' ? (
+              <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 p-3 text-[11px] text-indigo-800 dark:text-indigo-200 leading-relaxed">
+                <strong className="font-black">Conta Administradora:</strong> Todas as permissões de Administrador serão mantidas. Será adicionado apenas o vínculo e a identificação de <strong>Rotina • Posto {selectedPosto}</strong>.
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 p-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                <strong className="font-bold text-slate-800 dark:text-white">Escopo liberado:</strong> Mapa de cobertura, turnos não registrados, resumo executivo, auditoria de indicadores e autoria de dados exclusivamente do <strong>Posto {selectedPosto}</strong>.
+              </div>
+            )}
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setRotinaTargetUser(null)}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={confirmRotinaAssignment}
-                className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black uppercase tracking-wider shadow-md transition-all flex items-center gap-2"
-              >
-                <i className="fas fa-check"></i>
-                Confirmar Rotina • Posto {selectedPosto}
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {isUserRotina(rotinaTargetUser) ? (
+                <button
+                  type="button"
+                  onClick={() => removeRotinaFromUser(rotinaTargetUser)}
+                  className="px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-xs font-bold text-rose-600 dark:text-rose-300 hover:bg-rose-100 transition-colors flex items-center gap-1.5"
+                >
+                  <i className="fas fa-user-minus"></i>
+                  Retirar da Rotina
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRotinaTargetUser(null)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmRotinaAssignment}
+                  className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black uppercase tracking-wider shadow-md transition-all flex items-center gap-2"
+                >
+                  <i className="fas fa-check"></i>
+                  {rotinaTargetUser.role === 'admin'
+                    ? `Admin + Rotina • P${selectedPosto}`
+                    : `Confirmar Rotina • P${selectedPosto}`}
+                </button>
+              </div>
             </div>
           </div>
         </div>,
@@ -286,9 +326,9 @@ const UserManagementView: React.FC<Props> = ({
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-bold text-sm text-slate-700 dark:text-slate-200">{user.full_name}</p>
-                          {user.role === 'rotina' && (
+                          {isUserRotina(user) && (
                             <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[9px] font-black uppercase tracking-wider">
-                              Rotina • Posto {user.assigned_posto || '1'}
+                              {user.role === 'admin' ? `Admin • Rotina P${user.assigned_posto || '1'}` : `Rotina • Posto ${user.assigned_posto || '1'}`}
                             </span>
                           )}
                         </div>
@@ -310,25 +350,28 @@ const UserManagementView: React.FC<Props> = ({
                     )}
                   </td>
                   <td className="px-6 py-5">
-                    {user.role === 'admin' ? (
-                      <span className="px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border bg-indigo-600 text-white border-indigo-700">
-                        Admin
-                      </span>
-                    ) : user.role === 'rotina' ? (
-                      <button
-                        type="button"
-                        onClick={() => openRotinaModal(user)}
-                        title="Clique para alterar o Posto do usuário Rotina"
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border bg-teal-600 text-white border-teal-700 hover:bg-teal-700 transition-colors"
-                      >
-                        <i className="fas fa-hospital-alt text-[9px]"></i>
-                        Rotina • Posto {user.assigned_posto || '1'}
-                      </button>
-                    ) : (
-                      <span className="px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700">
-                        Usuário
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {user.role === 'admin' && (
+                        <span className="px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border bg-indigo-600 text-white border-indigo-700">
+                          Admin
+                        </span>
+                      )}
+                      {isUserRotina(user) ? (
+                        <button
+                          type="button"
+                          onClick={() => openRotinaModal(user)}
+                          title="Clique para alterar o Posto ou retirar da Rotina"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border bg-teal-600 text-white border-teal-700 hover:bg-teal-700 transition-colors"
+                        >
+                          <i className="fas fa-hospital-alt text-[9px]"></i>
+                          Rotina • Posto {user.assigned_posto || '1'}
+                        </button>
+                      ) : user.role !== 'admin' ? (
+                        <span className="px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700">
+                          Usuário
+                        </span>
+                      ) : null}
+                    </div>
                   </td>
                   <td className="px-6 py-5 text-center">
                     <button 
@@ -361,46 +404,58 @@ const UserManagementView: React.FC<Props> = ({
                                 </button>
                             </>
                         )}
+
+                        {user.id !== currentUserId && (user.role !== 'user' || user.is_rotina) && (
+                          <button
+                              onClick={() => onUpdateRole(user.id, 'user', undefined, false)}
+                              className="px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border shadow-sm bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50"
+                          >
+                              Tornar Usuário
+                          </button>
+                        )}
+
+                        <button
+                            onClick={() => openRotinaModal(user)}
+                            className={`px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border shadow-sm ${
+                              isUserRotina(user)
+                                ? 'bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800 hover:bg-teal-100'
+                                : 'bg-white dark:bg-slate-800 text-teal-600 border-teal-100 dark:border-teal-900 hover:bg-teal-50'
+                            }`}
+                        >
+                            {isUserRotina(user) ? `Alterar Posto (${user.assigned_posto || '1'})` : 'Tornar Rotina'}
+                        </button>
+
+                        {isUserRotina(user) && (
+                          <button
+                              onClick={() => removeRotinaFromUser(user)}
+                              className="px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border shadow-sm bg-white dark:bg-slate-800 text-rose-600 border-rose-200 dark:border-rose-900 hover:bg-rose-50"
+                              title={user.role === 'admin' ? 'Retirar da Rotina mantendo Admin' : 'Retirar usuário da Rotina'}
+                          >
+                              Retirar da Rotina
+                          </button>
+                        )}
+
+                        {user.role !== 'admin' && (
+                          <button
+                              onClick={() => onUpdateRole(user.id, 'admin', user.assigned_posto, Boolean(user.is_rotina))}
+                              className="px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border shadow-sm bg-white dark:bg-slate-800 text-indigo-600 border-indigo-100 dark:border-indigo-900 hover:bg-indigo-50"
+                          >
+                              Tornar Admin
+                          </button>
+                        )}
+
                         {user.id === currentUserId && user.role === 'admin' ? (
-                          <span className="px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                            Sua Conta (Admin Atual)
+                          <span className="px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            Sua Conta
                           </span>
                         ) : (
-                          <>
-                            {user.role !== 'user' && (
-                              <button
-                                  onClick={() => onUpdateRole(user.id, 'user')}
-                                  className="px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border shadow-sm bg-white dark:bg-slate-800 text-rose-500 border-rose-100 dark:border-rose-900 hover:bg-rose-50"
-                              >
-                                  Tornar Usuário
-                              </button>
-                            )}
-                            <button
-                                onClick={() => openRotinaModal(user)}
-                                className={`px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border shadow-sm ${
-                                  user.role === 'rotina'
-                                    ? 'bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800 hover:bg-teal-100'
-                                    : 'bg-white dark:bg-slate-800 text-teal-600 border-teal-100 dark:border-teal-900 hover:bg-teal-50'
-                                }`}
-                            >
-                                {user.role === 'rotina' ? `Alterar Posto (${user.assigned_posto || '1'})` : 'Tornar Rotina'}
-                            </button>
-                            {user.role !== 'admin' && (
-                              <button
-                                  onClick={() => onUpdateRole(user.id, 'admin')}
-                                  className="px-3.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border shadow-sm bg-white dark:bg-slate-800 text-indigo-600 border-indigo-100 dark:border-indigo-900 hover:bg-indigo-50"
-                              >
-                                  Tornar Admin
-                              </button>
-                            )}
-                            <button 
-                                onClick={() => onDeleteUser(user.id)}
-                                className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30 transition-all flex items-center justify-center shadow-sm"
-                                title="Excluir Usuário"
-                            >
-                                <i className="fas fa-trash-alt"></i>
-                            </button>
-                          </>
+                          <button 
+                              onClick={() => onDeleteUser(user.id)}
+                              className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30 transition-all flex items-center justify-center shadow-sm"
+                              title="Excluir Usuário"
+                          >
+                              <i className="fas fa-trash-alt"></i>
+                          </button>
                         )}
                     </div>
                   </td>

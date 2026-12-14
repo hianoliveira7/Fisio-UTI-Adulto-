@@ -792,9 +792,9 @@ const App: React.FC = () => {
                 >
                   <div className="text-right hidden sm:block">
                       <div className="flex items-center justify-end gap-2">
-                        {userRole === 'rotina' && (
+                        {(userRole === 'rotina' || currentUser?.is_rotina) && (
                           <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[9px] font-black uppercase tracking-wider">
-                            Rotina • P{currentUser?.assigned_posto || '1'}
+                            {userRole === 'admin' ? `Admin • Rotina P${currentUser?.assigned_posto || '1'}` : `Rotina • P${currentUser?.assigned_posto || '1'}`}
                           </span>
                         )}
                         <p className="text-sm font-bold text-slate-800 dark:text-white leading-tight">
@@ -1073,12 +1073,12 @@ const App: React.FC = () => {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5">
                           <p className="text-[11px] font-bold text-slate-800 dark:text-white truncate">{profile.full_name}</p>
-                          {profile.role === 'rotina' && (
+                          {(profile.role === 'rotina' || profile.is_rotina) && (
                             <span className="shrink-0 px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[8px] font-black uppercase">
-                              Rotina P{profile.assigned_posto || '1'}
+                              {profile.role === 'admin' ? `Admin • Rotina P${profile.assigned_posto || '1'}` : `Rotina P${profile.assigned_posto || '1'}`}
                             </span>
                           )}
-                          {profile.role === 'admin' && (
+                          {profile.role === 'admin' && !profile.is_rotina && (
                             <span className="shrink-0 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[8px] font-black uppercase">
                               Admin
                             </span>

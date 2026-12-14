@@ -247,7 +247,7 @@ export const HomeLiveCardCarousel: React.FC<HomeLiveCardCarouselProps> = ({
             <span>
               Acesso Restrito • Equipe{' '}
               {userRole === 'admin'
-                ? 'Administrativa'
+                ? (currentUser?.is_rotina ? `Administrativa • Rotina (Posto ${currentUser?.assigned_posto || '1'})` : 'Administrativa')
                 : userRole === 'rotina'
                   ? `Rotina (Posto ${currentUser?.assigned_posto || '1'})`
                   : 'Assistencial'}

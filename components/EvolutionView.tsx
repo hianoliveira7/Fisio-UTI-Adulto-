@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../lib/supabase';
-import { fetchAdmissions, saveEvolution, fetchStaffCatalog, fetchConducts, fetchLastEvolution, updateAdmission, fetchGoals, fetchLatestPostoEvolutions, recordOutcomeAuthor } from '../services/api';
+import { fetchAdmissions, saveEvolution, fetchStaffCatalog, fetchConducts, fetchLastEvolution, updateAdmission, fetchGoals, fetchLatestPostoEvolutions, recordOutcomeAuthor, recordEvolutionAuthor } from '../services/api';
 import { CONDUTAS_MOTORAS, CONDUTAS_RESPIRATORIAS, METAS_MOTORAS, METAS_RESPIRATORIAS } from '../constants';
 import { UserProfile, UserRole } from '../types';
 
@@ -697,6 +697,20 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
 
     try {
       await saveEvolution(payload);
+
+      if (currentUser?.id) {
+        await recordEvolutionAuthor({
+          admissionId: selectedPatient.id,
+          patientName: selectedPatient.patient_name,
+          leito: selectedPatient.leito,
+          posto: String(selectedPatient.posto || ''),
+          turno: turnos.join(', '),
+          authorId: currentUser.id,
+          authorName: currentUser.full_name,
+          authorRole: currentUser.role,
+          createdAt: now,
+        });
+      }
       
       // Inativa o paciente se houver desfecho e garante preenchimento da data de desfecho
       if (['Alta', 'Óbito', 'Evasão'].includes(desfechoPlantao)) {
@@ -719,7 +733,8 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
             authorName: currentUser?.full_name || 'Desconhecido',
             authorId: currentUser?.id,
             outcome: desfechoPlantao,
-            outcomeDate: finalOutcomeDate
+            outcomeDate: finalOutcomeDate,
+            posto: String(selectedPatient.posto || ''),
           });
       }
 

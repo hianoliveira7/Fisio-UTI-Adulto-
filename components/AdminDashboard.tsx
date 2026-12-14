@@ -186,7 +186,11 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         .map(p => ({
           id: p.id,
           name: p.full_name,
-          type: p.role === 'admin' ? 'Administrador' : p.role === 'rotina' ? `Rotina (Posto ${p.assigned_posto || '1'})` : (p.specialty || 'Fisioterapeuta')
+          type: p.role === 'admin'
+            ? (p.is_rotina ? `Admin • Rotina (Posto ${p.assigned_posto || '1'})` : 'Administrador')
+            : p.role === 'rotina'
+              ? `Rotina (Posto ${p.assigned_posto || '1'})`
+              : (p.specialty || 'Fisioterapeuta')
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       setStaffCatalog(mappedStaff);
@@ -547,7 +551,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
             {!isSidebarCollapsed && (
               <div className="overflow-hidden whitespace-nowrap">
                 <h1 className="font-bold text-slate-800 dark:text-white leading-tight text-lg">
-                  {isRotina ? `Rotina • Posto ${rotinaPosto}` : 'Admin'}
+                  {isRotina ? `Rotina • Posto ${rotinaPosto}` : currentUser?.is_rotina ? `Admin • Rotina P${currentUser?.assigned_posto || '1'}` : 'Admin'}
                 </h1>
                 <p className={`text-[10px] ${isRotina ? 'text-teal-600 dark:text-teal-400' : 'text-indigo-600 dark:text-indigo-400'} font-bold uppercase tracking-widest`}>
                   {isRotina ? 'Auditoria do Posto' : 'Painel de Gestão'}
@@ -904,44 +908,66 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
               users={profiles} 
               currentUserId={currentUser?.id}
               passwordRequests={passwordRequests}
-              onUpdateRole={async (id, role, assignedPosto) => { 
+              onUpdateRole={async (id, role, assignedPosto, isRotinaFlag) => { 
+                const previousProfiles = profiles;
+                const effectiveIsRotina = isRotinaFlag !== undefined ? isRotinaFlag : role === 'rotina';
+                const nextPosto = effectiveIsRotina ? String(assignedPosto || '1') : undefined;
+
+                setProfiles(prev => prev.map(u => u.id === id ? {
+                  ...u,
+                  role,
+                  is_rotina: effectiveIsRotina,
+                  assigned_posto: nextPosto,
+                  is_approved: true
+                } : u));
+
                 try {
-                  await updateUserRole(id, role, assignedPosto); 
+                  await updateUserRole(id, role, assignedPosto, isRotinaFlag); 
                   toast.success(
-                    role === 'rotina'
-                      ? `Perfil atualizado para Rotina • Posto ${assignedPosto || '1'}`
-                      : role === 'admin'
-                        ? 'Perfil atualizado para Administrador'
-                        : 'Perfil atualizado para Usuário'
+                    role === 'admin' && isRotinaFlag
+                      ? `Administrador também definido como Rotina • Posto ${assignedPosto || '1'}`
+                      : role === 'rotina'
+                        ? `Perfil atualizado para Rotina • Posto ${assignedPosto || '1'}`
+                        : role === 'admin'
+                          ? (isRotinaFlag === false ? 'Removido da Rotina (mantido como Administrador)' : 'Perfil atualizado para Administrador')
+                          : 'Perfil atualizado para Usuário (removido da Rotina)'
                   );
-                  loadData(); 
                 } catch (err: any) {
+                  setProfiles(previousProfiles);
                   alert("Erro ao atualizar cargo: " + (err.message || "Erro desconhecido"));
                 }
               }} 
               onApprove={async (id) => { 
+                const previousProfiles = profiles;
+                setProfiles(prev => prev.map(u => u.id === id ? { ...u, is_approved: true } : u));
                 try {
                   await approveUser(id); 
-                  loadData(); 
+                  toast.success("Usuário aprovado com sucesso!");
                 } catch (err: any) {
+                  setProfiles(previousProfiles);
                   alert("Erro ao aprovar usuário: " + (err.message || "Erro desconhecido"));
                 }
               }} 
               onReject={async (id) => { 
+                const previousProfiles = profiles;
+                setProfiles(prev => prev.filter(u => u.id !== id));
                 try {
                   await rejectUser(id); 
-                  loadData(); 
+                  toast.success("Solicitação recusada.");
                 } catch (err: any) {
+                  setProfiles(previousProfiles);
                   alert("Erro ao recusar usuário: " + (err.message || "Erro desconhecido"));
                 }
               }}
               onDeleteUser={async (id) => {
                 if (!confirm("Tem certeza que deseja excluir este usuário permanentemente? Esta ação não pode ser desfeita.")) return;
+                const previousProfiles = profiles;
+                setProfiles(prev => prev.filter(u => u.id !== id));
                 try {
                   await deleteUser(id);
                   toast.success("Usuário excluído com sucesso!");
-                  loadData();
                 } catch (err: any) {
+                  setProfiles(previousProfiles);
                   alert("Erro ao excluir usuário: " + (err.message || "Erro desconhecido"));
                 }
               }}
@@ -949,8 +975,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                 if (!currentUser) return;
                 try {
                   await approvePasswordReset(requestId, currentUser.id); 
+                  setPasswordRequests(prev => prev.filter(r => r.id !== requestId));
                   alert("Senha redefinida com sucesso!");
-                  loadData(); 
                 } catch (err: any) {
                   console.error("Erro ao aprovar:", err);
                   alert("Erro ao aprovar redefinição: " + (err.message || "Erro desconhecido"));
@@ -1647,7 +1673,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                               <option value="">Selecione o profissional...</option>
                               {profiles.map(u => (
                                   <option key={u.id} value={u.id}>
-                                    {u.full_name} ({u.role === 'admin' ? 'Admin' : u.role === 'rotina' ? `Rotina • Posto ${u.assigned_posto || '1'}` : 'Usuário'})
+                                    {u.full_name} ({u.role === 'admin' ? (u.is_rotina ? `Admin • Rotina P${u.assigned_posto || '1'}` : 'Admin') : u.role === 'rotina' ? `Rotina • Posto ${u.assigned_posto || '1'}` : 'Usuário'})
                                   </option>
                               ))}
                           </select>

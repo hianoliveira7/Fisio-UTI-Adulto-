@@ -29,12 +29,14 @@ import {
 } from '../../services/careIndicatorsApi';
 import ShiftDetailModal, { ShiftStatusBadge } from './ShiftDetailModal';
 import ShiftCoverageCalendar from './ShiftCoverageCalendar';
+import MissingShiftInvestigatorModal, { MissingShiftTarget } from './MissingShiftInvestigatorModal';
 
 interface Props {
   currentUser: UserProfile;
   indicatorRole?: IndicatorRole;
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
+  profiles?: UserProfile[];
   externalUnitId?: string | 'ALL';
   lockedUnitId?: string;
   externalShiftType?: 'ALL' | 'Manhã' | 'Noite';
@@ -63,6 +65,7 @@ const MissingShiftsAuditView: React.FC<Props> = ({
   indicatorRole,
   shifts,
   units,
+  profiles = [],
   externalUnitId,
   lockedUnitId,
   externalShiftType,
@@ -102,6 +105,7 @@ const MissingShiftsAuditView: React.FC<Props> = ({
   const [selectedLogs, setSelectedLogs] = useState<CareIndicatorAuditLog[]>([]);
   const [deleteModalShift, setDeleteModalShift] = useState<CareIndicatorShift | null>(null);
   const [isDeletingShift, setIsDeletingShift] = useState(false);
+  const [investigatingItem, setInvestigatingItem] = useState<MissingShiftTarget | null>(null);
 
   const handleDeleteShift = async (s?: CareIndicatorShift) => {
     const target = s || deleteModalShift;
@@ -341,6 +345,8 @@ const MissingShiftsAuditView: React.FC<Props> = ({
       <ShiftCoverageCalendar
         shifts={shifts}
         units={units}
+        profiles={profiles}
+        showRotinaName={isAdmin}
         month={activeMonth}
         year={activeYear}
         selectedUnitId={effectiveUnitFilter}
@@ -383,7 +389,18 @@ const MissingShiftsAuditView: React.FC<Props> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {missingShiftsList.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                    <tr
+                      key={item.id}
+                      onClick={() =>
+                        setInvestigatingItem({
+                          unitId: item.postoId,
+                          unitName: item.postoName,
+                          dateIso: item.dateIso,
+                          shiftType: item.shiftType,
+                        })
+                      }
+                      className="hover:bg-rose-50/40 dark:hover:bg-rose-950/20 cursor-pointer transition-colors"
+                    >
                       <td className="px-5 py-3 font-bold text-slate-900 dark:text-white">
                         {item.postoName}
                         {item.bedRange && (
@@ -401,9 +418,9 @@ const MissingShiftsAuditView: React.FC<Props> = ({
                         </span>
                       </td>
                       <td className="px-5 py-3">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 font-semibold">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 font-semibold hover:bg-rose-100">
                           <AlertTriangle className="w-3.5 h-3.5" />
-                          Não Registrado
+                          Não Registrado • Ver quem estava
                         </span>
                       </td>
                     </tr>
@@ -549,6 +566,12 @@ const MissingShiftsAuditView: React.FC<Props> = ({
           </div>
         </div>
       )}
+      <MissingShiftInvestigatorModal
+        target={investigatingItem}
+        allShifts={shifts}
+        profiles={profiles}
+        onClose={() => setInvestigatingItem(null)}
+      />
     </div>
   );
 };

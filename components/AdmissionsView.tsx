@@ -147,7 +147,8 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser, initia
         authorName: currentUser?.full_name || 'Desconhecido',
         authorId: currentUser?.id,
         outcome,
-        outcomeDate: updatePayload.outcome_date || evolutionDate
+        outcomeDate: updatePayload.outcome_date || evolutionDate,
+        posto: String(outcomePatient.posto || ''),
       });
 
       toast.success(isActive ? 'Paciente reativado!' : 'Desfecho registrado com sucesso!');

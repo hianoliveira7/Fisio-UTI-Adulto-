@@ -44,6 +44,7 @@ interface Props {
   indicatorRole: IndicatorRole;
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
+  profiles?: UserProfile[];
   onRefresh: () => Promise<void> | void;
   externalUnitId?: string | 'ALL';
   lockedUnitId?: string;
@@ -64,6 +65,7 @@ const ValidationQueueView: React.FC<Props> = ({
   indicatorRole,
   shifts,
   units,
+  profiles = [],
   onRefresh,
   externalUnitId,
   lockedUnitId,
@@ -462,6 +464,8 @@ const ValidationQueueView: React.FC<Props> = ({
         <ShiftCoverageCalendar
           shifts={scopedShifts}
           units={scopedUnits}
+          profiles={profiles}
+          showRotinaName={!isRotina && (currentUser.role === 'admin' || indicatorRole === 'ADMINISTRADOR')}
           month={activeMonth}
           year={activeYear}
           selectedUnitId={unitFilter}

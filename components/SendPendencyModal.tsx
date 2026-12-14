@@ -135,7 +135,7 @@ const SendPendencyModal: React.FC<Props> = ({ isOpen, onClose, currentUserId, cu
                 <option value="">Selecione o profissional...</option>
                 {users.map((u: UserProfile) => (
                   <option key={u.id} value={u.id}>
-                    {u.full_name} {u.role === 'admin' ? '(Admin)' : u.role === 'rotina' ? `(Rotina • Posto ${u.assigned_posto || '1'})` : ''} {u.id === currentUserId ? '(Eu)' : ''}
+                    {u.full_name} {u.role === 'admin' ? (u.is_rotina ? `(Admin • Rotina P${u.assigned_posto || '1'})` : '(Admin)') : u.role === 'rotina' ? `(Rotina • Posto ${u.assigned_posto || '1'})` : ''} {u.id === currentUserId ? '(Eu)' : ''}
                   </option>
                 ))}
               </select>

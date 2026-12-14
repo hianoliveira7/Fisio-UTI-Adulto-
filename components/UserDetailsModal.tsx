@@ -55,7 +55,7 @@ const UserDetailsModal: React.FC<Props> = ({ isOpen, onClose, user }) => {
                           : 'bg-slate-100 text-slate-600 border-slate-200'
                    }`}>
                         {user.role === 'admin'
-                          ? 'Administrador'
+                          ? (user.is_rotina ? `Administrador • Rotina (Posto ${user.assigned_posto || '1'})` : 'Administrador')
                           : user.role === 'rotina'
                             ? `Rotina • Posto ${user.assigned_posto || '1'}`
                             : 'Fisioterapeuta'}

@@ -166,7 +166,7 @@ const UserProfileModal: React.FC<Props> = ({ isOpen, onClose, currentUser, onPro
                 <div className="flex flex-wrap justify-center sm:justify-start gap-2">
                     <span className="px-4 py-1.5 rounded-xl bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 text-[11px] font-black uppercase tracking-widest border border-brand-100 dark:border-brand-800">
                         {currentUser?.role === 'admin'
-                          ? 'Administrador'
+                          ? (currentUser?.is_rotina ? `Administrador • Rotina (Posto ${currentUser?.assigned_posto || '1'})` : 'Administrador')
                           : currentUser?.role === 'rotina'
                             ? `Rotina • Posto ${currentUser?.assigned_posto || '1'}`
                             : 'Fisioterapeuta'}

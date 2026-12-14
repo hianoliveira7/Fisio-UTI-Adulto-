@@ -1,11 +1,15 @@
-import React, { useMemo } from 'react';
-import { CalendarDays, CheckCircle2, AlertTriangle, CircleDashed } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { CalendarDays, CheckCircle2, AlertTriangle, UserCheck } from 'lucide-react';
+import { UserProfile } from '../../types';
 import { CareIndicatorShift, CareUnitConfig, IndicatorShiftType } from '../../types/careIndicators';
 import { formatBrDate } from '../../services/careIndicatorsApi';
+import MissingShiftInvestigatorModal, { MissingShiftTarget } from './MissingShiftInvestigatorModal';
 
 interface Props {
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
+  profiles?: UserProfile[];
+  showRotinaName?: boolean;
   month: number; // 0-11
   year: number;
   selectedUnitId: string | 'ALL';
@@ -30,11 +34,14 @@ const MONTH_NAMES = [
 const ShiftCoverageCalendar: React.FC<Props> = ({
   shifts,
   units,
+  profiles = [],
+  showRotinaName = false,
   month,
   year,
   selectedUnitId,
   onSelectShift,
 }) => {
+  const [investigatingTarget, setInvestigatingTarget] = useState<MissingShiftTarget | null>(null);
   const daysInMonth = useMemo(() => new Date(year, month + 1, 0).getDate(), [year, month]);
   const days = useMemo(() => Array.from({ length: daysInMonth }, (_, i) => i + 1), [daysInMonth]);
 
@@ -49,6 +56,29 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
     const filtered = selectedUnitId === 'ALL' ? list : list.filter((u) => u.id === selectedUnitId);
     return filtered.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
   }, [units, selectedUnitId]);
+
+  const rotinaByPostoMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    profiles.forEach((p) => {
+      if (p.role === 'rotina' || p.is_rotina === true) {
+        const postoNum = String(p.assigned_posto || '1').trim();
+        const existing = map.get(postoNum) || [];
+        if (p.full_name && !existing.includes(p.full_name)) {
+          existing.push(p.full_name);
+        }
+        map.set(postoNum, existing);
+      }
+    });
+    return map;
+  }, [profiles]);
+
+  const getRotinaNamesForPosto = (posto: CareUnitConfig): string[] => {
+    const idMatch = String(posto.id || '').match(/(\d+)/);
+    const nameMatch = String(posto.name || '').match(/(\d+)/);
+    const key = nameMatch?.[1] || idMatch?.[1];
+    if (!key) return [];
+    return rotinaByPostoMap.get(key) || [];
+  };
 
   // Indexa registros por unit_id::date::shift_type
   const slotMap = useMemo(() => {
@@ -89,18 +119,35 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
     const shortTurn = st === 'Manhã' ? 'M' : 'N';
 
     if (!match) {
+      if (isFuture) {
+        return (
+          <span
+            key={st}
+            title={`${posto.name} • ${formatBrDate(iso)} (${st}): Turno futuro`}
+            className="w-5 h-3.5 rounded-[3px] text-[8px] font-bold flex items-center justify-center bg-slate-100/70 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600"
+          >
+            {shortTurn}
+          </span>
+        );
+      }
+
       return (
-        <span
+        <button
           key={st}
-          title={`${posto.name} • ${formatBrDate(iso)} (${st}): NÃO FEITO (Ausente)`}
-          className={`w-5 h-3.5 rounded-[3px] text-[8px] font-bold flex items-center justify-center ${
-            isFuture
-              ? 'bg-slate-100/70 dark:bg-slate-800/40 text-slate-300 dark:text-slate-600'
-              : 'border border-dashed border-rose-400 bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300'
-          }`}
+          type="button"
+          onClick={() =>
+            setInvestigatingTarget({
+              unitId: posto.id,
+              unitName: posto.name,
+              dateIso: iso,
+              shiftType: st,
+            })
+          }
+          title={`${posto.name} • ${formatBrDate(iso)} (${st}): NÃO FEITO — Clique para avaliar evoluções e identificar quem estava no posto.`}
+          className="w-5 h-3.5 rounded-[3px] text-[8px] font-bold flex items-center justify-center border border-dashed border-rose-400 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-600 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-900/60 cursor-pointer transition-colors"
         >
           {shortTurn}
-        </span>
+        </button>
       );
     }
 
@@ -129,7 +176,7 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
               Mapa de Cobertura (Feito vs Não Feito) — {MONTH_NAMES[month]} / {year}
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Cada célula avalia se o turno (<strong>M</strong>anhã / <strong>N</strong>oite) foi realizado por Posto.
+              Cada célula avalia se o turno (<strong>M</strong>anhã / <strong>N</strong>oite) foi realizado por Posto. Clique no <strong className="text-rose-600 dark:text-rose-400">vermelho</strong> para ver quem estava no posto.
             </p>
           </div>
         </div>
@@ -150,8 +197,8 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
         <table className="w-full border-collapse">
           <thead>
             <tr>
-              <th className="text-left text-[11px] font-bold uppercase text-slate-500 pr-3 py-1.5 sticky left-0 bg-white dark:bg-slate-900 min-w-[110px]">
-                Posto
+              <th className={`text-left text-[11px] font-bold uppercase text-slate-500 pr-3 py-1.5 sticky left-0 bg-white dark:bg-slate-900 z-10 ${showRotinaName ? 'min-w-[230px]' : 'min-w-[110px]'}`}>
+                {showRotinaName ? 'Posto / Rotina' : 'Posto'}
               </th>
               {days.map((d) => {
                 const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -170,12 +217,31 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {visiblePostos.map((posto) => (
+            {visiblePostos.map((posto) => {
+              const rotinaNames = showRotinaName ? getRotinaNamesForPosto(posto) : [];
+              return (
               <tr key={posto.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                <td className="pr-3 py-2 sticky left-0 bg-white dark:bg-slate-900">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100 block whitespace-nowrap">
-                    {posto.name}
-                  </span>
+                <td className="pr-3 py-2 sticky left-0 bg-white dark:bg-slate-900 z-10">
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      {posto.name}
+                    </span>
+                    {showRotinaName && (
+                      rotinaNames.length > 0 ? (
+                        <span
+                          title={`Rotina responsável: ${rotinaNames.join(', ')}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[10px] font-bold max-w-[180px] truncate"
+                        >
+                          <UserCheck className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{rotinaNames.join(', ')}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px] font-medium">
+                          Sem rotina
+                        </span>
+                      )
+                    )}
+                  </div>
                   {posto.bed_range && (
                     <span className="text-[10px] text-slate-400 block whitespace-nowrap">
                       {posto.bed_range}
@@ -194,10 +260,18 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
                   );
                 })}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
+
+      <MissingShiftInvestigatorModal
+        target={investigatingTarget}
+        allShifts={shifts}
+        profiles={profiles}
+        onClose={() => setInvestigatingTarget(null)}
+      />
     </div>
   );
 };

@@ -298,7 +298,9 @@ const IndicatorsAdminView: React.FC<Props> = ({
                       </td>
                       <td className="px-5 py-3 text-xs uppercase font-bold text-slate-500">
                         {u.role === 'admin' ? (
-                          <span className="text-indigo-600 dark:text-indigo-400">Admin</span>
+                          <span className="text-indigo-600 dark:text-indigo-400">
+                            {u.is_rotina ? `Admin • Rotina (Posto ${u.assigned_posto || '1'})` : 'Admin'}
+                          </span>
                         ) : u.role === 'rotina' ? (
                           <span className="text-teal-600 dark:text-teal-400">Rotina (Posto {u.assigned_posto || '1'})</span>
                         ) : (

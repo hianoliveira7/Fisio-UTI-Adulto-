@@ -8,6 +8,7 @@ export interface UserProfile {
   email?: string;
   full_name: string;
   role: UserRole;
+  is_rotina?: boolean;
   assigned_posto?: string;
   is_approved: boolean;
   avatar_url?: string;

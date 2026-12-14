@@ -267,6 +267,7 @@ export const fetchIndicatorShifts = async (professionalId?: string): Promise<Car
 };
 
 export const fetchIndicatorAuditLogs = async (shiftId?: string): Promise<CareIndicatorAuditLog[]> => {
+  const INTERNAL_SYSTEM_ACTIONS = new Set(['ROTINA_CONFIG', 'EVOLUTION_AUTHOR', 'OUTCOME_AUDIT']);
   const native = await isUsingNativeSupabaseTables();
   if (native) {
     let q = supabase
@@ -277,14 +278,18 @@ export const fetchIndicatorAuditLogs = async (shiftId?: string): Promise<CareInd
       q = q.eq('shift_id', shiftId);
     }
     const { data, error } = await q;
-    if (!error) return (data || []) as CareIndicatorAuditLog[];
+    if (!error) {
+      const rows = (data || []) as CareIndicatorAuditLog[];
+      return shiftId ? rows : rows.filter((r) => !INTERNAL_SYSTEM_ACTIONS.has(r.action));
+    }
     if (!isTableMissingError(error)) throw error;
     useServerFallbackCache = true;
   }
   const url = shiftId
     ? `/api/care-indicators/audit?shift_id=${encodeURIComponent(shiftId)}`
     : '/api/care-indicators/audit';
-  return apiJson<CareIndicatorAuditLog[]>(url);
+  const rows = await apiJson<CareIndicatorAuditLog[]>(url);
+  return shiftId ? rows : rows.filter((r) => !INTERNAL_SYSTEM_ACTIONS.has(r.action));
 };
 
 export const checkDuplicateShift = async (params: {
@@ -1405,3 +1410,450 @@ export const formatBrDateTime = (isoDateTime?: string | null): string => {
     return isoDateTime;
   }
 };
+
+// ============================================================================
+// INVESTIGAÇÃO DE TURNO NÃO PREENCHIDO (AVALIAÇÃO DE EVOLUÇÕES / EQUIPE)
+// ============================================================================
+
+export interface IdentifiedShiftPhysio {
+  name: string;
+  sources: string[];
+  evolutionCount: number;
+  admissionCount: number;
+  outcomeCount: number;
+  times: string[];
+}
+
+export interface EvaluatedEvolutionItem {
+  id: string;
+  admissionId: string;
+  patientName: string;
+  leito: string;
+  turno: string;
+  timeBrt: string;
+  authorName: string | null;
+  medico: string | null;
+  enfermeiro: string | null;
+  desfecho: string | null;
+}
+
+export interface MissingShiftInvestigation {
+  unitId: string;
+  unitName: string;
+  postoNum: string;
+  dateIso: string;
+  shiftType: IndicatorShiftType;
+  rotinaNames: string[];
+  identifiedPhysios: IdentifiedShiftPhysio[];
+  evolutionsCount: number;
+  evolutions: EvaluatedEvolutionItem[];
+  medicosOnShift: string[];
+  enfermeirosOnShift: string[];
+  admissionsOnShift: { id: string; patientName: string; leito: string; creatorName: string; timeBrt: string }[];
+  outcomesOnShift: { patientName: string; authorName: string; outcome: string; timeBrt: string }[];
+  rosterStaff: string[];
+  oppositeShiftRecord: {
+    shiftType: IndicatorShiftType;
+    professionalName: string;
+    status: string;
+  } | null;
+}
+
+const getBrtDateTimeParts = (iso: string): { dateIso: string; hour: number; timeStr: string } | null => {
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return null;
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(dt);
+    const getPart = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+    const hour = Number(getPart('hour')) % 24;
+    const minute = getPart('minute');
+    return {
+      dateIso: `${getPart('year')}-${getPart('month')}-${getPart('day')}`,
+      hour,
+      timeStr: `${String(hour).padStart(2, '0')}:${minute}`,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const addOneDayIso = (dateIso: string): string => {
+  const [y, m, d] = dateIso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+};
+
+export const investigateMissingShift = async (params: {
+  unitId: string;
+  unitName: string;
+  dateIso: string;
+  shiftType: IndicatorShiftType;
+  allShifts: CareIndicatorShift[];
+  profiles: UserProfile[];
+}): Promise<MissingShiftInvestigation> => {
+  const { unitId, unitName, dateIso, shiftType, allShifts, profiles } = params;
+  const postoNum =
+    unitName.match(/(\d+)/)?.[1] ||
+    unitId.match(/(\d+)/)?.[1] ||
+    '1';
+  const nextDateIso = addOneDayIso(dateIso);
+
+  // Janela BRT (UTC-3): de 00:00 BRT do dateIso até 07:59 BRT do dia seguinte
+  const startUtc = `${dateIso}T03:00:00.000Z`;
+  const endUtc = `${nextDateIso}T10:59:59.999Z`;
+
+  const [yStr, mStr, dStr] = dateIso.split('-');
+  const rosterMonthYear = `${mStr}/${yStr}`;
+  const rosterDate = `${dStr}/${mStr}`;
+
+  const [evosRes, auditLogsRes, admsRes, rosterRes, notifOutcomesRes] = await Promise.all([
+    supabase
+      .from('evolutions')
+      .select('id, admission_id, posto, turno, created_at, medico, enfermeiro, desfecho_plantao, obs_matutino, obs_vespertino, obs_noite')
+      .eq('posto', postoNum)
+      .gte('created_at', startUtc)
+      .lte('created_at', endUtc)
+      .order('created_at', { ascending: false })
+      .limit(300),
+    supabase
+      .from('icu_indicator_audit_logs')
+      .select('action, actor_id, actor_name, details, snapshot_json, created_at')
+      .in('action', ['EVOLUTION_AUTHOR', 'OUTCOME_AUDIT'])
+      .gte('created_at', startUtc)
+      .lte('created_at', endUtc)
+      .order('created_at', { ascending: false })
+      .limit(500),
+    supabase
+      .from('admissions')
+      .select('id, patient_name, leito, posto, creator_name, created_by, created_at')
+      .eq('posto', postoNum)
+      .gte('created_at', startUtc)
+      .lte('created_at', endUtc)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('roster')
+      .select('period, staff')
+      .eq('month_year', rosterMonthYear)
+      .eq('date', rosterDate),
+    supabase
+      .from('roster_notifications')
+      .select('message, created_at')
+      .eq('month_year', 'OUTCOME_AUDIT')
+      .gte('created_at', startUtc)
+      .lte('created_at', endUtc),
+  ]);
+
+  const matchesShiftWindow = (
+    brt: { dateIso: string; hour: number } | null,
+    turnoStr?: string | null,
+    timeOnly = false
+  ): boolean => {
+    if (!brt) return false;
+    const t = String(turnoStr || '').toLowerCase();
+    if (shiftType === 'Manhã') {
+      if (brt.dateIso !== dateIso) return false;
+      if (timeOnly || !t || t.includes('extraordin')) {
+        return brt.hour >= 6 && brt.hour < 19;
+      }
+      const hasDay = /matutino|vespertino/.test(t);
+      const hasNight = /\bnoturno\b/.test(t);
+      if (hasDay && (!hasNight || brt.hour < 18)) return true;
+      return !hasNight && brt.hour >= 6 && brt.hour < 19;
+    }
+
+    // shiftType === 'Noite'
+    if (timeOnly || !t || t.includes('extraordin')) {
+      return (brt.dateIso === dateIso && brt.hour >= 19) || (brt.dateIso === nextDateIso && brt.hour < 7);
+    }
+    const hasDay = /matutino|vespertino/.test(t);
+    const hasNight = /\bnoturno\b/.test(t);
+    if (brt.dateIso === dateIso) {
+      if (hasNight && (!hasDay || brt.hour >= 18)) return true;
+      return brt.hour >= 19;
+    }
+    if (brt.dateIso === nextDateIso && brt.hour < 7) {
+      return hasNight || !hasDay;
+    }
+    return false;
+  };
+
+  // Mapeia autoria gravada de evoluções (EVOLUTION_AUTHOR) e desfechos (OUTCOME_AUDIT)
+  const evoAuthorsByAdmTime = new Map<string, string>();
+  const directEvoAuthors: { name: string; timeBrt: string; admissionId: string }[] = [];
+  const outcomeLogs: { admissionId: string; authorName: string; outcome: string; timeBrt: string; posto?: string }[] = [];
+
+  (auditLogsRes?.data || []).forEach((row: any) => {
+    let snap: any = row.snapshot_json;
+    if (!snap && row.details) {
+      try {
+        snap = JSON.parse(row.details);
+      } catch {
+        snap = null;
+      }
+    }
+    const createdAt = snap?.created_at || snap?.outcome_date || row.created_at;
+    const brt = getBrtDateTimeParts(createdAt);
+    const rowPosto = String(snap?.posto || '').trim();
+    if (rowPosto && rowPosto !== postoNum) return;
+
+    if (row.action === 'EVOLUTION_AUTHOR') {
+      if (!matchesShiftWindow(brt, snap?.turno || '')) return;
+      const authorName = snap?.author_name || row.actor_name;
+      if (authorName) {
+        directEvoAuthors.push({
+          name: authorName,
+          timeBrt: brt?.timeStr || '--:--',
+          admissionId: snap?.admission_id || '',
+        });
+        if (snap?.admission_id) {
+          const key = `${snap.admission_id}::${createdAt.slice(0, 16)}`;
+          evoAuthorsByAdmTime.set(key, authorName);
+          if (!evoAuthorsByAdmTime.has(snap.admission_id)) {
+            evoAuthorsByAdmTime.set(snap.admission_id, authorName);
+          }
+        }
+      }
+    } else if (row.action === 'OUTCOME_AUDIT') {
+      if (!matchesShiftWindow(brt, '', true)) return;
+      outcomeLogs.push({
+        admissionId: snap?.admission_id || '',
+        authorName: snap?.author_name || row.actor_name,
+        outcome: snap?.outcome || 'Desfecho',
+        timeBrt: brt?.timeStr || '--:--',
+        posto: rowPosto,
+      });
+    }
+  });
+
+  (notifOutcomesRes?.data || []).forEach((row: any) => {
+    try {
+      const parsed = JSON.parse(row.message || '{}');
+      if (parsed?.posto && String(parsed.posto).trim() !== postoNum) return;
+      const brt = getBrtDateTimeParts(parsed?.outcome_date || row.created_at);
+      if (!matchesShiftWindow(brt, '', true)) return;
+      if (parsed?.author_name && !outcomeLogs.some((o) => o.admissionId === parsed.admission_id && o.authorName === parsed.author_name)) {
+        outcomeLogs.push({
+          admissionId: parsed.admission_id || '',
+          authorName: parsed.author_name,
+          outcome: parsed.outcome || 'Desfecho',
+          timeBrt: brt?.timeStr || '--:--',
+          posto: parsed.posto,
+        });
+      }
+    } catch {
+      // ignora
+    }
+  });
+
+  // Filtra evoluções pertencentes ao turno clicado
+  const rawEvos = (evosRes?.data || []) as any[];
+  const matchedEvos = rawEvos.filter((e) => {
+    const brt = getBrtDateTimeParts(e.created_at);
+    return matchesShiftWindow(brt, e.turno);
+  });
+
+  // Busca dados de paciente/leito para as evoluções e desfechos encontrados
+  const admIdsToFetch = Array.from(
+    new Set([
+      ...matchedEvos.map((e) => e.admission_id),
+      ...outcomeLogs.map((o) => o.admissionId),
+    ].filter(Boolean))
+  );
+  const admInfoMap = new Map<string, { patient_name: string; leito: string; posto: string }>();
+  if (admIdsToFetch.length > 0) {
+    const { data: admInfoRows } = await supabase
+      .from('admissions')
+      .select('id, patient_name, leito, posto')
+      .in('id', admIdsToFetch);
+    (admInfoRows || []).forEach((a: any) => {
+      admInfoMap.set(a.id, { patient_name: a.patient_name, leito: a.leito, posto: String(a.posto || '') });
+    });
+  }
+
+  // Nomes de perfis ativos com >= 2 palavras para detectar eventual assinatura em texto de evolução
+  const profileNameMatchers = profiles
+    .map((p) => (p.full_name || '').trim())
+    .filter((name) => name.length >= 6 && name.includes(' '))
+    .map((name) => ({ name, upper: name.toUpperCase() }));
+
+  const medicosSet = new Set<string>();
+  const enfermeirosSet = new Set<string>();
+  const physioAccumulator = new Map<string, IdentifiedShiftPhysio>();
+
+  const registerPhysio = (
+    rawName: string | null | undefined,
+    sourceLabel: string,
+    kind: 'evo' | 'adm' | 'outcome',
+    timeBrt?: string
+  ) => {
+    const clean = String(rawName || '').trim();
+    if (!clean || clean.toUpperCase() === 'SISTEMA' || clean.toUpperCase() === 'DESCONHECIDO') return;
+    const key = clean.toUpperCase();
+    const existing = physioAccumulator.get(key) || {
+      name: clean,
+      sources: [],
+      evolutionCount: 0,
+      admissionCount: 0,
+      outcomeCount: 0,
+      times: [],
+    };
+    if (!existing.sources.includes(sourceLabel)) existing.sources.push(sourceLabel);
+    if (kind === 'evo') existing.evolutionCount += 1;
+    if (kind === 'adm') existing.admissionCount += 1;
+    if (kind === 'outcome') existing.outcomeCount += 1;
+    if (timeBrt && !existing.times.includes(timeBrt)) existing.times.push(timeBrt);
+    physioAccumulator.set(key, existing);
+  };
+
+  // Registra autores diretos gravados via EVOLUTION_AUTHOR
+  directEvoAuthors.forEach((entry) => {
+    registerPhysio(entry.name, 'Autoria das Evoluções', 'evo', entry.timeBrt);
+  });
+
+  const evaluatedEvos: EvaluatedEvolutionItem[] = matchedEvos.map((e) => {
+    const brt = getBrtDateTimeParts(e.created_at);
+    const timeBrt = brt?.timeStr || '--:--';
+    const admInfo = admInfoMap.get(e.admission_id);
+    const admMinuteKey = `${e.admission_id}::${String(e.created_at || '').slice(0, 16)}`;
+
+    let authorName: string | null =
+      evoAuthorsByAdmTime.get(admMinuteKey) || evoAuthorsByAdmTime.get(e.admission_id) || null;
+
+    // Evoluções extraordinárias de desfecho gravam o nome do fisioterapeuta em `medico` com `enfermeiro === 'SISTEMA'`
+    const isExtraordinaryPhysio =
+      e.turno === 'Extraordinário' &&
+      e.enfermeiro === 'SISTEMA' &&
+      e.medico &&
+      e.medico !== 'SISTEMA';
+
+    if (!authorName && isExtraordinaryPhysio) {
+      authorName = String(e.medico).trim();
+      registerPhysio(authorName, 'Evolução / Desfecho', 'outcome', timeBrt);
+    }
+
+    // Procura assinatura explícita no texto da evolução do turno correspondente
+    if (!authorName && profileNameMatchers.length > 0) {
+      const obsText = (
+        shiftType === 'Manhã'
+          ? `${e.obs_matutino || ''}\n${e.obs_vespertino || ''}`
+          : `${e.obs_noite || ''}`
+      ).toUpperCase();
+      if (obsText.trim()) {
+        const matchedProfile = profileNameMatchers.find((pm) => obsText.includes(pm.upper));
+        if (matchedProfile) {
+          authorName = matchedProfile.name;
+          registerPhysio(authorName, 'Assinatura na Evolução', 'evo', timeBrt);
+        }
+      }
+    }
+
+    const cleanMedico = !isExtraordinaryPhysio && e.medico && e.medico !== 'SISTEMA' ? String(e.medico).trim() : null;
+    const cleanEnf = e.enfermeiro && e.enfermeiro !== 'SISTEMA' ? String(e.enfermeiro).trim() : null;
+    if (cleanMedico && cleanMedico.toUpperCase() !== 'NÃO LISTADO') medicosSet.add(cleanMedico);
+    if (cleanEnf && cleanEnf.toUpperCase() !== 'NÃO LISTADO') enfermeirosSet.add(cleanEnf);
+
+    return {
+      id: e.id,
+      admissionId: e.admission_id,
+      patientName: admInfo?.patient_name || 'Paciente',
+      leito: admInfo?.leito || '—',
+      turno: e.turno || '—',
+      timeBrt,
+      authorName,
+      medico: cleanMedico,
+      enfermeiro: cleanEnf,
+      desfecho: e.desfecho_plantao && e.desfecho_plantao !== 'CONTINUANTE' ? e.desfecho_plantao : null,
+    };
+  });
+
+  // Admissões no Posto e Turno
+  const admissionsOnShift: MissingShiftInvestigation['admissionsOnShift'] = [];
+  (admsRes?.data || []).forEach((adm: any) => {
+    const brt = getBrtDateTimeParts(adm.created_at);
+    if (!matchesShiftWindow(brt, '', true)) return;
+    const creator = String(adm.creator_name || '').trim();
+    if (creator) {
+      registerPhysio(creator, 'Admissão no Posto', 'adm', brt?.timeStr);
+    }
+    admissionsOnShift.push({
+      id: adm.id,
+      patientName: adm.patient_name || 'Paciente',
+      leito: adm.leito || '—',
+      creatorName: creator || 'Não informado',
+      timeBrt: brt?.timeStr || '--:--',
+    });
+  });
+
+  // Desfechos auditados no Posto e Turno
+  const outcomesOnShift: MissingShiftInvestigation['outcomesOnShift'] = [];
+  outcomeLogs.forEach((o) => {
+    const admInfo = admInfoMap.get(o.admissionId);
+    if (admInfo?.posto && admInfo.posto !== postoNum) return;
+    registerPhysio(o.authorName, 'Desfecho Registrado', 'outcome', o.timeBrt);
+    outcomesOnShift.push({
+      patientName: admInfo?.patient_name || 'Paciente',
+      authorName: o.authorName,
+      outcome: o.outcome,
+      timeBrt: o.timeBrt,
+    });
+  });
+
+  // Escala Mensal (roster)
+  const rosterStaffSet = new Set<string>();
+  const targetPeriod = shiftType === 'Manhã' ? 'Dia' : 'Noite';
+  (rosterRes?.data || []).forEach((r: any) => {
+    if (r.period !== targetPeriod || !Array.isArray(r.staff)) return;
+    r.staff.forEach((entry: string) => {
+      const clean = String(entry).replace(/^[MTN]\|/, '').trim();
+      if (clean) rosterStaffSet.add(clean);
+    });
+  });
+
+  // Turno oposto preenchido no mesmo Posto e mesmo Dia
+  const otherType: IndicatorShiftType = shiftType === 'Manhã' ? 'Noite' : 'Manhã';
+  const oppMatch = allShifts.find(
+    (s) => s.unit_id === unitId && s.shift_date === dateIso && s.shift_type === otherType
+  );
+
+  // Rotina responsável pelo Posto
+  const rotinaNames = profiles
+    .filter((p) => (p.role === 'rotina' || p.is_rotina === true) && String(p.assigned_posto || '1').trim() === postoNum)
+    .map((p) => p.full_name)
+    .filter(Boolean);
+
+  const identifiedPhysios = Array.from(physioAccumulator.values()).sort(
+    (a, b) => (b.evolutionCount * 3 + b.admissionCount + b.outcomeCount) - (a.evolutionCount * 3 + a.admissionCount + a.outcomeCount)
+  );
+
+  return {
+    unitId,
+    unitName,
+    postoNum,
+    dateIso,
+    shiftType,
+    rotinaNames,
+    identifiedPhysios,
+    evolutionsCount: evaluatedEvos.length,
+    evolutions: evaluatedEvos,
+    medicosOnShift: Array.from(medicosSet),
+    enfermeirosOnShift: Array.from(enfermeirosSet),
+    admissionsOnShift,
+    outcomesOnShift,
+    rosterStaff: Array.from(rosterStaffSet),
+    oppositeShiftRecord: oppMatch
+      ? {
+          shiftType: otherType,
+          professionalName: oppMatch.professional_name,
+          status: oppMatch.status,
+        }
+      : null,
+  };
+};
+
