@@ -46,10 +46,18 @@ interface Props {
   units: CareUnitConfig[];
   onRefresh: () => Promise<void> | void;
   externalUnitId?: string | 'ALL';
+  lockedUnitId?: string;
   externalShiftType?: 'ALL' | 'Manhã' | 'Noite';
   calendarMonth?: number;
   calendarYear?: number;
+  defaultStatusFilter?: 'PENDENTES' | 'NAO_AUDITADOS' | 'ALL' | CareIndicatorShift['status'];
 }
+
+const isPeerAudited = (shift: CareIndicatorShift) =>
+  shift.status === 'APROVADO' &&
+  Boolean(shift.validated_at) &&
+  (shift.validated_by_id !== shift.professional_id ||
+    (Boolean(shift.submitted_at) && shift.validated_at !== shift.submitted_at));
 
 const ValidationQueueView: React.FC<Props> = ({
   currentUser,
@@ -58,13 +66,18 @@ const ValidationQueueView: React.FC<Props> = ({
   units,
   onRefresh,
   externalUnitId,
+  lockedUnitId,
   externalShiftType,
   calendarMonth,
   calendarYear,
+  defaultStatusFilter,
 }) => {
   const now = new Date();
-  const [statusFilter, setStatusFilter] = useState<'PENDENTES' | 'ALL' | CareIndicatorShift['status']>('PENDENTES');
-  const [localUnitFilter, setLocalUnitFilter] = useState<string>('ALL');
+  const isRotina = currentUser.role === 'rotina';
+  const [statusFilter, setStatusFilter] = useState<
+    'PENDENTES' | 'NAO_AUDITADOS' | 'ALL' | CareIndicatorShift['status']
+  >(defaultStatusFilter || 'PENDENTES');
+  const [localUnitFilter, setLocalUnitFilter] = useState<string>(lockedUnitId || 'ALL');
   const [localShiftTypeFilter, setLocalShiftTypeFilter] = useState<'ALL' | 'Manhã' | 'Noite'>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [showCalendar, setShowCalendar] = useState(true);
@@ -78,22 +91,38 @@ const ValidationQueueView: React.FC<Props> = ({
   const [returnTarget, setReturnTarget] = useState<CareIndicatorShift | null>(null);
   const [returnJustification, setReturnJustification] = useState('');
 
-  const unitFilter = externalUnitId !== undefined ? externalUnitId : localUnitFilter;
+  const unitFilter = lockedUnitId || (externalUnitId !== undefined ? externalUnitId : localUnitFilter);
   const shiftTypeFilter = externalShiftType !== undefined ? externalShiftType : localShiftTypeFilter;
   const activeMonth = calendarMonth !== undefined ? calendarMonth : now.getMonth();
   const activeYear = calendarYear !== undefined ? calendarYear : now.getFullYear();
 
-  const sortedPostos = useMemo(
-    () => units.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true })),
-    [units]
+  const scopedShifts = useMemo(
+    () => (lockedUnitId ? shifts.filter((s) => s.unit_id === lockedUnitId) : shifts),
+    [shifts, lockedUnitId]
   );
 
+  const scopedUnits = useMemo(
+    () => (lockedUnitId ? units.filter((u) => u.id === lockedUnitId) : units),
+    [units, lockedUnitId]
+  );
+
+  const sortedPostos = useMemo(
+    () => scopedUnits.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true })),
+    [scopedUnits]
+  );
+
+  const needsAction = (shift: CareIndicatorShift) =>
+    shift.status !== 'APROVADO' || !isPeerAudited(shift);
+
   const submittedTeamShifts = useMemo(() => {
-    return shifts
+    return scopedShifts
       .filter((s) => s.status !== 'RASCUNHO')
       .filter((s) => {
         if (statusFilter === 'PENDENTES') {
           return s.status === 'AGUARDANDO_VALIDACAO' || Boolean(s.correction_requested_reason);
+        }
+        if (statusFilter === 'NAO_AUDITADOS') {
+          return s.status !== 'DEVOLVIDO_CORRECAO' && !isPeerAudited(s);
         }
         if (statusFilter !== 'ALL') return s.status === statusFilter;
         return true;
@@ -110,19 +139,24 @@ const ValidationQueueView: React.FC<Props> = ({
         );
       })
       .sort((a, b) => {
-        const prioA = a.status === 'AGUARDANDO_VALIDACAO' ? 0 : a.correction_requested_reason ? 1 : 2;
-        const prioB = b.status === 'AGUARDANDO_VALIDACAO' ? 0 : b.correction_requested_reason ? 1 : 2;
+        const prioA = a.status === 'AGUARDANDO_VALIDACAO' ? 0 : a.correction_requested_reason ? 1 : !isPeerAudited(a) ? 2 : 3;
+        const prioB = b.status === 'AGUARDANDO_VALIDACAO' ? 0 : b.correction_requested_reason ? 1 : !isPeerAudited(b) ? 2 : 3;
         if (prioA !== prioB) return prioA - prioB;
         return b.shift_date.localeCompare(a.shift_date);
       });
-  }, [shifts, statusFilter, unitFilter, shiftTypeFilter, searchTerm]);
+  }, [scopedShifts, statusFilter, unitFilter, shiftTypeFilter, searchTerm]);
 
   const pendingCount = useMemo(
     () =>
-      shifts.filter(
-        (s) => s.status === 'AGUARDANDO_VALIDACAO' || Boolean(s.correction_requested_reason)
+      scopedShifts.filter(
+        (s) =>
+          s.status !== 'RASCUNHO' &&
+          s.status !== 'DEVOLVIDO_CORRECAO' &&
+          (s.status === 'AGUARDANDO_VALIDACAO' ||
+            Boolean(s.correction_requested_reason) ||
+            !isPeerAudited(s))
       ).length,
-    [shifts]
+    [scopedShifts]
   );
 
   const getQualityBadge = (shift: CareIndicatorShift) => {
@@ -135,7 +169,7 @@ const ValidationQueueView: React.FC<Props> = ({
   };
 
   const approvableInQueue = useMemo(
-    () => submittedTeamShifts.filter((s) => s.status !== 'APROVADO'),
+    () => submittedTeamShifts.filter((s) => needsAction(s)),
     [submittedTeamShifts]
   );
 
@@ -176,6 +210,7 @@ const ValidationQueueView: React.FC<Props> = ({
 
   const approveSingleShift = async (shift: CareIndicatorShift) => {
     const nowIso = new Date().toISOString();
+    const roleLabel = isRotina ? `Rotina (Posto ${currentUser.assigned_posto || ''})` : 'coordenação';
     await saveIndicatorShift({
       shift: {
         ...shift,
@@ -191,8 +226,8 @@ const ValidationQueueView: React.FC<Props> = ({
         action: 'APROVADO',
         actor_id: currentUser.id,
         actor_name: currentUser.full_name,
-        actor_role: indicatorRole,
-        details: `Registro aprovado pela coordenação (${shift.unit_name} • ${formatBrDate(shift.shift_date)} • ${shift.shift_type} — ${shift.professional_name}).`,
+        actor_role: isRotina ? 'ROTINA' : indicatorRole,
+        details: `Registro auditado e validado pela ${roleLabel} (${shift.unit_name} • ${formatBrDate(shift.shift_date)} • ${shift.shift_type} — ${shift.professional_name}).`,
       },
     });
   };
@@ -201,15 +236,15 @@ const ValidationQueueView: React.FC<Props> = ({
     setIsProcessing(true);
     try {
       await approveSingleShift(shift);
-      toast.success('Registro aprovado com sucesso!');
+      toast.success(isPeerAudited(shift) || shift.status === 'APROVADO' ? 'Auditoria confirmada com sucesso!' : 'Registro aprovado com sucesso!');
       setSelectedIds((prev) => prev.filter((id) => id !== shift.id));
       if (mobileModalShift?.id === shift.id) setMobileModalShift(null);
       // Avança automaticamente para o próximo da fila se houver
-      const nextCandidate = submittedTeamShifts.find((s) => s.id !== shift.id && s.status !== 'APROVADO');
+      const nextCandidate = submittedTeamShifts.find((s) => s.id !== shift.id && needsAction(s));
       setSelectedShift(nextCandidate || null);
       await onRefresh();
     } catch (err: any) {
-      toast.error(err?.message || 'Erro ao aprovar registro.');
+      toast.error(err?.message || 'Erro ao validar auditoria do registro.');
     } finally {
       setIsProcessing(false);
     }
@@ -217,7 +252,7 @@ const ValidationQueueView: React.FC<Props> = ({
 
   const handleBatchApprove = async () => {
     const targets = submittedTeamShifts.filter(
-      (s) => selectedIds.includes(s.id) && s.status !== 'APROVADO'
+      (s) => selectedIds.includes(s.id) && needsAction(s)
     );
     if (targets.length === 0) return;
 
@@ -228,12 +263,12 @@ const ValidationQueueView: React.FC<Props> = ({
         await approveSingleShift(s);
         okCount += 1;
       }
-      toast.success(`${okCount} plantão(ões) aprovado(s) em lote!`);
+      toast.success(`${okCount} plantão(ões) auditado(s) em lote!`);
       setSelectedIds([]);
       setSelectedShift(null);
       await onRefresh();
     } catch (err: any) {
-      toast.error(err?.message || `Erro durante aprovação em lote (${okCount} concluídos).`);
+      toast.error(err?.message || `Erro durante auditoria em lote (${okCount} concluídos).`);
       await onRefresh();
     } finally {
       setIsProcessing(false);
@@ -249,6 +284,7 @@ const ValidationQueueView: React.FC<Props> = ({
     setIsProcessing(true);
     try {
       const nowIso = new Date().toISOString();
+      const roleLabel = isRotina ? `Rotina (Posto ${currentUser.assigned_posto || ''})` : 'coordenação';
       await saveIndicatorShift({
         shift: {
           ...returnTarget,
@@ -264,8 +300,8 @@ const ValidationQueueView: React.FC<Props> = ({
           action: 'DEVOLVIDO_PARA_CORRECAO',
           actor_id: currentUser.id,
           actor_name: currentUser.full_name,
-          actor_role: indicatorRole,
-          details: `Registro devolvido para correção (${returnTarget.unit_name} • ${formatBrDate(returnTarget.shift_date)} • ${returnTarget.shift_type} — ${returnTarget.professional_name}).`,
+          actor_role: isRotina ? 'ROTINA' : indicatorRole,
+          details: `Registro devolvido para correção pela ${roleLabel} (${returnTarget.unit_name} • ${formatBrDate(returnTarget.shift_date)} • ${returnTarget.shift_type} — ${returnTarget.professional_name}).`,
           justification: returnJustification.trim(),
         },
       });
@@ -347,10 +383,11 @@ const ValidationQueueView: React.FC<Props> = ({
             onChange={(e) => setStatusFilter(e.target.value as any)}
             className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600"
           >
-            <option value="PENDENTES">Pendentes & Solicitações de Correção</option>
             <option value="ALL">Todos os enviados</option>
+            <option value="NAO_AUDITADOS">Aguardando Auditoria</option>
+            <option value="PENDENTES">Pendentes & Solicitações de Correção</option>
             <option value="AGUARDANDO_VALIDACAO">Aguardando Validação</option>
-            <option value="APROVADO">Aprovados</option>
+            <option value="APROVADO">Registrados / Auditados</option>
             <option value="DEVOLVIDO_CORRECAO">Devolvidos para Correção</option>
           </select>
 
@@ -413,7 +450,7 @@ const ValidationQueueView: React.FC<Props> = ({
                 className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                {isProcessing ? 'Aprovando...' : `Aprovar selecionados (${selectedIds.length})`}
+                {isProcessing ? 'Validando...' : `Auditar / Validar (${selectedIds.length})`}
               </button>
             )}
           </div>
@@ -423,8 +460,8 @@ const ValidationQueueView: React.FC<Props> = ({
       {/* Mapa Semáforo de Cobertura */}
       {showCalendar && (
         <ShiftCoverageCalendar
-          shifts={shifts}
-          units={units}
+          shifts={scopedShifts}
+          units={scopedUnits}
           month={activeMonth}
           year={activeYear}
           selectedUnitId={unitFilter}
@@ -462,7 +499,7 @@ const ValidationQueueView: React.FC<Props> = ({
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-start gap-3">
-                      {shift.status !== 'APROVADO' && (
+                      {needsAction(shift) && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -470,7 +507,7 @@ const ValidationQueueView: React.FC<Props> = ({
                             toggleSelectId(shift.id);
                           }}
                           className="mt-0.5 text-slate-400 hover:text-blue-600 shrink-0"
-                          title="Selecionar para aprovação em lote"
+                          title="Selecionar para auditoria em lote"
                         >
                           {isSelected ? (
                             <CheckSquare className="w-5 h-5 text-blue-600" />
@@ -487,6 +524,16 @@ const ValidationQueueView: React.FC<Props> = ({
                             {shift.professional_name}
                           </span>
                           <ShiftStatusBadge status={shift.status} />
+                          {shift.status === 'APROVADO' && isPeerAudited(shift) ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                              <ShieldCheck className="w-3 h-3" />
+                              Auditado por {shift.validated_by_name}
+                            </span>
+                          ) : shift.status === 'APROVADO' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+                              Pendente Auditoria
+                            </span>
+                          ) : null}
                           {q.clean ? (
                             <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
                               Sem inconsistências
@@ -545,7 +592,7 @@ const ValidationQueueView: React.FC<Props> = ({
                         Conferir
                       </button>
 
-                      {shift.status !== 'APROVADO' && (
+                      {needsAction(shift) && (
                         <button
                           type="button"
                           disabled={isProcessing}
@@ -553,7 +600,7 @@ const ValidationQueueView: React.FC<Props> = ({
                           className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Aprovar
+                          {shift.status === 'APROVADO' ? 'Validar Auditoria' : 'Aprovar'}
                         </button>
                       )}
 
@@ -707,7 +754,7 @@ const ValidationQueueView: React.FC<Props> = ({
                   <RotateCcw className="w-3.5 h-3.5" />
                   Devolver
                 </button>
-                {selectedShift.status !== 'APROVADO' && (
+                {needsAction(selectedShift) && (
                   <button
                     type="button"
                     disabled={isProcessing}
@@ -715,7 +762,7 @@ const ValidationQueueView: React.FC<Props> = ({
                     className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    Aprovar Registro
+                    {selectedShift.status === 'APROVADO' ? 'Validar Auditoria' : 'Aprovar Registro'}
                   </button>
                 )}
               </div>
@@ -744,7 +791,7 @@ const ValidationQueueView: React.FC<Props> = ({
                 <RotateCcw className="w-4 h-4" />
                 Devolver
               </button>
-              {mobileModalShift.status !== 'APROVADO' && (
+              {needsAction(mobileModalShift) && (
                 <button
                   type="button"
                   disabled={isProcessing}
@@ -752,7 +799,7 @@ const ValidationQueueView: React.FC<Props> = ({
                   className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  Aprovar Registro
+                  {mobileModalShift.status === 'APROVADO' ? 'Validar Auditoria' : 'Aprovar Registro'}
                 </button>
               )}
             </>

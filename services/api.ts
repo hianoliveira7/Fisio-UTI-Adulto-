@@ -1,5 +1,5 @@
 
-import { Announcement, DutyShift, DocumentItem, UserTask, UserProfile, AnalyticsData, DashboardData, PasswordResetRequest, PrivateMessage } from '../types';
+import { Announcement, DutyShift, DocumentItem, UserTask, UserProfile, UserRole, AnalyticsData, DashboardData, PasswordResetRequest, PrivateMessage } from '../types';
 import { supabase } from '../lib/supabase';
 import { format, parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWithinInterval, differenceInDays, addDays, subDays, startOfDay, endOfDay, max, min, isSameDay } from 'date-fns';
 
@@ -8,31 +8,114 @@ const calculateDiff = (current: number, previous: number) => {
   return Math.round(((current - previous) / previous) * 100);
 };
 
+interface RotinaConfigEntry {
+  user_id: string;
+  role: UserRole;
+  assigned_posto?: string | null;
+  updated_at?: string;
+}
+
+const fetchRotinaConfigMap = async (): Promise<Map<string, RotinaConfigEntry>> => {
+  const map = new Map<string, RotinaConfigEntry>();
+  try {
+    const [auditRes, notifRes] = await Promise.all([
+      supabase
+        .from('icu_indicator_audit_logs')
+        .select('actor_id, snapshot_json, created_at')
+        .eq('action', 'ROTINA_CONFIG')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('roster_notifications')
+        .select('message, created_at')
+        .eq('month_year', 'ROTINA_CONFIG')
+        .order('created_at', { ascending: false })
+    ]);
+
+    if (!auditRes.error && auditRes.data) {
+      auditRes.data.forEach((row: any) => {
+        const snap = row?.snapshot_json as RotinaConfigEntry | null;
+        const uid = snap?.user_id || row?.actor_id;
+        if (uid && snap?.role && !map.has(uid)) {
+          map.set(uid, {
+            user_id: uid,
+            role: snap.role,
+            assigned_posto: snap.assigned_posto,
+            updated_at: snap.updated_at || row.created_at
+          });
+        }
+      });
+    }
+
+    if (!notifRes.error && notifRes.data) {
+      notifRes.data.forEach((row: any) => {
+        try {
+          const parsed = JSON.parse(row.message) as RotinaConfigEntry;
+          if (parsed?.user_id && !map.has(parsed.user_id)) {
+            map.set(parsed.user_id, parsed);
+          }
+        } catch {
+          // Ignora entradas inválidas
+        }
+      });
+    }
+  } catch (err) {
+    console.warn('Erro ao ler configurações de Rotina:', err);
+  }
+  return map;
+};
+
+const hydrateProfileRole = (rawProfile: any, configMap: Map<string, RotinaConfigEntry>): UserProfile => {
+  const rawRole = String(rawProfile?.role || 'user').toLowerCase();
+  const cfg = configMap.get(rawProfile?.id);
+
+  let effectiveRole: UserRole = 'user';
+  if (rawRole === 'admin') {
+    effectiveRole = 'admin';
+  } else if (cfg?.role === 'rotina' || rawRole === 'rotina') {
+    effectiveRole = 'rotina';
+  } else if (cfg?.role === 'user') {
+    effectiveRole = 'user';
+  }
+
+  const assignedPosto = effectiveRole === 'rotina'
+    ? String(cfg?.assigned_posto || rawProfile?.assigned_posto || '1')
+    : undefined;
+
+  return {
+    id: rawProfile.id,
+    email: rawProfile.email || 'E-mail não registrado',
+    full_name: rawProfile.full_name,
+    role: effectiveRole,
+    assigned_posto: assignedPosto,
+    is_approved: rawProfile.is_approved === true || effectiveRole === 'admin',
+    avatar_url: rawProfile.avatar_url,
+    phone: rawProfile.phone,
+    professional_register: rawProfile.professional_register,
+    birth_date: rawProfile.birth_date,
+    specialty: rawProfile.specialty,
+    emergency_contact: rawProfile.emergency_contact,
+    created_at: rawProfile.created_at,
+    status: rawProfile.status,
+    status_updated_at: rawProfile.status_updated_at
+  };
+};
+
 export const fetchProfiles = async (): Promise<UserProfile[]> => {
-  const { data, error } = await supabase.from('profiles').select('*').order('full_name');
-  if (error) throw error;
-  return (data || []).map((p: any): UserProfile => ({
-    id: p.id,
-    email: p.email || 'E-mail não registrado',
-    full_name: p.full_name,
-    role: (p.role || 'user').toLowerCase() as 'admin' | 'user',
-    is_approved: p.is_approved === true || p.role === 'admin',
-    avatar_url: p.avatar_url,
-    phone: p.phone,
-    professional_register: p.professional_register,
-    birth_date: p.birth_date,
-    specialty: p.specialty,
-    emergency_contact: p.emergency_contact,
-    created_at: p.created_at,
-    status: p.status,
-    status_updated_at: p.status_updated_at
-  }));
+  const [profilesRes, configMap] = await Promise.all([
+    supabase.from('profiles').select('*').order('full_name'),
+    fetchRotinaConfigMap()
+  ]);
+  if (profilesRes.error) throw profilesRes.error;
+  return (profilesRes.data || []).map((p: any) => hydrateProfileRole(p, configMap));
 };
 
 export const fetchUserProfile = async (userId: string) => {
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
-  if (error) throw error;
-  return data;
+  const [profileRes, configMap] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', userId).single(),
+    fetchRotinaConfigMap()
+  ]);
+  if (profileRes.error) throw profileRes.error;
+  return hydrateProfileRole(profileRes.data, configMap);
 };
 
 export const updateUserProfile = async (userId: string, updates: Partial<UserProfile>) => {
@@ -159,9 +242,60 @@ export const deleteUser = async (userId: string) => {
   if (error) throw error;
 };
 
-export const updateUserRole = async (userId: string, newRole: 'admin' | 'user') => {
-  const { data, error } = await supabase.from('profiles').update({ role: newRole, is_approved: true }).eq('id', userId).select();
-  if (error) throw error;
+export const updateUserRole = async (userId: string, newRole: UserRole, assignedPosto?: string) => {
+  const normalizedPosto = newRole === 'rotina' ? String(assignedPosto || '1') : null;
+  const nowIso = new Date().toISOString();
+  const configSnapshot: RotinaConfigEntry = {
+    user_id: userId,
+    role: newRole,
+    assigned_posto: normalizedPosto,
+    updated_at: nowIso
+  };
+
+  let savedRotinaConfig = false;
+
+  const { error: auditErr } = await supabase.from('icu_indicator_audit_logs').insert([{
+    shift_id: null,
+    action: 'ROTINA_CONFIG',
+    actor_id: userId,
+    actor_name: 'Sistema / Gestão de Equipe',
+    actor_role: newRole.toUpperCase(),
+    details: newRole === 'rotina'
+      ? `Perfil definido para Rotina (Posto ${normalizedPosto}).`
+      : `Perfil alterado para ${newRole}.`,
+    snapshot_json: configSnapshot
+  }]);
+
+  if (!auditErr) {
+    savedRotinaConfig = true;
+  } else {
+    console.warn('Falha ao salvar ROTINA_CONFIG em icu_indicator_audit_logs:', auditErr);
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ role: newRole, is_approved: true })
+    .eq('id', userId)
+    .select();
+
+  if (error) {
+    const errMsg = String(error.message || '').toLowerCase();
+    const errCode = String(error.code || '');
+    if (newRole === 'rotina' && (errCode === '23514' || errMsg.includes('check') || errMsg.includes('constraint'))) {
+      if (!savedRotinaConfig) {
+        throw new Error('Não foi possível salvar a configuração do perfil Rotina no banco de dados.');
+      }
+      // Fallback seguro: profiles.role fica 'user', e fetchRotinaConfigMap() hidrata role='rotina' + assigned_posto
+      const { data: fallbackData, error: fallbackError } = await supabase
+        .from('profiles')
+        .update({ role: 'user', is_approved: true })
+        .eq('id', userId)
+        .select();
+      if (fallbackError) throw fallbackError;
+      return fallbackData;
+    }
+    throw error;
+  }
   return data;
 };
 
@@ -1541,7 +1675,31 @@ export const fetchAdmissions = async (s?: string, posto?: string, onlyActive: bo
   return processedAdmissions;
 };
 
-// AUDITORIA REFINADA: Agora usa select('*') para evitar erros de colunas faltantes e busca TODOS os pacientes.
+export const recordOutcomeAuthor = async (params: {
+  admissionId: string;
+  authorName: string;
+  authorId?: string | null;
+  outcome: string;
+  outcomeDate?: string | null;
+}) => {
+  try {
+    await supabase.from('roster_notifications').insert([{
+      month_year: 'OUTCOME_AUDIT',
+      message: JSON.stringify({
+        admission_id: params.admissionId,
+        author_name: params.authorName || 'Desconhecido',
+        author_id: params.authorId || null,
+        outcome: params.outcome,
+        outcome_date: params.outcomeDate || new Date().toISOString()
+      }),
+      is_read: true
+    }]);
+  } catch (err) {
+    console.warn('Não foi possível gravar log de autoria de desfecho:', err);
+  }
+};
+
+// AUDITORIA / AUTORIA DE DADOS: busca admissões, última evolução e autoria de desfecho.
 export const fetchAuditedAdmissions = async () => {
   const fetchAll = async (queryBuilder: any) => {
     let allData: any[] = [];
@@ -1562,20 +1720,40 @@ export const fetchAuditedAdmissions = async () => {
     .select('*')
     .order('created_at', { ascending: false });
   
-  const admissions = await fetchAll(admQuery);
+  const [admissions, auditRowsRes] = await Promise.all([
+    fetchAll(admQuery),
+    supabase
+      .from('roster_notifications')
+      .select('message, created_at')
+      .eq('month_year', 'OUTCOME_AUDIT')
+      .order('created_at', { ascending: false })
+  ]);
   
   if (!admissions || admissions.length === 0) {
     return [];
   }
 
-  // Busca a última evolução de cada paciente para determinar o status
+  // Mapeia o registro mais recente de autoria de desfecho por paciente
+  const outcomeAuditMap = new Map<string, { author_name: string; outcome: string; outcome_date?: string }>();
+  (auditRowsRes?.data || []).forEach((row: any) => {
+    try {
+      const parsed = JSON.parse(row.message);
+      if (parsed?.admission_id && !outcomeAuditMap.has(parsed.admission_id)) {
+        outcomeAuditMap.set(parsed.admission_id, parsed);
+      }
+    } catch {
+      // Ignora entradas não JSON
+    }
+  });
+
+  // Busca as evoluções de cada paciente para determinar o status e recuperar autoria histórica
   let evolutions: any[] = [];
   const batchSize = 100;
   for (let i = 0; i < admissions.length; i += batchSize) {
     const batchIds = admissions.slice(i, i + batchSize).map(a => a.id);
     const batchQuery = supabase
       .from('evolutions')
-      .select('admission_id, desfecho_plantao, created_at')
+      .select('admission_id, desfecho_plantao, created_at, turno, medico, enfermeiro')
       .in('admission_id', batchIds)
       .order('created_at', { ascending: false });
     
@@ -1585,15 +1763,39 @@ export const fetchAuditedAdmissions = async () => {
 
   const criticalFields = ['birth_date', 'height_cm', 'diagnostico', 'ims_score', 'mrc_score', 'gender'];
   return admissions.map((adm: any) => {
-    const latestEvo = evolutions?.find(e => e.admission_id === adm.id);
+    const admEvos = evolutions.filter(e => e.admission_id === adm.id);
+    const latestEvo = admEvos[0];
     const desfecho = latestEvo?.desfecho_plantao;
     let status = 'Em Unidade';
+    let outcomeAuthor: string | null = null;
 
     if (adm.is_active === false) {
       if (desfecho && !['CONTINUANTE', 'Nenhum', 'Em Unidade'].includes(desfecho)) {
         status = desfecho;
       } else {
         status = 'Alta';
+      }
+
+      const auditEntry = outcomeAuditMap.get(adm.id);
+      if (auditEntry && !['CONTINUANTE', 'Nenhum', 'Em Unidade'].includes(auditEntry.outcome)) {
+        outcomeAuthor = auditEntry.author_name;
+      } else {
+        const latestOutcomeEvo = admEvos.find(
+          e => e.desfecho_plantao && !['CONTINUANTE', 'Nenhum', 'Em Unidade'].includes(e.desfecho_plantao)
+        );
+        if (
+          latestOutcomeEvo?.turno === 'Extraordinário' &&
+          latestOutcomeEvo?.enfermeiro === 'SISTEMA' &&
+          latestOutcomeEvo?.medico &&
+          latestOutcomeEvo.medico !== 'SISTEMA'
+        ) {
+          outcomeAuthor = latestOutcomeEvo.medico;
+        } else if (
+          latestOutcomeEvo?.medico === 'SISTEMA' ||
+          String(latestOutcomeEvo?.enfermeiro || '').includes('SISTEMA')
+        ) {
+          outcomeAuthor = 'Sistema (Automático anterior)';
+        }
       }
     }
 
@@ -1607,7 +1809,8 @@ export const fetchAuditedAdmissions = async () => {
     return { 
       ...adm, 
       missing_fields: missing,
-      status
+      status,
+      outcome_author: outcomeAuthor
     };
   });
 };

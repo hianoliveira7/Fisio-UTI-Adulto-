@@ -1,6 +1,6 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
-import { DutyShift, UserProfile } from '../types';
+import { DutyShift, UserProfile, UserRole } from '../types';
 import { fetchGlobalRoster, fetchProfiles, updateRosterShift, notifyAdminsAboutSwap } from '../services/api';
 import { toast } from 'sonner';
 
@@ -12,7 +12,7 @@ const cleanStaffName = (name: string): string => {
 interface Props {
   userName: string;
   onBack: () => void;
-  userRole?: 'admin' | 'user';
+  userRole?: UserRole;
 }
 
 const UserRosterView: React.FC<Props> = ({ userName, onBack, userRole }) => {

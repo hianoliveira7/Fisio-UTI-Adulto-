@@ -54,7 +54,12 @@ interface Props {
 }
 
 const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
-  const [currentTab, setCurrentTab] = useState<'indicators' | 'auditoria' | 'mural' | 'roster' | 'usuarios' | 'biblioteca' | 'ajustes'>('indicators');
+  const isRotina = currentUser?.role === 'rotina';
+  const rotinaPosto = isRotina ? String(currentUser?.assigned_posto || '1') : null;
+
+  const [currentTab, setCurrentTab] = useState<'indicators' | 'auditoria' | 'mural' | 'roster' | 'usuarios' | 'biblioteca' | 'ajustes'>(
+    isRotina ? 'auditoria' : 'indicators'
+  );
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [indicatorType, setIndicatorType] = useState<'posto' | 'global'>('posto');
   const [loading, setLoading] = useState(true);
@@ -68,12 +73,10 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [auditedAdmissions, setAuditedAdmissions] = useState<any[]>([]);
   const [passwordRequests, setPasswordRequests] = useState<PasswordResetRequest[]>([]);
   
-  // Estados de Filtro da Auditoria
+  // Estados de Filtro da Autoria de Dados
   const [auditSearch, setAuditSearch] = useState('');
-  const [auditFilterStatus, setAuditFilterStatus] = useState<'todos' | 'pendentes' | 'completos' | 'criticos'>('todos');
   const [auditFilterProf, setAuditFilterProf] = useState('todos');
-  const [auditFilterField, setAuditFilterField] = useState('todos');
-  const [auditFilterPosto, setAuditFilterPosto] = useState('todos');
+  const [auditFilterPosto, setAuditFilterPosto] = useState(rotinaPosto || 'todos');
   const [auditFilterLeito, setAuditFilterLeito] = useState('todos');
   const [auditFilterDesfecho, setAuditFilterDesfecho] = useState('todos');
 
@@ -120,9 +123,29 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
   const monthYearRoster = useMemo(() => `${(currentMonth + 1).toString().padStart(2, '0')}/${currentYear}`, [currentMonth, currentYear]);
 
+  useEffect(() => {
+    if (isRotina) {
+      if (currentTab !== 'auditoria') setCurrentTab('auditoria');
+      if (rotinaPosto && auditFilterPosto !== rotinaPosto) {
+        setAuditFilterPosto(rotinaPosto);
+        setAuditFilterLeito('todos');
+      }
+    }
+  }, [isRotina, rotinaPosto, currentTab, auditFilterPosto]);
+
   const loadData = async () => {
     setLoading(true);
     try {
+      if (isRotina) {
+        const [profilesRes, auditedRes] = await Promise.all([
+          fetchProfiles(),
+          fetchAuditedAdmissions()
+        ]);
+        setProfiles(profilesRes || []);
+        setAuditedAdmissions(auditedRes || []);
+        return;
+      }
+
       const activePosto = indicatorType === 'global' ? 'todos' : dashPosto;
       const [
         analyticsRes,
@@ -163,7 +186,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
         .map(p => ({
           id: p.id,
           name: p.full_name,
-          type: p.role === 'admin' ? 'Administrador' : (p.specialty || 'Fisioterapeuta')
+          type: p.role === 'admin' ? 'Administrador' : p.role === 'rotina' ? `Rotina (Posto ${p.assigned_posto || '1'})` : (p.specialty || 'Fisioterapeuta')
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       setStaffCatalog(mappedStaff);
@@ -183,7 +206,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     }
   };
 
-  useEffect(() => { loadData(); }, [monthYearRoster, dashMonth, dashYear, dashPosto, currentTab, indicatorType]);
+  useEffect(() => { loadData(); }, [monthYearRoster, dashMonth, dashYear, dashPosto, currentTab, indicatorType, isRotina]);
 
   const markLogAsRead = async (logId: string) => {
     try {
@@ -196,66 +219,40 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     }
   };
 
-  // Lógica de Auditoria Estendida
-  const enrichedAuditedAdmissions = useMemo(() => {
-    const criticalFields = ['birth_date', 'height_cm', 'diagnostico', 'ims_score', 'mrc_score', 'gender'];
-    const now = new Date();
-
-    return auditedAdmissions.map((adm: any) => {
-      const missing = criticalFields.filter((f: string) => {
-        const val = adm[f];
-        // Se for IMS ou MRC, o valor 0 é válido e não deve ser considerado pendente.
-        const isZeroValid = f === 'ims_score' || f === 'mrc_score';
-        
-        if (isZeroValid) {
-          return val === null || val === undefined || val === '';
-        }
-        
-        return val === null || val === undefined || val === '' || val === 0;
-      });
-
-      const progress = Math.round(((criticalFields.length - missing.length) / criticalFields.length) * 100);
-      
-      // Validação de Inconsistência
-      const inconsistencies = [];
-      if (adm.height_cm > 0 && (adm.height_cm < 100 || adm.height_cm > 230)) inconsistencies.push('Altura Improvável');
-      
-      // Validação de Evolução Pendente (Admitido há mais de 24h)
-      const isOldAdmission = (now.getTime() - new Date(adm.created_at).getTime()) > (24 * 60 * 60 * 1000);
-
-      return {
-        ...adm,
-        missing_fields: missing,
-        progress,
-        is_gold: progress === 100,
-        inconsistencies,
-        is_delayed: isOldAdmission && missing.length > 0
-      };
-    });
-  }, [auditedAdmissions]);
+  // Lógica de Auditoria Estendida (isolada por Posto para perfil Rotina)
+  const scopedAuditedAdmissions = useMemo(() => {
+    if (!isRotina || !rotinaPosto) return auditedAdmissions;
+    return auditedAdmissions.filter((adm: any) => String(adm.posto || '') === rotinaPosto);
+  }, [auditedAdmissions, isRotina, rotinaPosto]);
 
   const filteredAuditedAdmissions = useMemo(() => {
-    return enrichedAuditedAdmissions.filter((adm: any) => {
-      const matchesSearch = adm.patient_name.toLowerCase().includes(auditSearch.toLowerCase());
-      const matchesProf = auditFilterProf === 'todos' || adm.creator_name === auditFilterProf;
-      const matchesField = auditFilterField === 'todos' || adm.missing_fields.includes(auditFilterField);
-      const matchesPosto = auditFilterPosto === 'todos' || adm.posto === auditFilterPosto;
+    return scopedAuditedAdmissions.filter((adm: any) => {
+      const matchesSearch = (adm.patient_name || '').toLowerCase().includes(auditSearch.toLowerCase());
+      const matchesProf =
+        auditFilterProf === 'todos' ||
+        adm.creator_name === auditFilterProf ||
+        adm.outcome_author === auditFilterProf;
+      const matchesPosto = isRotina && rotinaPosto
+        ? String(adm.posto || '') === rotinaPosto
+        : (auditFilterPosto === 'todos' || adm.posto === auditFilterPosto);
       const matchesLeito = auditFilterLeito === 'todos' || adm.leito === auditFilterLeito;
       const matchesDesfecho = auditFilterDesfecho === 'todos' || adm.status === auditFilterDesfecho;
-      
-      let matchesStatus = true;
-      if (auditFilterStatus === 'pendentes') matchesStatus = adm.progress < 100;
-      else if (auditFilterStatus === 'completos') matchesStatus = adm.progress === 100;
-      else if (auditFilterStatus === 'criticos') matchesStatus = adm.inconsistencies.length > 0 || adm.is_delayed;
 
-      return matchesSearch && matchesProf && matchesField && matchesStatus && matchesPosto && matchesLeito && matchesDesfecho;
+      return matchesSearch && matchesProf && matchesPosto && matchesLeito && matchesDesfecho;
     });
-  }, [enrichedAuditedAdmissions, auditSearch, auditFilterStatus, auditFilterProf, auditFilterField, auditFilterPosto, auditFilterLeito, auditFilterDesfecho]);
+  }, [scopedAuditedAdmissions, auditSearch, auditFilterProf, auditFilterPosto, auditFilterLeito, auditFilterDesfecho, isRotina, rotinaPosto]);
 
-  const uniqueCreators = useMemo(() => Array.from(new Set(enrichedAuditedAdmissions.map((a: any) => a.creator_name).filter(Boolean))), [enrichedAuditedAdmissions]);
+  const uniqueCreators = useMemo(() => {
+    const names = new Set<string>();
+    scopedAuditedAdmissions.forEach((a: any) => {
+      if (a.creator_name) names.add(a.creator_name);
+      if (a.outcome_author) names.add(a.outcome_author);
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [scopedAuditedAdmissions]);
 
   const bedConflicts = useMemo(() => {
-    const active = enrichedAuditedAdmissions.filter(a => a.status === 'Em Unidade');
+    const active = scopedAuditedAdmissions.filter(a => a.status === 'Em Unidade');
     const bedMap: Record<string, any[]> = {};
     active.forEach(a => {
       const key = `${a.posto}-${a.leito}`;
@@ -276,37 +273,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     });
     
     return grouped;
-  }, [enrichedAuditedAdmissions]);
-
-  const handleNotifyBulk = async () => {
-    if (!currentUser) return;
-    const pending = enrichedAuditedAdmissions.filter((a: any) => a.progress < 100 && a.created_by);
-    if (pending.length === 0) {
-      alert("Não há pendências para notificar.");
-      return;
-    }
-
-    if (!confirm(`Deseja notificar automaticamente os ${pending.length} registros com pendências?`)) return;
-
-    setIsSendingMsg(true);
-    try {
-      for (const adm of pending) {
-        await sendUserTask(
-          currentUser.id, 
-          currentUser.full_name, 
-          adm.created_by, 
-          `AUDITORIA AUTOMÁTICA: O registro do paciente ${adm.patient_name} possui ${adm.progress}% de completude. Pendências: ${adm.missing_fields.join(', ')}.`,
-          undefined,
-          'admin'
-        );
-      }
-      alert("Notificações enviadas com sucesso!");
-    } catch (err) {
-      alert("Erro ao enviar notificações em massa.");
-    } finally {
-      setIsSendingMsg(false);
-    }
-  };
+  }, [scopedAuditedAdmissions]);
 
   const handleOpenQuickMessage = (physioId?: string) => {
     if (physioId) setQuickRecipientId(physioId);
@@ -330,13 +297,6 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     } finally {
       setIsSendingMsg(false);
     }
-  };
-
-  const handleNotifyUser = async (recipientId: string, patientName: string, missingFields: string[]) => {
-      if (!currentUser) return;
-      setQuickRecipientId(recipientId);
-      setQuickMessageText(`Auditoria Crítica: O registro do paciente ${patientName.toUpperCase()} está incompleto. Por favor, preencha: ${missingFields.join(', ')}.`);
-      setIsQuickMessageOpen(true);
   };
 
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
@@ -583,11 +543,15 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
     <div className="flex h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 overflow-hidden font-sans">
       <aside className={`${isSidebarCollapsed ? 'w-20' : 'w-72'} bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col p-6 shrink-0 shadow-sm no-print transition-all duration-300 relative`}>
          <div className={`flex items-center ${isSidebarCollapsed ? 'justify-center' : 'gap-3'} mb-10 px-2`}>
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shrink-0"><i className="fas fa-user-shield"></i></div>
+            <div className={`w-10 h-10 rounded-xl ${isRotina ? 'bg-teal-600' : 'bg-indigo-600'} flex items-center justify-center text-white shadow-lg shrink-0`}><i className="fas fa-user-shield"></i></div>
             {!isSidebarCollapsed && (
               <div className="overflow-hidden whitespace-nowrap">
-                <h1 className="font-bold text-slate-800 dark:text-white leading-tight text-lg">Admin</h1>
-                <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold uppercase tracking-widest">Painel de Gestão</p>
+                <h1 className="font-bold text-slate-800 dark:text-white leading-tight text-lg">
+                  {isRotina ? `Rotina • Posto ${rotinaPosto}` : 'Admin'}
+                </h1>
+                <p className={`text-[10px] ${isRotina ? 'text-teal-600 dark:text-teal-400' : 'text-indigo-600 dark:text-indigo-400'} font-bold uppercase tracking-widest`}>
+                  {isRotina ? 'Auditoria do Posto' : 'Painel de Gestão'}
+                </p>
               </div>
             )}
          </div>
@@ -599,20 +563,23 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
             <i className="fas fa-chevron-left"></i>
           </button>
          <nav className="flex-1 space-y-2">
-            {[
-              { id: 'indicators', label: 'Indicadores', icon: 'fas fa-chart-line' },
-              { id: 'auditoria', label: 'Auditoria de Dados', icon: 'fas fa-tasks' },
-              { id: 'roster', label: 'Escala Mensal', icon: 'fas fa-calendar-alt' },
-              { id: 'usuarios', label: 'Controle de Equipe', icon: 'fas fa-users-cog' },
-              { id: 'biblioteca', label: 'Biblioteca', icon: 'fas fa-book-medical' },
-              { id: 'mural', label: 'Mural', icon: 'fas fa-bullhorn' },
-              { id: 'ajustes', label: 'Configurações', icon: 'fas fa-cog' }
-            ].map(item => (
+            {(isRotina
+              ? [{ id: 'auditoria', label: 'Autoria de Dados', icon: 'fas fa-user-check' }]
+              : [
+                  { id: 'indicators', label: 'Indicadores', icon: 'fas fa-chart-line' },
+                  { id: 'auditoria', label: 'Autoria de Dados', icon: 'fas fa-user-check' },
+                  { id: 'roster', label: 'Escala Mensal', icon: 'fas fa-calendar-alt' },
+                  { id: 'usuarios', label: 'Controle de Equipe', icon: 'fas fa-users-cog' },
+                  { id: 'biblioteca', label: 'Biblioteca', icon: 'fas fa-book-medical' },
+                  { id: 'mural', label: 'Mural', icon: 'fas fa-bullhorn' },
+                  { id: 'ajustes', label: 'Configurações', icon: 'fas fa-cog' }
+                ]
+            ).map(item => (
               <button 
                 key={item.id} 
                 onClick={() => setCurrentTab(item.id as any)} 
                 title={isSidebarCollapsed ? item.label : ''}
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center' : 'gap-3 px-4'} py-3 rounded-xl font-bold text-sm transition-all ${currentTab === item.id ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center' : 'gap-3 px-4'} py-3 rounded-xl font-bold text-sm transition-all ${currentTab === item.id ? (isRotina ? 'bg-teal-600 text-white shadow-md' : 'bg-indigo-600 text-white shadow-md') : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
               >
                 <i className={`${item.icon} w-5`}></i> {!isSidebarCollapsed && item.label}
               </button>
@@ -629,18 +596,20 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
       </aside>
 
       <main className="flex-1 p-8 overflow-y-auto bg-slate-50 dark:bg-slate-950">
-        <div className="mb-8 flex items-center justify-between no-print">
-          <div className="flex items-center gap-4">
-            <button 
-              onClick={() => { setCurrentTab('indicators'); setIndicatorType('posto'); }}
-              className="px-6 py-2.5 bg-brand-600 text-white rounded-xl font-bold text-[10px] uppercase tracking-widest shadow-lg shadow-brand-500/20 hover:bg-brand-700 transition-all flex items-center gap-2"
-            >
-              <i className="fas fa-hospital"></i> Indicadores Locais
-            </button>
+        {!isRotina && (
+          <div className="mb-8 flex items-center justify-between no-print">
+            <div className="flex items-center gap-4">
+              <button 
+                onClick={() => { setCurrentTab('indicators'); setIndicatorType('posto'); }}
+                className="px-6 py-2.5 bg-brand-600 text-white rounded-xl font-bold text-[10px] uppercase tracking-widest shadow-lg shadow-brand-500/20 hover:bg-brand-700 transition-all flex items-center gap-2"
+              >
+                <i className="fas fa-hospital"></i> Indicadores Locais
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
-        {currentTab === 'indicators' && (
+        {!isRotina && currentTab === 'indicators' && (
           <div className="animate-fadeIn">
             <header className="mb-10 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
               <div>
@@ -727,8 +696,19 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
             <div className="animate-fadeIn space-y-8 pb-20">
                 <header className="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
                     <div>
-                        <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white">Auditoria de Qualidade</h2>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">Gestão ativa de completude e veracidade dos dados</p>
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <h2 className="text-3xl font-display font-bold text-slate-800 dark:text-white">Autoria de Dados</h2>
+                          {isRotina && rotinaPosto && (
+                            <span className="px-3 py-1 rounded-xl bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 text-xs font-black uppercase tracking-widest border border-teal-200 dark:border-teal-800">
+                              Exclusivo Posto {rotinaPosto}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">
+                          {isRotina && rotinaPosto
+                            ? `Fisioterapeuta responsável pela admissão e pelo desfecho • Posto ${rotinaPosto}`
+                            : 'Fisioterapeuta responsável pela admissão e pelo desfecho'}
+                        </p>
                     </div>
                     <div className="flex items-center gap-3">
                         <button 
@@ -737,20 +717,17 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                         >
                             <i className={`fas fa-sync-alt ${loading ? 'fa-spin' : ''}`}></i> Atualizar Lista
                         </button>
-                        <div className="h-10 w-px bg-slate-200 dark:bg-slate-800 hidden md:block mx-1"></div>
-                        <button 
-                            onClick={() => handleOpenQuickMessage()}
-                            className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase tracking-widest shadow-xl shadow-indigo-500/20 hover:bg-indigo-700 transition-all flex items-center gap-2"
-                        >
-                            <i className="fas fa-paper-plane"></i> Enviar Mensagem
-                        </button>
-                        <button 
-                            onClick={handleNotifyBulk}
-                            disabled={isSendingMsg}
-                            className="px-6 py-3 bg-rose-600 text-white rounded-2xl font-bold text-xs uppercase tracking-widest shadow-xl shadow-rose-500/20 hover:bg-rose-700 transition-all flex items-center gap-2"
-                        >
-                            {isSendingMsg ? <i className="fas fa-circle-notch fa-spin"></i> : <i className="fas fa-bell"></i>} Notificar Todos
-                        </button>
+                        {!isRotina && (
+                          <>
+                            <div className="h-10 w-px bg-slate-200 dark:bg-slate-800 hidden md:block mx-1"></div>
+                            <button 
+                                onClick={() => handleOpenQuickMessage()}
+                                className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-xs uppercase tracking-widest shadow-xl shadow-indigo-500/20 hover:bg-indigo-700 transition-all flex items-center gap-2"
+                            >
+                                <i className="fas fa-paper-plane"></i> Enviar Mensagem
+                            </button>
+                          </>
+                        )}
                     </div>
                 </header>
 
@@ -783,8 +760,8 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                     </div>
                 )}
 
-                {/* Filtros Avançados */}
-                <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
+                {/* Filtros */}
+                <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
                     <div className="relative lg:col-span-2">
                         <div className="relative flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500/50 transition-all">
                             <div className="pl-5 text-slate-400">
@@ -799,17 +776,6 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                             />
                         </div>
                     </div>
-                    
-                    <select 
-                        value={auditFilterStatus} 
-                        onChange={e => setAuditFilterStatus(e.target.value as any)}
-                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
-                    >
-                        <option value="todos">Audit: Todos</option>
-                        <option value="pendentes">Audit: Pendentes</option>
-                        <option value="completos">Audit: Completos</option>
-                        <option value="criticos">Audit: Críticos</option>
-                    </select>
 
                     <select 
                         value={auditFilterDesfecho} 
@@ -821,15 +787,23 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                         <option value="Alta">Alta</option>
                         <option value="Óbito">Óbito</option>
                         <option value="Evasão">Evasão</option>
+                        <option value="Transferência">Transferência</option>
                     </select>
 
                     <select 
-                        value={auditFilterPosto} 
+                        value={isRotina && rotinaPosto ? rotinaPosto : auditFilterPosto} 
+                        disabled={isRotina}
                         onChange={e => { setAuditFilterPosto(e.target.value); setAuditFilterLeito('todos'); }}
-                        className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
+                        className={`bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm ${isRotina ? 'opacity-80 cursor-not-allowed text-teal-700 dark:text-teal-300' : ''}`}
                     >
-                        <option value="todos">Posto: Todos</option>
-                        {[1, 2, 3, 4, 5, 6].map(p => <option key={p} value={p.toString()}>Posto {p}</option>)}
+                        {isRotina && rotinaPosto ? (
+                          <option value={rotinaPosto}>Posto {rotinaPosto} (Exclusivo)</option>
+                        ) : (
+                          <>
+                            <option value="todos">Posto: Todos</option>
+                            {[1, 2, 3, 4, 5, 6].map(p => <option key={p} value={p.toString()}>Posto {p}</option>)}
+                          </>
+                        )}
                     </select>
 
                     <select 
@@ -854,7 +828,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                         onChange={e => setAuditFilterProf(e.target.value)}
                         className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-sm font-bold outline-none shadow-sm"
                     >
-                        <option value="todos">Responsável: Todos</option>
+                        <option value="todos">Fisioterapeuta: Todos</option>
                         {uniqueCreators.map((c: any) => <option key={c} value={c}>{c}</option>)}
                     </select>
                 </div>
@@ -866,83 +840,52 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                                 <tr className="bg-slate-50 dark:bg-slate-950/50 text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b dark:border-slate-800">
                                     <th className="px-6 py-5">Paciente / Unidade</th>
                                     <th className="px-6 py-5">Status</th>
-                                    <th className="px-6 py-5">Responsável</th>
-                                    <th className="px-6 py-5">Completude</th>
-                                    <th className="px-6 py-5">Alertas de Gestão</th>
-                                    <th className="px-6 py-5 text-right">Ação Corretiva</th>
+                                    <th className="px-6 py-5">Admitido por</th>
+                                    <th className="px-6 py-5">Desfecho por</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {filteredAuditedAdmissions.length > 0 ? filteredAuditedAdmissions.map((adm: any) => (
-                                    <tr key={adm.id} className={`group transition-colors ${adm.is_delayed ? 'bg-rose-50/20 dark:bg-rose-900/10' : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/40'}`}>
+                                    <tr key={adm.id} className="group transition-colors hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
                                         <td className="px-6 py-5">
-                                            <div className="flex items-center gap-3">
-                                                {adm.is_gold && (
-                                                    <div className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 flex items-center justify-center shadow-inner animate-bounce" title="Registro Padrão Ouro">
-                                                        <i className="fas fa-trophy text-xs"></i>
-                                                    </div>
-                                                )}
-                                                <div>
-                                                    <p className="font-bold text-sm text-indigo-600 dark:text-indigo-400 uppercase tracking-tight">{adm.patient_name}</p>
-                                                    <p className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-black">Posto {adm.posto} • Leito {adm.leito} • {new Date(adm.created_at).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</p>
-                                                </div>
+                                            <div>
+                                                <p className="font-bold text-sm text-indigo-600 dark:text-indigo-400 uppercase tracking-tight">{adm.patient_name}</p>
+                                                <p className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-black">Posto {adm.posto} • Leito {adm.leito} • {new Date(adm.created_at).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</p>
                                             </div>
                                         </td>
                                         <td className="px-6 py-5">
-                                            <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter ${
-                                                adm.status === 'Em Unidade' ? 'bg-emerald-100 text-emerald-700' : 
-                                                adm.status === 'Óbito' ? 'bg-slate-200 text-slate-700' : 
-                                                adm.status === 'Alta' ? 'bg-blue-100 text-blue-700' : 
-                                                adm.status === 'Evasão' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
-                                            }`}>
-                                                {adm.status}
-                                            </span>
+                                            <div className="flex flex-col items-start gap-1">
+                                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter ${
+                                                    adm.status === 'Em Unidade' ? 'bg-emerald-100 text-emerald-700' : 
+                                                    adm.status === 'Óbito' ? 'bg-slate-200 text-slate-700' : 
+                                                    adm.status === 'Alta' ? 'bg-blue-100 text-blue-700' : 
+                                                    adm.status === 'Evasão' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'
+                                                }`}>
+                                                    {adm.status}
+                                                </span>
+                                                {adm.status !== 'Em Unidade' && adm.outcome_date && (
+                                                    <span className="text-[10px] font-bold text-slate-400">
+                                                        {new Date(adm.outcome_date).toLocaleDateString('pt-BR')}
+                                                    </span>
+                                                )}
+                                            </div>
                                         </td>
                                         <td className="px-6 py-5">
                                             <span className="text-xs font-bold text-slate-700 dark:text-slate-200">{adm.creator_name || 'Desconhecido'}</span>
                                         </td>
                                         <td className="px-6 py-5">
-                                            <div className="w-32">
-                                                <div className="flex justify-between items-center mb-1.5">
-                                                    <span className="text-[9px] font-black text-slate-400">{adm.progress}%</span>
-                                                </div>
-                                                <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                                    <div 
-                                                        className={`h-full transition-all duration-1000 ${adm.progress === 100 ? 'bg-emerald-500' : adm.progress > 70 ? 'bg-indigo-500' : 'bg-rose-500'}`} 
-                                                        style={{ width: `${adm.progress}%` }}
-                                                    />
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-5">
-                                            <div className="flex flex-wrap gap-1">
-                                                {adm.is_delayed && (
-                                                    <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[8px] font-black uppercase border border-rose-200">Evolução Pendente (&gt;24h)</span>
-                                                )}
-                                                {adm.inconsistencies.map((inc: string) => (
-                                                    <span key={inc} className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 text-[8px] font-black uppercase border border-amber-200">{inc}</span>
-                                                ))}
-                                                {adm.missing_fields.slice(0, 2).map((f: string) => (
-                                                    <span key={f} className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 text-[8px] font-black uppercase border border-slate-200">Falta: {f}</span>
-                                                ))}
-                                                {adm.missing_fields.length > 2 && <span className="text-[8px] font-black text-slate-400">+ {adm.missing_fields.length - 2}</span>}
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-5 text-right">
-                                            {adm.progress < 100 && (
-                                                <button 
-                                                    onClick={() => handleNotifyUser(adm.created_by, adm.patient_name, adm.missing_fields)}
-                                                    disabled={!adm.created_by}
-                                                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest shadow-lg shadow-indigo-500/20 disabled:opacity-30 flex items-center gap-2 ml-auto transition-all active:scale-95 font-sans"
-                                                >
-                                                    <i className="fas fa-bell"></i> Notificar Correção
-                                                </button>
+                                            {adm.status === 'Em Unidade' ? (
+                                                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">Em aberto</span>
+                                            ) : (
+                                                <span className={`text-xs font-bold ${adm.outcome_author ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400 dark:text-slate-500'}`}>
+                                                    {adm.outcome_author || 'Não registrado'}
+                                                </span>
                                             )}
                                         </td>
                                     </tr>
                                 )) : (
                                     <tr>
-                                        <td colSpan={5} className="py-20 text-center text-slate-500 dark:text-slate-400 font-bold">
+                                        <td colSpan={4} className="py-20 text-center text-slate-500 dark:text-slate-400 font-bold">
                                             <i className="fas fa-database text-3xl mb-3 block opacity-20"></i>
                                             Nenhum registro corresponde aos filtros aplicados.
                                         </td>
@@ -955,14 +898,22 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
             </div>
         )}
 
-        {currentTab === 'usuarios' && (
+        {!isRotina && currentTab === 'usuarios' && (
           <div className="animate-fadeIn">
             <UserManagementView 
               users={profiles} 
+              currentUserId={currentUser?.id}
               passwordRequests={passwordRequests}
-              onUpdateRole={async (id, role) => { 
+              onUpdateRole={async (id, role, assignedPosto) => { 
                 try {
-                  await updateUserRole(id, role); 
+                  await updateUserRole(id, role, assignedPosto); 
+                  toast.success(
+                    role === 'rotina'
+                      ? `Perfil atualizado para Rotina • Posto ${assignedPosto || '1'}`
+                      : role === 'admin'
+                        ? 'Perfil atualizado para Administrador'
+                        : 'Perfil atualizado para Usuário'
+                  );
                   loadData(); 
                 } catch (err: any) {
                   alert("Erro ao atualizar cargo: " + (err.message || "Erro desconhecido"));
@@ -1018,7 +969,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
           </div>
         )}
         
-        {currentTab === 'mural' && (
+        {!isRotina && currentTab === 'mural' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-10 animate-fadeIn">
             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm h-fit">
               <h3 className="font-bold text-lg mb-6 text-indigo-600 dark:text-indigo-400 flex items-center gap-2"><i className="fas fa-plus-circle"></i> Novo Aviso</h3>
@@ -1079,7 +1030,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
           </div>
         )}
 
-        {currentTab === 'roster' && (
+        {!isRotina && currentTab === 'roster' && (
           <div className="space-y-6 animate-fadeIn pb-20">
             <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm">
                <div className="flex items-center gap-4">
@@ -1436,7 +1387,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
           </div>
         )}
 
-        {currentTab === 'ajustes' && (
+        {!isRotina && currentTab === 'ajustes' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 animate-fadeIn pb-20">
              <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col">
                 <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><i className="fas fa-user-md text-indigo-500"></i> Profissionais (Escala)</h3>
@@ -1629,7 +1580,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
           </div>
         )}
 
-        {currentTab === 'biblioteca' && (
+        {!isRotina && currentTab === 'biblioteca' && (
             <div className="animate-fadeIn space-y-10">
                 <header className="flex justify-between items-center bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border shadow-sm">
                     <div>
@@ -1695,7 +1646,9 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                           >
                               <option value="">Selecione o profissional...</option>
                               {profiles.map(u => (
-                                  <option key={u.id} value={u.id}>{u.full_name} ({u.role === 'admin' ? 'Admin' : 'Fisio'})</option>
+                                  <option key={u.id} value={u.id}>
+                                    {u.full_name} ({u.role === 'admin' ? 'Admin' : u.role === 'rotina' ? `Rotina • Posto ${u.assigned_posto || '1'}` : 'Usuário'})
+                                  </option>
                               ))}
                           </select>
                       </div>

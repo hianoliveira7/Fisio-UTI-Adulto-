@@ -67,6 +67,7 @@ async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const resolveUserIndicatorRole = async (user: UserProfile | null): Promise<IndicatorRole> => {
   if (!user) return 'FISIOTERAPEUTA';
+  if (user.role === 'rotina') return 'FISIOTERAPEUTA';
   try {
     const permissions = await fetchIndicatorPermissions();
     const match = permissions.find((p) => p.user_id === user.id);

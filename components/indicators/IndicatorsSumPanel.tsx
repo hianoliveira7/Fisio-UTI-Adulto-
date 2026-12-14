@@ -24,6 +24,7 @@ interface Props {
   selectedYear: number;
   selectedMonth: number | 'ALL';
   selectedUnitId: string | 'ALL';
+  lockedUnitId?: string;
   selectedShiftType: 'ALL' | 'Manhã' | 'Noite';
   startDate?: string;
   endDate?: string;
@@ -122,17 +123,20 @@ const IndicatorsSumPanel: React.FC<Props> = ({
   selectedYear,
   selectedMonth,
   selectedUnitId,
+  lockedUnitId,
   selectedShiftType,
   startDate,
   endDate,
 }) => {
   const [activeView, setActiveView] = useState<'dia' | 'posto' | 'mes'>('posto');
+  const effectiveUnitId = lockedUnitId || selectedUnitId;
 
   const sortedPostos = useMemo(() => {
     const active = units.filter((u) => u.is_active);
     const base = active.length > 0 ? active : units;
-    return base.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
-  }, [units]);
+    const filtered = lockedUnitId ? base.filter((u) => u.id === lockedUnitId) : base;
+    return filtered.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
+  }, [units, lockedUnitId]);
 
   // Filtra plantões válidos (excluindo rascunhos e deduplicando)
   const validShifts = useMemo(() => {
@@ -143,6 +147,7 @@ const IndicatorsSumPanel: React.FC<Props> = ({
   // Plantões filtrados pelo período (Data Inicial/Final ou Mês/Ano) e Turno
   const periodShiftsAllPostos = useMemo(() => {
     return validShifts.filter((s) => {
+      if (lockedUnitId && s.unit_id !== lockedUnitId) return false;
       if (startDate && s.shift_date < startDate) return false;
       if (endDate && s.shift_date > endDate) return false;
       if (!startDate && !endDate) {
@@ -153,13 +158,13 @@ const IndicatorsSumPanel: React.FC<Props> = ({
       if (selectedShiftType !== 'ALL' && s.shift_type !== selectedShiftType) return false;
       return true;
     });
-  }, [validShifts, startDate, endDate, selectedYear, selectedMonth, selectedShiftType]);
+  }, [validShifts, lockedUnitId, startDate, endDate, selectedYear, selectedMonth, selectedShiftType]);
 
   // Plantões filtrados também pelo Posto selecionado (usado nas visões Por Dia e Por Mês)
   const periodShiftsSelectedPosto = useMemo(() => {
-    if (selectedUnitId === 'ALL') return periodShiftsAllPostos;
-    return periodShiftsAllPostos.filter((s) => s.unit_id === selectedUnitId);
-  }, [periodShiftsAllPostos, selectedUnitId]);
+    if (effectiveUnitId === 'ALL') return periodShiftsAllPostos;
+    return periodShiftsAllPostos.filter((s) => s.unit_id === effectiveUnitId);
+  }, [periodShiftsAllPostos, effectiveUnitId]);
 
   // ==========================================================================
   // 1. SOMA POR POSTO (Posto 1 a Posto 6 + Total Geral no período selecionado)
@@ -285,7 +290,7 @@ const IndicatorsSumPanel: React.FC<Props> = ({
     const yearShifts = validShifts.filter((s) => {
       const [y] = s.shift_date.split('-').map(Number);
       if (y !== selectedYear) return false;
-      if (selectedUnitId !== 'ALL' && s.unit_id !== selectedUnitId) return false;
+      if (effectiveUnitId !== 'ALL' && s.unit_id !== effectiveUnitId) return false;
       if (selectedShiftType !== 'ALL' && s.shift_type !== selectedShiftType) return false;
       return true;
     });
@@ -316,12 +321,12 @@ const IndicatorsSumPanel: React.FC<Props> = ({
     });
 
     return { months, annualTotal, totalYearShifts };
-  }, [validShifts, selectedYear, selectedUnitId, selectedShiftType]);
+  }, [validShifts, selectedYear, effectiveUnitId, selectedShiftType]);
 
   const selectedPostoLabel =
-    selectedUnitId === 'ALL'
+    effectiveUnitId === 'ALL'
       ? 'Todos os Postos (Posto 1 a 6)'
-      : sortedPostos.find((u) => u.id === selectedUnitId)?.name || selectedUnitId;
+      : sortedPostos.find((u) => u.id === effectiveUnitId)?.name || effectiveUnitId;
 
   return (
     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
@@ -354,7 +359,7 @@ const IndicatorsSumPanel: React.FC<Props> = ({
             }`}
           >
             <Building2 className="w-3.5 h-3.5" />
-            Soma por Posto (1 a 6)
+            {lockedUnitId ? 'Soma do Posto' : 'Soma por Posto (1 a 6)'}
           </button>
 
           <button
@@ -437,9 +442,11 @@ const IndicatorsSumPanel: React.FC<Props> = ({
                             </th>
                           );
                         })}
-                        <th className="py-2.5 px-4 text-right bg-blue-50/60 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 font-extrabold whitespace-nowrap">
-                          Soma Geral
-                        </th>
+                        {!lockedUnitId && (
+                          <th className="py-2.5 px-4 text-right bg-blue-50/60 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 font-extrabold whitespace-nowrap">
+                            Soma Geral
+                          </th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -467,9 +474,11 @@ const IndicatorsSumPanel: React.FC<Props> = ({
                                 </td>
                               );
                             })}
-                            <td className="py-2.5 px-4 text-right tabular-nums font-extrabold bg-blue-50/40 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300">
-                              {rowTotal}
-                            </td>
+                            {!lockedUnitId && (
+                              <td className="py-2.5 px-4 text-right tabular-nums font-extrabold bg-blue-50/40 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300">
+                                {rowTotal}
+                              </td>
+                            )}
                           </tr>
                         );
                       })}

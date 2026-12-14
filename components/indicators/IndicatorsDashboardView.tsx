@@ -39,6 +39,8 @@ interface Props {
   externalFilters?: DashboardFilters;
   onFiltersChange?: (next: DashboardFilters) => void;
   hideTopFilters?: boolean;
+  lockedUnitId?: string;
+  executiveOnly?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -238,31 +240,47 @@ const IndicatorsDashboardView: React.FC<Props> = ({
   externalFilters,
   onFiltersChange,
   hideTopFilters = false,
+  lockedUnitId,
+  executiveOnly = false,
 }) => {
   const now = new Date();
   const initialYear = now.getFullYear();
   const initialMonth = now.getMonth();
   const initialBounds = getMonthBounds(initialYear, initialMonth);
 
-  const [consolidationTab, setConsolidationTab] = useState<'postos' | 'mensal' | 'diario' | 'anual'>('postos');
+  const [consolidationTab, setConsolidationTab] = useState<'postos' | 'mensal' | 'diario' | 'anual'>(
+    lockedUnitId ? 'mensal' : 'postos'
+  );
   const [showQualityDetails, setShowQualityDetails] = useState(false);
+
+  React.useEffect(() => {
+    if (lockedUnitId && consolidationTab === 'postos') {
+      setConsolidationTab('mensal');
+    }
+  }, [lockedUnitId, consolidationTab]);
 
   const [internalFilters, setInternalFilters] = useState<DashboardFilters>({
     startDate: initialBounds.start,
     endDate: initialBounds.end,
     month: initialMonth,
     year: initialYear,
-    unitId: 'ALL',
+    unitId: lockedUnitId || 'ALL',
     shiftType: 'ALL',
     professionalId: 'ALL',
     status: 'APROVADO',
   });
 
-  const filters = externalFilters || internalFilters;
+  const rawFilters = externalFilters || internalFilters;
+  const filters = useMemo(
+    () => (lockedUnitId ? { ...rawFilters, unitId: lockedUnitId } : rawFilters),
+    [rawFilters, lockedUnitId]
+  );
+
   const setFilters = (updater: DashboardFilters | ((prev: DashboardFilters) => DashboardFilters)) => {
     const next = typeof updater === 'function' ? updater(filters) : updater;
-    if (onFiltersChange) onFiltersChange(next);
-    else setInternalFilters(next);
+    const safeNext = lockedUnitId ? { ...next, unitId: lockedUnitId } : next;
+    if (onFiltersChange) onFiltersChange(safeNext);
+    else setInternalFilters(safeNext);
   };
 
   const handleMonthYearChange = (nextMonth: number | 'ALL', nextYear: number) => {
@@ -521,7 +539,7 @@ const IndicatorsDashboardView: React.FC<Props> = ({
               {summary.totalShiftsRecorded} de {summary.expectedShifts} plantão(ões) consolidados no período
             </p>
           </div>
-          {filters.unitId !== 'ALL' && (
+          {filters.unitId !== 'ALL' && !lockedUnitId && (
             <button
               type="button"
               onClick={() => setFilters((p) => ({ ...p, unitId: 'ALL' }))}
@@ -639,26 +657,29 @@ const IndicatorsDashboardView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Painel Completo de Soma dos Indicadores: Por Posto (1 a 6), Por Dia e Por Mês */}
-      <IndicatorsSumPanel
-        shifts={shifts}
-        units={units}
-        selectedYear={filters.year}
-        selectedMonth={filters.month}
-        selectedUnitId={filters.unitId}
-        selectedShiftType={filters.shiftType}
-        startDate={filters.startDate}
-        endDate={filters.endDate}
-      />
+      {!executiveOnly && (
+        <>
+          {/* Painel Completo de Soma dos Indicadores: Por Posto (1 a 6), Por Dia e Por Mês */}
+          <IndicatorsSumPanel
+            shifts={shifts}
+            units={units}
+            selectedYear={filters.year}
+            selectedMonth={filters.month}
+            selectedUnitId={filters.unitId}
+            lockedUnitId={lockedUnitId}
+            selectedShiftType={filters.shiftType}
+            startDate={filters.startDate}
+            endDate={filters.endDate}
+          />
 
-      {/* Seletor das 4 Visões Analíticas (com Comparativo entre Postos em destaque) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-xs">
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 px-2">
-          Análise Detalhada:
-        </span>
+          {/* Seletor das Visões Analíticas */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-xs">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 px-2">
+              Análise Detalhada:
+            </span>
         <div className="flex flex-wrap gap-2">
           {[
-            { id: 'postos', label: 'Comparativo entre Postos' },
+            ...(!lockedUnitId ? [{ id: 'postos', label: 'Comparativo entre Postos' }] : []),
             { id: 'mensal', label: 'Consolidação Mensal & Gráficos' },
             { id: 'diario', label: 'Consolidação Diária (Manhã / Noite)' },
             { id: 'anual', label: `Consolidado Anual (${filters.year})` },
@@ -680,7 +701,7 @@ const IndicatorsDashboardView: React.FC<Props> = ({
       </div>
 
       {/* ABA 1: COMPARATIVO ENTRE POSTOS (Sempre compara Posto 1 a 6 lado a lado no recorte de período) */}
-      {consolidationTab === 'postos' && (
+      {!lockedUnitId && consolidationTab === 'postos' && (
         <div className="space-y-5">
           {summary.postoComparison.every((p) => p.shiftsRecorded === 0) ? (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center space-y-2 shadow-xs">
@@ -1510,6 +1531,8 @@ const IndicatorsDashboardView: React.FC<Props> = ({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };

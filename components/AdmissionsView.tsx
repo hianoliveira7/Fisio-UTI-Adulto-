@@ -1,12 +1,12 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient, deleteAdmission, saveEvolution, fetchActivePatientByBed } from '../services/api';
-import { UserProfile } from '../types';
+import { saveAdmission, fetchAdmissions, updateAdmission, findExistingPatient, deleteAdmission, saveEvolution, fetchActivePatientByBed, recordOutcomeAuthor } from '../services/api';
+import { UserProfile, UserRole } from '../types';
 
 interface Props {
   onBack: () => void;
-  userRole?: 'admin' | 'user';
+  userRole?: UserRole;
   currentUser?: UserProfile | null;
   url?: string;
   initialTab?: 'form' | 'search';
@@ -140,6 +140,14 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser, initia
         metas_resp: [],
         condutas_motoras: [],
         condutas_resp: []
+      });
+
+      await recordOutcomeAuthor({
+        admissionId: outcomePatient.id,
+        authorName: currentUser?.full_name || 'Desconhecido',
+        authorId: currentUser?.id,
+        outcome,
+        outcomeDate: updatePayload.outcome_date || evolutionDate
       });
 
       toast.success(isActive ? 'Paciente reativado!' : 'Desfecho registrado com sucesso!');

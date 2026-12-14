@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Announcement, UserProfile } from '../types';
+import { Announcement, UserProfile, UserRole } from '../types';
 import { fetchRealAnalytics } from '../services/api';
 
 export type HomeNavTarget =
@@ -14,7 +14,7 @@ export type HomeNavTarget =
 
 interface HomeLiveCardCarouselProps {
   greeting: string;
-  userRole: 'admin' | 'user';
+  userRole: UserRole;
   currentUser: UserProfile | null;
   allProfiles: UserProfile[];
   onlineUserIds: Set<string>;
@@ -246,7 +246,11 @@ export const HomeLiveCardCarousel: React.FC<HomeLiveCardCarouselProps> = ({
             <i className="fas fa-shield-alt animate-pulse"></i>
             <span>
               Acesso Restrito • Equipe{' '}
-              {userRole === 'admin' ? 'Administrativa' : 'Assistencial'}
+              {userRole === 'admin'
+                ? 'Administrativa'
+                : userRole === 'rotina'
+                  ? `Rotina (Posto ${currentUser?.assigned_posto || '1'})`
+                  : 'Assistencial'}
             </span>
           </div>
 
@@ -343,7 +347,9 @@ export const HomeLiveCardCarousel: React.FC<HomeLiveCardCarouselProps> = ({
                   <span className="text-[11px] font-black uppercase tracking-[0.2em] text-brand-600 dark:text-brand-400">
                     {userRole === 'admin'
                       ? `Gestão do Portal • Turno ${currentShiftPeriod}`
-                      : `Dados da Unidade • Turno ${currentShiftPeriod}`}
+                      : userRole === 'rotina'
+                        ? `Rotina Posto ${currentUser?.assigned_posto || '1'} • Turno ${currentShiftPeriod}`
+                        : `Dados da Unidade • Turno ${currentShiftPeriod}`}
                   </span>
                   <h2 className="text-3xl lg:text-4xl font-display font-extrabold text-slate-900 dark:text-white mt-2 leading-tight">
                     Resumo do Plantão Hoje
@@ -353,14 +359,14 @@ export const HomeLiveCardCarousel: React.FC<HomeLiveCardCarouselProps> = ({
                   </p>
                 </div>
 
-                {userRole === 'admin' && (
+                {(userRole === 'admin' || userRole === 'rotina') && (
                   <div className="flex flex-wrap gap-3">
                     <button
                       type="button"
                       onClick={() => onNavigate('admin')}
                       className="px-7 py-3.5 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl font-bold text-xs uppercase tracking-widest transition-all shadow-lg shadow-brand-500/25 flex items-center gap-2"
                     >
-                      <span>Abrir Gestão do Portal</span>
+                      <span>{userRole === 'rotina' ? `Auditoria Posto ${currentUser?.assigned_posto || '1'}` : 'Abrir Gestão do Portal'}</span>
                       <i className="fas fa-arrow-right"></i>
                     </button>
                   </div>

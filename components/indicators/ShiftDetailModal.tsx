@@ -41,6 +41,13 @@ export const ShiftStatusBadge: React.FC<{ status: CareIndicatorShift['status'] }
           Registrado
         </span>
       );
+    case 'DEVOLVIDO_CORRECAO':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Devolvido p/ Correção
+        </span>
+      );
     default:
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">

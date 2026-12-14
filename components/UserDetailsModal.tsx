@@ -47,8 +47,18 @@ const UserDetailsModal: React.FC<Props> = ({ isOpen, onClose, user }) => {
                </div>
                <div className="mb-2">
                    <h2 className="text-xl font-bold text-slate-800 dark:text-white leading-tight">{user.full_name}</h2>
-                   <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-widest border ${user.role === 'admin' ? 'bg-purple-100 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                        {user.role === 'admin' ? 'Administrador' : 'Fisioterapeuta'}
+                   <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-widest border ${
+                      user.role === 'admin'
+                        ? 'bg-purple-100 text-purple-700 border-purple-200'
+                        : user.role === 'rotina'
+                          ? 'bg-teal-100 text-teal-700 border-teal-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                   }`}>
+                        {user.role === 'admin'
+                          ? 'Administrador'
+                          : user.role === 'rotina'
+                            ? `Rotina • Posto ${user.assigned_posto || '1'}`
+                            : 'Fisioterapeuta'}
                    </span>
                </div>
            </div>

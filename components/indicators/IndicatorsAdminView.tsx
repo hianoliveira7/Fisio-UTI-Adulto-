@@ -297,7 +297,13 @@ const IndicatorsAdminView: React.FC<Props> = ({
                         {u.professional_register ? `CREFITO: ${u.professional_register}` : u.email}
                       </td>
                       <td className="px-5 py-3 text-xs uppercase font-bold text-slate-500">
-                        {u.role}
+                        {u.role === 'admin' ? (
+                          <span className="text-indigo-600 dark:text-indigo-400">Admin</span>
+                        ) : u.role === 'rotina' ? (
+                          <span className="text-teal-600 dark:text-teal-400">Rotina (Posto {u.assigned_posto || '1'})</span>
+                        ) : (
+                          'Usuário'
+                        )}
                       </td>
                       <td className="px-5 py-3">
                         <select

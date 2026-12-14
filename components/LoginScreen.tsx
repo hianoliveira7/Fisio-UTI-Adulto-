@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { createPasswordResetRequest } from '../services/api';
+import { createPasswordResetRequest, fetchUserProfile } from '../services/api';
+import { UserRole } from '../types';
 
 interface Props {
-  onLogin: (role: 'admin' | 'user', name: string, email?: string) => void;
+  onLogin: (role: UserRole, name: string, email?: string) => void;
 }
 
 const LoginScreen: React.FC<Props> = ({ onLogin }) => {
@@ -136,13 +137,10 @@ const LoginScreen: React.FC<Props> = ({ onLogin }) => {
         if (signInError) throw signInError;
 
         const user = data.user;
-        const { data: profile, error: profileError } = await supabase
-          .from('profiles')
-          .select('is_approved, full_name, role')
-          .eq('id', user.id)
-          .single();
-
-        if (profileError) {
+        let profile;
+        try {
+          profile = await fetchUserProfile(user.id);
+        } catch {
           try {
             await supabase.auth.signOut({ scope: 'local' });
           } catch (e) {

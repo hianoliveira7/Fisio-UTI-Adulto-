@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { fetchAnnouncements, fetchUserProfile, fetchMyPendingTasks, fetchProfiles, updateUserStatus } from './services/api';
-import { Announcement, UserProfile, UserTask, ChatMessage, PrivateMessage } from './types';
+import { Announcement, UserProfile, UserRole, UserTask, ChatMessage, PrivateMessage } from './types';
 import { supabase } from './lib/supabase';
 import { Toaster } from 'sonner';
 import QuickActionCard from './components/QuickActionCard';
@@ -32,7 +32,7 @@ type ViewType = 'home' | 'admissions' | 'monitoring' | 'admin' | 'roster' | 'evo
 const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('theme') === 'dark');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userRole, setUserRole] = useState<'admin' | 'user'>('user');
+  const [userRole, setUserRole] = useState<UserRole>('user');
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -158,7 +158,7 @@ const App: React.FC = () => {
         return; 
       }
       setCurrentUser(profile as UserProfile);
-      setUserRole(role === 'admin' ? 'admin' : 'user');
+      setUserRole(role === 'admin' ? 'admin' : role === 'rotina' ? 'rotina' : 'user');
       setIsLoggedIn(true);
 
       loadMyTasks(userId);
@@ -488,13 +488,23 @@ const App: React.FC = () => {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'profiles' },
-        (payload) => {
-          if (payload.eventType === 'INSERT') {
-            setAllProfiles(prev => [...prev, payload.new as UserProfile].sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '')));
-          } else if (payload.eventType === 'UPDATE') {
-            setAllProfiles(prev => prev.map(p => p.id === payload.new.id ? { ...p, ...payload.new } : p));
-            if (payload.new.id === currentUser.id) {
-              setCurrentUser(prev => prev ? { ...prev, ...payload.new } : null);
+        (payload: any) => {
+          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE' || payload.eventType === 'DELETE') {
+            loadProfiles();
+            if (payload.new?.id === currentUser.id) {
+              validateAndFetchProfile(currentUser.id);
+            }
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'icu_indicator_audit_logs' },
+        (payload: any) => {
+          if (payload.new?.action === 'ROTINA_CONFIG') {
+            loadProfiles();
+            if (payload.new?.actor_id === currentUser.id) {
+              validateAndFetchProfile(currentUser.id);
             }
           }
         }
@@ -649,9 +659,9 @@ const App: React.FC = () => {
     setIsProfileModalOpen(false);
     validateAndFetchProfile(currentUser?.id || '');
     
-    // Mostra o tutorial APENAS se for o perfil 'user' e for a primeira vez
+    // Mostra o tutorial APENAS se for o perfil 'user' ou 'rotina' e for a primeira vez
     const tutorialSeen = localStorage.getItem('tutorial_v1_seen');
-    if (!tutorialSeen && userRole === 'user') {
+    if (!tutorialSeen && (userRole === 'user' || userRole === 'rotina')) {
       setTimeout(() => setIsTutorialOpen(true), 1000);
     }
   };
@@ -673,7 +683,7 @@ const App: React.FC = () => {
     window.location.reload();
   };
 
-  if (activeView === 'admin' && userRole === 'admin') return <AdminDashboard currentUser={currentUser} onBack={() => setActiveView('home')} onLogout={handleLogout} darkMode={darkMode} setDarkMode={setDarkMode} />;
+  if (activeView === 'admin' && (userRole === 'admin' || userRole === 'rotina')) return <AdminDashboard currentUser={currentUser} onBack={() => setActiveView('home')} onLogout={handleLogout} darkMode={darkMode} setDarkMode={setDarkMode} />;
 
   const navItemClass = (view: ViewType) => `w-full flex items-center ${isSidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-4'} py-3 rounded-xl transition-all font-bold text-sm ${activeView === view ? 'bg-brand-600 text-white shadow-lg' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-brand-700 dark:hover:text-brand-400'}`;
 
@@ -735,16 +745,20 @@ const App: React.FC = () => {
             <button onClick={() => setActiveView('studies')} className={navItemClass('studies')} title={isSidebarCollapsed ? 'Estudos' : ''}><i className="fas fa-graduation-cap w-5 opacity-70"></i> {!isSidebarCollapsed && 'Estudos'}</button>
           </div>
 
-          {userRole === 'admin' && (
+          {(userRole === 'admin' || userRole === 'rotina') && (
             <div className="space-y-1">
-              {!isSidebarCollapsed && <h3 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-4 mb-2">Administração</h3>}
+              {!isSidebarCollapsed && (
+                <h3 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-4 mb-2">
+                  {userRole === 'rotina' ? `Rotina • Posto ${currentUser?.assigned_posto || '1'}` : 'Administração'}
+                </h3>
+              )}
               <button onClick={() => setActiveView('admin')} className={navItemClass('admin')} title={isSidebarCollapsed ? 'Gestão do Portal' : ''}><i className="fas fa-user-shield w-5 opacity-70"></i> {!isSidebarCollapsed && 'Gestão do Portal'}</button>
             </div>
           )}
         </div>
 
         <div className={`p-4 border-t border-slate-50 dark:border-slate-800 ${isSidebarCollapsed ? 'flex flex-col items-center' : ''}`}>
-            {userRole === 'user' && (
+            {(userRole === 'user' || userRole === 'rotina') && (
               <button 
                 onClick={() => setIsTutorialOpen(true)}
                 className={`w-full py-3 mb-2 rounded-xl bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-400 font-bold text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2`}
@@ -777,9 +791,16 @@ const App: React.FC = () => {
                   className="flex items-center gap-4 hover:opacity-80 transition-opacity relative group"
                 >
                   <div className="text-right hidden sm:block">
-                      <p className="text-sm font-bold text-slate-800 dark:text-white leading-tight">
-                        {currentUser?.full_name?.split(' ')[0]}
-                      </p>
+                      <div className="flex items-center justify-end gap-2">
+                        {userRole === 'rotina' && (
+                          <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[9px] font-black uppercase tracking-wider">
+                            Rotina • P{currentUser?.assigned_posto || '1'}
+                          </span>
+                        )}
+                        <p className="text-sm font-bold text-slate-800 dark:text-white leading-tight">
+                          {currentUser?.full_name?.split(' ')[0]}
+                        </p>
+                      </div>
                       <div className="flex items-center justify-end gap-1.5 mt-0.5">
                         <span className={`w-2 h-2 rounded-full ${getStatusColor(currentUser?.status)}`}></span>
                         <p className="text-[9px] text-slate-500 dark:text-slate-400 font-black uppercase tracking-widest">{currentUser?.status || 'Sem Status'}</p>
@@ -863,7 +884,7 @@ const App: React.FC = () => {
                           nextShift={nextShift}
                           isHomeActive={activeView === 'home'}
                           onNavigate={(view) => {
-                            if (view === 'admin' && userRole !== 'admin') return;
+                            if (view === 'admin' && userRole !== 'admin' && userRole !== 'rotina') return;
                             setActiveView(view);
                           }}
                           onOpenTeam={() => setIsTeamListOpen(true)}
@@ -1050,7 +1071,19 @@ const App: React.FC = () => {
                         <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${getStatusColor(profile.status)} shadow-sm`}></div>
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[11px] font-bold text-slate-800 dark:text-white truncate">{profile.full_name}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-[11px] font-bold text-slate-800 dark:text-white truncate">{profile.full_name}</p>
+                          {profile.role === 'rotina' && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[8px] font-black uppercase">
+                              Rotina P{profile.assigned_posto || '1'}
+                            </span>
+                          )}
+                          {profile.role === 'admin' && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[8px] font-black uppercase">
+                              Admin
+                            </span>
+                          )}
+                        </div>
                         <p className={`text-[8px] font-black uppercase tracking-tighter ${profile.status ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'}`}>
                           {profile.status || 'Offline'}
                         </p>

@@ -164,6 +164,7 @@ const MyRecordsView: React.FC<Props> = ({
           >
             <option value="ALL">Todas as situações</option>
             <option value="APROVADO">Registrado</option>
+            <option value="DEVOLVIDO_CORRECAO">Devolvido p/ Correção</option>
             <option value="RASCUNHO">Rascunho</option>
           </select>
 

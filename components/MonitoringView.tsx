@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { fetchActivePatientByBed, fetchSheetConfig } from '../services/api';
 import MonitoringSheet from './MonitoringSheet';
+import { UserRole } from '../types';
 
 interface Props {
   onBack: () => void;
-  userRole?: 'admin' | 'user';
+  userRole?: UserRole;
 }
 
 const MonitoringView: React.FC<Props> = ({ onBack, userRole }) => {

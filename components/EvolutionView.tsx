@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../lib/supabase';
-import { fetchAdmissions, saveEvolution, fetchStaffCatalog, fetchConducts, fetchLastEvolution, updateAdmission, fetchGoals, fetchLatestPostoEvolutions } from '../services/api';
+import { fetchAdmissions, saveEvolution, fetchStaffCatalog, fetchConducts, fetchLastEvolution, updateAdmission, fetchGoals, fetchLatestPostoEvolutions, recordOutcomeAuthor } from '../services/api';
 import { CONDUTAS_MOTORAS, CONDUTAS_RESPIRATORIAS, METAS_MOTORAS, METAS_RESPIRATORIAS } from '../constants';
-import { UserProfile } from '../types';
+import { UserProfile, UserRole } from '../types';
 
 interface Props {
   onBack: () => void;
-  userRole?: 'admin' | 'user';
+  userRole?: UserRole;
   posto?: string; 
   currentUser?: UserProfile | null;
   initialPrintModalOpen?: boolean;
@@ -714,6 +714,13 @@ const EvolutionView: React.FC<Props> = ({ onBack, userRole, posto: propPosto, cu
           }
 
           await updateAdmission(selectedPatient.id, updatePayload);
+          await recordOutcomeAuthor({
+            admissionId: selectedPatient.id,
+            authorName: currentUser?.full_name || 'Desconhecido',
+            authorId: currentUser?.id,
+            outcome: desfechoPlantao,
+            outcomeDate: finalOutcomeDate
+          });
       }
 
       if (fimVM === true && (motivoFimVM.includes('Extubação') || motivoFimVM.includes('desmame'))) { 

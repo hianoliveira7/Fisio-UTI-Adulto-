@@ -36,6 +36,7 @@ interface Props {
   shifts: CareIndicatorShift[];
   units: CareUnitConfig[];
   externalUnitId?: string | 'ALL';
+  lockedUnitId?: string;
   externalShiftType?: 'ALL' | 'Manhã' | 'Noite';
   calendarMonth?: number;
   calendarYear?: number;
@@ -63,20 +64,38 @@ const MissingShiftsAuditView: React.FC<Props> = ({
   shifts,
   units,
   externalUnitId,
+  lockedUnitId,
   externalShiftType,
   calendarMonth,
   calendarYear,
   onRefresh,
 }) => {
-  const isAdmin = indicatorRole === 'ADMINISTRADOR' || currentUser.role === 'admin';
+  const isAdmin =
+    (indicatorRole === 'ADMINISTRADOR' || currentUser.role === 'admin') && !lockedUnitId;
   const now = new Date();
   const activeMonth = calendarMonth !== undefined ? calendarMonth : now.getMonth();
   const activeYear = calendarYear !== undefined ? calendarYear : now.getFullYear();
 
-  const [unitFilter, setUnitFilter] = useState<string>(externalUnitId || 'ALL');
+  const [unitFilter, setUnitFilter] = useState<string>(lockedUnitId || externalUnitId || 'ALL');
   const [shiftTypeFilter, setShiftTypeFilter] = useState<'ALL' | 'Manhã' | 'Noite'>(
     externalShiftType || 'ALL'
   );
+
+  React.useEffect(() => {
+    if (lockedUnitId) {
+      setUnitFilter(lockedUnitId);
+    } else if (externalUnitId !== undefined) {
+      setUnitFilter(externalUnitId);
+    }
+  }, [lockedUnitId, externalUnitId]);
+
+  React.useEffect(() => {
+    if (externalShiftType !== undefined) {
+      setShiftTypeFilter(externalShiftType);
+    }
+  }, [externalShiftType]);
+
+  const effectiveUnitFilter = lockedUnitId || unitFilter;
   const [searchTerm, setSearchTerm] = useState('');
   const [tabMode, setTabMode] = useState<'faltantes' | 'registrados'>('faltantes');
   const [selectedShift, setSelectedShift] = useState<CareIndicatorShift | null>(null);
@@ -120,9 +139,10 @@ const MissingShiftsAuditView: React.FC<Props> = ({
   const activePostos = useMemo(() => {
     const list = units.filter((u) => u.is_active);
     const base = list.length > 0 ? list : units;
-    const filtered = unitFilter === 'ALL' ? base : base.filter((u) => u.id === unitFilter);
+    const filtered =
+      effectiveUnitFilter === 'ALL' ? base : base.filter((u) => u.id === effectiveUnitFilter);
     return filtered.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
-  }, [units, unitFilter]);
+  }, [units, effectiveUnitFilter]);
 
   // Indexa registros existentes
   const shiftMap = useMemo(() => {
@@ -182,9 +202,17 @@ const MissingShiftsAuditView: React.FC<Props> = ({
     return list.sort((a, b) => b.dateIso.localeCompare(a.dateIso));
   }, [activePostos, days, activeYear, activeMonth, todayIso, shiftTypeFilter, shiftMap]);
 
+  const registeredBaseCount = useMemo(
+    () =>
+      shifts.filter((s) =>
+        effectiveUnitFilter === 'ALL' ? true : s.unit_id === effectiveUnitFilter
+      ).length,
+    [shifts, effectiveUnitFilter]
+  );
+
   const registeredShiftsList = useMemo(() => {
     return shifts
-      .filter((s) => (unitFilter === 'ALL' ? true : s.unit_id === unitFilter))
+      .filter((s) => (effectiveUnitFilter === 'ALL' ? true : s.unit_id === effectiveUnitFilter))
       .filter((s) => (shiftTypeFilter === 'ALL' ? true : s.shift_type === shiftTypeFilter))
       .filter((s) => {
         if (!searchTerm.trim()) return true;
@@ -196,7 +224,7 @@ const MissingShiftsAuditView: React.FC<Props> = ({
         );
       })
       .sort((a, b) => b.shift_date.localeCompare(a.shift_date));
-  }, [shifts, unitFilter, shiftTypeFilter, searchTerm]);
+  }, [shifts, effectiveUnitFilter, shiftTypeFilter, searchTerm]);
 
   const handleOpenDetails = async (shift: CareIndicatorShift) => {
     setSelectedShift(shift);
@@ -250,7 +278,7 @@ const MissingShiftsAuditView: React.FC<Props> = ({
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />
-              Registrados ({shifts.length})
+              Registrados ({registeredBaseCount})
             </button>
           </div>
         </div>
@@ -260,12 +288,17 @@ const MissingShiftsAuditView: React.FC<Props> = ({
           <div>
             <label className="text-[11px] font-bold uppercase text-slate-500 block mb-1">Posto</label>
             <select
-              value={unitFilter}
-              onChange={(e) => setUnitFilter(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+              value={effectiveUnitFilter}
+              disabled={Boolean(lockedUnitId)}
+              onChange={(e) => {
+                if (!lockedUnitId) setUnitFilter(e.target.value);
+              }}
+              className={`w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold ${
+                lockedUnitId ? 'opacity-80 cursor-not-allowed text-blue-700 dark:text-blue-300' : ''
+              }`}
             >
-              <option value="ALL">Todos os Postos (1 a 6)</option>
-              {units.map((u) => (
+              {!lockedUnitId && <option value="ALL">Todos os Postos (1 a 6)</option>}
+              {(lockedUnitId ? units.filter((u) => u.id === lockedUnitId) : units).map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name} {u.bed_range ? `(${u.bed_range})` : ''}
                 </option>
@@ -310,7 +343,7 @@ const MissingShiftsAuditView: React.FC<Props> = ({
         units={units}
         month={activeMonth}
         year={activeYear}
-        selectedUnitId={unitFilter}
+        selectedUnitId={effectiveUnitFilter}
       />
 
       {/* Listagem da Aba Selecionada */}

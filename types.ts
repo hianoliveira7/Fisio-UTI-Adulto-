@@ -1,11 +1,14 @@
 
 export type CardTheme = 'blue' | 'pink' | 'yellow' | 'green' | 'purple';
 
+export type UserRole = 'admin' | 'rotina' | 'user';
+
 export interface UserProfile {
   id: string;
   email?: string;
   full_name: string;
-  role: 'admin' | 'user';
+  role: UserRole;
+  assigned_posto?: string;
   is_approved: boolean;
   avatar_url?: string;
   phone?: string;
@@ -22,7 +25,7 @@ export interface UserTask {
   id: string;
   sender_id: string;
   sender_name: string;
-  sender_role?: 'admin' | 'user'; // Novo campo
+  sender_role?: UserRole | 'system'; // Novo campo
   recipient_id: string;
   patient_name?: string; 
   message: string;
