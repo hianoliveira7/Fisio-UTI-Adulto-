@@ -1,16 +1,15 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CalendarDays,
   AlertTriangle,
   Search,
-  Building2,
-  Calendar,
-  Clock,
   Eye,
   CheckCircle2,
-  User,
   Trash2,
   AlertCircle,
+  RotateCcw,
+  ShieldCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
@@ -25,7 +24,7 @@ import {
   deleteIndicatorShift,
   fetchIndicatorAuditLogs,
   formatBrDate,
-  formatBrDateTime,
+  saveIndicatorShift,
 } from '../../services/careIndicatorsApi';
 import ShiftDetailModal, { ShiftStatusBadge } from './ShiftDetailModal';
 import ShiftCoverageCalendar from './ShiftCoverageCalendar';
@@ -40,8 +39,14 @@ interface Props {
   externalUnitId?: string | 'ALL';
   lockedUnitId?: string;
   externalShiftType?: 'ALL' | 'Manhã' | 'Noite';
+  externalProfessionalId?: string | 'ALL';
   calendarMonth?: number;
   calendarYear?: number;
+  onRegisterMissingShift?: (preset: {
+    unit_id: string;
+    shift_date: string;
+    shift_type: IndicatorShiftType;
+  }) => void;
   onRefresh?: () => Promise<void> | void;
 }
 
@@ -60,6 +65,12 @@ const MONTH_NAMES = [
   'Dezembro',
 ];
 
+const isPeerAudited = (shift: CareIndicatorShift) =>
+  shift.status === 'APROVADO' &&
+  Boolean(shift.validated_at) &&
+  (shift.validated_by_id !== shift.professional_id ||
+    (Boolean(shift.submitted_at) && shift.validated_at !== shift.submitted_at));
+
 const MissingShiftsAuditView: React.FC<Props> = ({
   currentUser,
   indicatorRole,
@@ -69,12 +80,16 @@ const MissingShiftsAuditView: React.FC<Props> = ({
   externalUnitId,
   lockedUnitId,
   externalShiftType,
+  externalProfessionalId,
   calendarMonth,
   calendarYear,
+  onRegisterMissingShift,
   onRefresh,
 }) => {
+  const isRotinaScope = currentUser.role === 'rotina' || Boolean(lockedUnitId);
   const isAdmin =
     (indicatorRole === 'ADMINISTRADOR' || currentUser.role === 'admin') && !lockedUnitId;
+  const canAuditShifts = isAdmin || isRotinaScope || indicatorRole === 'COORDENADOR';
   const now = new Date();
   const activeMonth = calendarMonth !== undefined ? calendarMonth : now.getMonth();
   const activeYear = calendarYear !== undefined ? calendarYear : now.getFullYear();
@@ -105,6 +120,9 @@ const MissingShiftsAuditView: React.FC<Props> = ({
   const [selectedLogs, setSelectedLogs] = useState<CareIndicatorAuditLog[]>([]);
   const [deleteModalShift, setDeleteModalShift] = useState<CareIndicatorShift | null>(null);
   const [isDeletingShift, setIsDeletingShift] = useState(false);
+  const [isAuditingShift, setIsAuditingShift] = useState(false);
+  const [returnTarget, setReturnTarget] = useState<CareIndicatorShift | null>(null);
+  const [returnJustification, setReturnJustification] = useState('');
   const [investigatingItem, setInvestigatingItem] = useState<MissingShiftTarget | null>(null);
 
   const handleDeleteShift = async (s?: CareIndicatorShift) => {
@@ -132,6 +150,88 @@ const MissingShiftsAuditView: React.FC<Props> = ({
       throw err;
     } finally {
       setIsDeletingShift(false);
+    }
+  };
+
+  const handleApproveFromMap = async (shift: CareIndicatorShift) => {
+    setIsAuditingShift(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const roleLabel = isRotinaScope
+        ? `Rotina (Posto ${currentUser.assigned_posto || ''})`
+        : 'coordenação';
+      const updated = await saveIndicatorShift({
+        shift: {
+          ...shift,
+          status: 'APROVADO',
+          validated_at: nowIso,
+          validated_by_id: currentUser.id,
+          validated_by_name: currentUser.full_name,
+          return_justification: null,
+          correction_requested_reason: null,
+          correction_requested_at: null,
+        },
+        audit: {
+          action: 'APROVADO',
+          actor_id: currentUser.id,
+          actor_name: currentUser.full_name,
+          actor_role: isRotinaScope ? 'ROTINA' : indicatorRole || 'COORDENADOR',
+          details: `Registro auditado e validado pela ${roleLabel} no Mapa de Cobertura (${shift.unit_name} • ${formatBrDate(shift.shift_date)} • ${shift.shift_type} — ${shift.professional_name}).`,
+        },
+      });
+      setSelectedShift(updated);
+      toast.success('Plantão auditado e validado com sucesso!');
+      const logs = await fetchIndicatorAuditLogs(updated.id).catch(() => []);
+      setSelectedLogs(logs);
+      if (onRefresh) await onRefresh();
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao validar registro.');
+    } finally {
+      setIsAuditingShift(false);
+    }
+  };
+
+  const handleConfirmReturnFromMap = async () => {
+    if (!returnTarget) return;
+    if (returnJustification.trim().length < 5) {
+      toast.error('Informe a justificativa para devolver o registro para correção.');
+      return;
+    }
+    setIsAuditingShift(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const roleLabel = isRotinaScope
+        ? `Rotina (Posto ${currentUser.assigned_posto || ''})`
+        : 'coordenação';
+      await saveIndicatorShift({
+        shift: {
+          ...returnTarget,
+          status: 'DEVOLVIDO_CORRECAO',
+          validated_at: nowIso,
+          validated_by_id: currentUser.id,
+          validated_by_name: currentUser.full_name,
+          return_justification: returnJustification.trim(),
+          correction_requested_reason: null,
+          correction_requested_at: null,
+        },
+        audit: {
+          action: 'DEVOLVIDO_PARA_CORRECAO',
+          actor_id: currentUser.id,
+          actor_name: currentUser.full_name,
+          actor_role: isRotinaScope ? 'ROTINA' : indicatorRole || 'COORDENADOR',
+          details: `Registro devolvido para correção pela ${roleLabel} no Mapa de Cobertura (${returnTarget.unit_name} • ${formatBrDate(returnTarget.shift_date)} • ${returnTarget.shift_type} — ${returnTarget.professional_name}).`,
+          justification: returnJustification.trim(),
+        },
+      });
+      toast.success('Registro devolvido para correção com justificativa.');
+      setReturnTarget(null);
+      setReturnJustification('');
+      setSelectedShift(null);
+      if (onRefresh) await onRefresh();
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao devolver registro.');
+    } finally {
+      setIsAuditingShift(false);
     }
   };
 
@@ -206,16 +306,21 @@ const MissingShiftsAuditView: React.FC<Props> = ({
     return list.sort((a, b) => b.dateIso.localeCompare(a.dateIso));
   }, [activePostos, days, activeYear, activeMonth, todayIso, shiftTypeFilter, shiftMap]);
 
+  const calendarFilteredShifts = useMemo(() => {
+    if (!externalProfessionalId || externalProfessionalId === 'ALL') return shifts;
+    return shifts.filter((s) => s.professional_id === externalProfessionalId);
+  }, [shifts, externalProfessionalId]);
+
   const registeredBaseCount = useMemo(
     () =>
-      shifts.filter((s) =>
+      calendarFilteredShifts.filter((s) =>
         effectiveUnitFilter === 'ALL' ? true : s.unit_id === effectiveUnitFilter
       ).length,
-    [shifts, effectiveUnitFilter]
+    [calendarFilteredShifts, effectiveUnitFilter]
   );
 
   const registeredShiftsList = useMemo(() => {
-    return shifts
+    return calendarFilteredShifts
       .filter((s) => (effectiveUnitFilter === 'ALL' ? true : s.unit_id === effectiveUnitFilter))
       .filter((s) => (shiftTypeFilter === 'ALL' ? true : s.shift_type === shiftTypeFilter))
       .filter((s) => {
@@ -228,7 +333,7 @@ const MissingShiftsAuditView: React.FC<Props> = ({
         );
       })
       .sort((a, b) => b.shift_date.localeCompare(a.shift_date));
-  }, [shifts, effectiveUnitFilter, shiftTypeFilter, searchTerm]);
+  }, [calendarFilteredShifts, effectiveUnitFilter, shiftTypeFilter, searchTerm]);
 
   const handleOpenDetails = async (shift: CareIndicatorShift) => {
     setSelectedShift(shift);
@@ -343,13 +448,15 @@ const MissingShiftsAuditView: React.FC<Props> = ({
 
       {/* Mapa Semáforo de Cobertura */}
       <ShiftCoverageCalendar
-        shifts={shifts}
+        shifts={calendarFilteredShifts}
         units={units}
         profiles={profiles}
-        showRotinaName={isAdmin}
+        showRotinaName={isAdmin || isRotinaScope}
         month={activeMonth}
         year={activeYear}
         selectedUnitId={effectiveUnitFilter}
+        onSelectShift={handleOpenDetails}
+        onRegisterShift={onRegisterMissingShift}
       />
 
       {/* Listagem da Aba Selecionada */}
@@ -467,7 +574,24 @@ const MissingShiftsAuditView: React.FC<Props> = ({
                         {s.unit_name}
                       </td>
                       <td className="px-5 py-3 font-semibold">{s.shift_type}</td>
-                      <td className="px-5 py-3 font-medium">{s.professional_name}</td>
+                      <td className="px-5 py-3">
+                        <div className="font-medium text-slate-800 dark:text-slate-200">
+                          {s.professional_name}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <ShiftStatusBadge status={s.status} />
+                          {s.status === 'APROVADO' && isPeerAudited(s) ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                              <ShieldCheck className="w-3 h-3" />
+                              Auditado por {s.validated_by_name}
+                            </span>
+                          ) : s.status === 'APROVADO' || s.status === 'AGUARDANDO_VALIDACAO' ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                              Pendente Auditoria
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
                       <td className="px-5 py-3 text-right tabular-nums font-bold">
                         {s.patients_hospitalized ?? '—'}
                       </td>
@@ -517,59 +641,144 @@ const MissingShiftsAuditView: React.FC<Props> = ({
         indicatorRole={indicatorRole || 'ADMINISTRADOR'}
         onDeleteShift={handleDeleteShift}
         onClose={() => setSelectedShift(null)}
+        footerActions={
+          selectedShift && canAuditShifts ? (
+            <>
+              {selectedShift.status !== 'DEVOLVIDO_CORRECAO' && (
+                <button
+                  type="button"
+                  disabled={isAuditingShift}
+                  onClick={() => {
+                    setReturnTarget(selectedShift);
+                    setReturnJustification('');
+                  }}
+                  className="h-10 px-3.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-700 dark:text-rose-300 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Devolver para Correção
+                </button>
+              )}
+              {(selectedShift.status !== 'APROVADO' || !isPeerAudited(selectedShift)) && (
+                <button
+                  type="button"
+                  disabled={isAuditingShift}
+                  onClick={() => handleApproveFromMap(selectedShift)}
+                  className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {isAuditingShift
+                    ? 'Validando...'
+                    : selectedShift.status === 'APROVADO'
+                    ? 'Validar Auditoria'
+                    : 'Aprovar Registro'}
+                </button>
+              )}
+            </>
+          ) : undefined
+        }
       />
 
+      {/* Modal Obrigatório de Justificativa para Devolução pelo Mapa */}
+      {returnTarget &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div className="fixed inset-0 z-[10050] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
+                  <h4 className="text-lg font-bold text-slate-900 dark:text-white">
+                    Devolver Registro para Correção
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    {returnTarget.unit_name} • Plantão de <strong>{returnTarget.professional_name}</strong> em{' '}
+                    <strong>{formatBrDate(returnTarget.shift_date)}</strong> ({returnTarget.shift_type}).
+                    Informe obrigatoriamente a justificativa.
+                  </p>
+                  <textarea
+                    rows={4}
+                    value={returnJustification}
+                    onChange={(e) => setReturnJustification(e.target.value)}
+                    placeholder="Justificativa obrigatória..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-sm text-slate-900 dark:text-white outline-none focus:border-rose-500"
+                  />
+                  <div className="flex justify-end gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isAuditingShift}
+                      onClick={() => setReturnTarget(null)}
+                      className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAuditingShift || returnJustification.trim().length < 5}
+                      onClick={handleConfirmReturnFromMap}
+                      className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold disabled:opacity-50"
+                    >
+                      {isAuditingShift ? 'Devolvendo...' : 'Confirmar Devolução'}
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null)}
+
       {/* Modal de Confirmação de Exclusão pelo Administrador */}
-      {deleteModalShift && (
-        <div className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
-                <AlertCircle className="w-6 h-6" />
-              </div>
-              <div>
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                  Excluir Registro de Plantão (ADM)
-                </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Profissional: <strong>{deleteModalShift.professional_name}</strong>
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {formatBrDate(deleteModalShift.shift_date)} • Turno {deleteModalShift.shift_type} • {deleteModalShift.unit_name}
-                </p>
-              </div>
-            </div>
+      {deleteModalShift &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div className="fixed inset-0 z-[10050] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
+                      <AlertCircle className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                        Excluir Registro de Plantão (ADM)
+                      </h4>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Profissional: <strong>{deleteModalShift.professional_name}</strong>
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {formatBrDate(deleteModalShift.shift_date)} • Turno {deleteModalShift.shift_type} • {deleteModalShift.unit_name}
+                      </p>
+                    </div>
+                  </div>
 
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
-              Como administrador, você pode excluir o registro de qualquer usuário. A vaga deste turno no posto selecionado será liberada para novo preenchimento e a ação será registrada no histórico de auditoria.
-            </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                    Como administrador, você pode excluir o registro de qualquer usuário. A vaga deste turno no posto selecionado será liberada para novo preenchimento e a ação será registrada no histórico de auditoria.
+                  </p>
 
-            <div className="flex justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                disabled={isDeletingShift}
-                onClick={() => setDeleteModalShift(null)}
-                className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isDeletingShift}
-                onClick={() => handleDeleteShift()}
-                className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors shadow-sm"
-              >
-                <Trash2 className="w-4 h-4" />
-                {isDeletingShift ? 'Excluindo...' : 'Confirmar Exclusão (ADM)'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                  <div className="flex justify-end gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      disabled={isDeletingShift}
+                      onClick={() => setDeleteModalShift(null)}
+                      className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeletingShift}
+                      onClick={() => handleDeleteShift()}
+                      className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors shadow-sm"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      {isDeletingShift ? 'Excluindo...' : 'Confirmar Exclusão (ADM)'}
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null)}
       <MissingShiftInvestigatorModal
         target={investigatingItem}
         allShifts={shifts}
         profiles={profiles}
+        onRegisterShift={onRegisterMissingShift}
         onClose={() => setInvestigatingItem(null)}
       />
     </div>

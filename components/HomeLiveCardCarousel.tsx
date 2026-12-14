@@ -661,7 +661,7 @@ export const HomeLiveCardCarousel: React.FC<HomeLiveCardCarouselProps> = ({
                       : 'Nenhum aviso ativo no mural no momento'}
                   </p>
                   {latestAnnouncement?.mensagem && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1 mt-1">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3 whitespace-pre-line leading-relaxed mt-1">
                       {latestAnnouncement.mensagem}
                     </p>
                   )}

@@ -231,6 +231,17 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
     setOperationalPage(target);
   };
 
+  const handleRegisterMissingShift = (preset: {
+    unit_id: string;
+    shift_date: string;
+    shift_type: IndicatorShiftType;
+  }) => {
+    setEditingShift(null);
+    setRedoPreset(preset);
+    setWorkspace('operacional');
+    setOperationalPage('form');
+  };
+
   const openCentralTab = (target: CentralTab) => {
     if (!hasCentralAccess) {
       toast.error('Acesso restrito a Coordenadores, Administradores e Rotina.');
@@ -735,12 +746,14 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
               externalUnitId={effectiveCentralFilters.unitId}
               lockedUnitId={isRotina && rotinaUnitId ? rotinaUnitId : undefined}
               externalShiftType={effectiveCentralFilters.shiftType}
+              externalProfessionalId={effectiveCentralFilters.professionalId}
               calendarMonth={
                 typeof effectiveCentralFilters.month === 'number'
                   ? effectiveCentralFilters.month
                   : now.getMonth()
               }
               calendarYear={effectiveCentralFilters.year}
+              onRegisterMissingShift={handleRegisterMissingShift}
               onRefresh={loadModuleData}
             />
           )}
@@ -768,6 +781,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
               externalUnitId={effectiveCentralFilters.unitId}
               lockedUnitId={isRotina && rotinaUnitId ? rotinaUnitId : undefined}
               externalShiftType={effectiveCentralFilters.shiftType}
+              externalProfessionalId={effectiveCentralFilters.professionalId}
               calendarMonth={
                 typeof effectiveCentralFilters.month === 'number'
                   ? effectiveCentralFilters.month
@@ -775,6 +789,7 @@ const CareIndicatorsModule: React.FC<Props> = ({ currentUser, onBack }) => {
               }
               calendarYear={effectiveCentralFilters.year}
               defaultStatusFilter={isRotina ? 'ALL' : 'PENDENTES'}
+              onRegisterMissingShift={handleRegisterMissingShift}
               onRefresh={loadModuleData}
             />
           )}

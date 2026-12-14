@@ -25,12 +25,12 @@ const ReceivedPendencyModal: React.FC<Props> = ({ task, onClose, onSnooze }) => 
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-fadeIn">
-      <div className={`rounded-[3rem] p-1 border-4 shadow-2xl w-full max-w-md overflow-hidden animate-bounce-subtle ${
+      <div className={`rounded-[3rem] p-1 border-4 shadow-2xl w-full max-w-lg overflow-hidden animate-bounce-subtle ${
         isAdminMsg 
           ? 'border-indigo-600/30 shadow-[0_0_50px_rgba(79,70,229,0.4)]' 
           : 'border-rose-500/30 shadow-[0_0_50px_rgba(244,63,94,0.3)]'
       }`}>
-        <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-8">
+        <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-6 sm:p-8">
             <div className="flex items-center gap-4 mb-6">
                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl shadow-lg ${
                     isAdminMsg ? 'bg-indigo-600 text-white' : 'bg-rose-500 text-white animate-pulse'
@@ -72,10 +72,10 @@ const ReceivedPendencyModal: React.FC<Props> = ({ task, onClose, onSnooze }) => 
                         </div>
                     )}
                     
-                    <p className={`text-base font-bold leading-relaxed italic ${
+                    <p className={`text-sm sm:text-base font-medium leading-relaxed whitespace-pre-wrap break-words max-h-[45vh] overflow-y-auto pr-1 ${
                         isAdminMsg ? 'text-slate-800 dark:text-slate-100' : 'text-slate-700 dark:text-slate-200'
                     }`}>
-                        "{task.message}"
+                        {task.message}
                     </p>
                 </div>
 

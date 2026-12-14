@@ -4,6 +4,7 @@ import { UserProfile } from '../../types';
 import { CareIndicatorShift, CareUnitConfig, IndicatorShiftType } from '../../types/careIndicators';
 import { formatBrDate } from '../../services/careIndicatorsApi';
 import MissingShiftInvestigatorModal, { MissingShiftTarget } from './MissingShiftInvestigatorModal';
+import ShiftDetailModal from './ShiftDetailModal';
 
 interface Props {
   shifts: CareIndicatorShift[];
@@ -14,6 +15,11 @@ interface Props {
   year: number;
   selectedUnitId: string | 'ALL';
   onSelectShift?: (shift: CareIndicatorShift) => void;
+  onRegisterShift?: (preset: {
+    unit_id: string;
+    shift_date: string;
+    shift_type: IndicatorShiftType;
+  }) => void;
 }
 
 const MONTH_NAMES = [
@@ -40,8 +46,10 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
   year,
   selectedUnitId,
   onSelectShift,
+  onRegisterShift,
 }) => {
   const [investigatingTarget, setInvestigatingTarget] = useState<MissingShiftTarget | null>(null);
+  const [fallbackSelectedShift, setFallbackSelectedShift] = useState<CareIndicatorShift | null>(null);
   const daysInMonth = useMemo(() => new Date(year, month + 1, 0).getDate(), [year, month]);
   const days = useMemo(() => Array.from({ length: daysInMonth }, (_, i) => i + 1), [daysInMonth]);
 
@@ -82,12 +90,12 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
 
   // Indexa registros por unit_id::date::shift_type
   const slotMap = useMemo(() => {
-    const map = new Map<string, CareIndicatorShift>();
+    const map = new Map<string, CareIndicatorShift[]>();
     shifts.forEach((s) => {
       const k = `${s.unit_id}::${s.shift_date}::${s.shift_type}`;
-      if (!map.has(k)) {
-        map.set(k, s);
-      }
+      const list = map.get(k) || [];
+      list.push(s);
+      map.set(k, list);
     });
     return map;
   }, [shifts]);
@@ -114,7 +122,8 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
   }, [visiblePostos, days, year, month, slotMap, todayIso]);
 
   const renderSlotCell = (posto: CareUnitConfig, iso: string, st: IndicatorShiftType) => {
-    const match = slotMap.get(`${posto.id}::${iso}::${st}`);
+    const matches = slotMap.get(`${posto.id}::${iso}::${st}`) || [];
+    const match = matches[0];
     const isFuture = iso > todayIso;
     const shortTurn = st === 'Manhã' ? 'M' : 'N';
 
@@ -151,13 +160,15 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
       );
     }
 
+    const authorsLabel = Array.from(new Set(matches.map((m) => m.professional_name).filter(Boolean))).join(', ');
+
     return (
       <button
         key={st}
         type="button"
-        onClick={() => onSelectShift && onSelectShift(match)}
-        title={`${posto.name} • ${formatBrDate(iso)} (${st}) — FEITO por ${match.professional_name}. Clique para visualizar.`}
-        className="w-5 h-3.5 rounded-[3px] text-[8px] font-extrabold flex items-center justify-center bg-emerald-500 text-white hover:bg-emerald-600 transition-colors"
+        onClick={() => (onSelectShift ? onSelectShift(match) : setFallbackSelectedShift(match))}
+        title={`${posto.name} • ${formatBrDate(iso)} (${st}) — FEITO por ${authorsLabel}. Clique para visualizar.`}
+        className="w-5 h-3.5 rounded-[3px] text-[8px] font-extrabold flex items-center justify-center bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer transition-colors"
       >
         {shortTurn}
       </button>
@@ -176,7 +187,7 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
               Mapa de Cobertura (Feito vs Não Feito) — {MONTH_NAMES[month]} / {year}
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Cada célula avalia se o turno (<strong>M</strong>anhã / <strong>N</strong>oite) foi realizado por Posto. Clique no <strong className="text-rose-600 dark:text-rose-400">vermelho</strong> para ver quem estava no posto.
+              Cada célula avalia se o turno (<strong>M</strong>anhã / <strong>N</strong>oite) foi realizado por Posto. Clique no <strong className="text-emerald-600 dark:text-emerald-400">verde</strong> para ver quem fez ou no <strong className="text-rose-600 dark:text-rose-400">vermelho</strong> para investigar.
             </p>
           </div>
         </div>
@@ -190,6 +201,11 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
             <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
             Não Feito (Lacunas até hoje): {summaryCounts.missingPast}
           </span>
+          {(summaryCounts.done + summaryCounts.missingPast) > 0 && (
+            <span className="px-2.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold tabular-nums">
+              Cobertura: {Math.round((summaryCounts.done / (summaryCounts.done + summaryCounts.missingPast)) * 100)}%
+            </span>
+          )}
         </div>
       </div>
 
@@ -270,7 +286,13 @@ const ShiftCoverageCalendar: React.FC<Props> = ({
         target={investigatingTarget}
         allShifts={shifts}
         profiles={profiles}
+        onRegisterShift={onRegisterShift}
         onClose={() => setInvestigatingTarget(null)}
+      />
+
+      <ShiftDetailModal
+        shift={fallbackSelectedShift}
+        onClose={() => setFallbackSelectedShift(null)}
       />
     </div>
   );

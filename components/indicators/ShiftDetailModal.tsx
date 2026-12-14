@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Calendar,
@@ -97,11 +98,17 @@ const ShiftDetailModal: React.FC<Props> = ({
     { id: 'mob', title: 'Mobilização e Funcionalidade', groups: ['MOBILIZACAO'] },
   ];
 
-  return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 bg-slate-50/70 dark:bg-slate-900">
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 bg-slate-50/70 dark:bg-slate-900 shrink-0">
           <div>
             <div className="flex flex-wrap items-center gap-2.5 mb-2">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -109,11 +116,18 @@ const ShiftDetailModal: React.FC<Props> = ({
               </h3>
               <ShiftStatusBadge status={shift.status} />
             </div>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-600 dark:text-slate-400">
-              <span className="inline-flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-blue-600" />
-                <strong className="text-slate-800 dark:text-slate-200">{shift.professional_name}</strong>
+            <div className="mb-2 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs">
+              <User className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="text-emerald-800 dark:text-emerald-200">
+                Realizado por: <strong className="font-extrabold">{shift.professional_name}</strong>
               </span>
+              {shift.validated_by_name && shift.validated_by_id !== shift.professional_id && (
+                <span className="text-emerald-700 dark:text-emerald-300 border-l border-emerald-300 dark:border-emerald-700 pl-2">
+                  Auditado por: <strong>{shift.validated_by_name}</strong>
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-600 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <Building2 className="w-3.5 h-3.5 text-blue-600" />
                 {shift.unit_name}
@@ -308,6 +322,8 @@ const ShiftDetailModal: React.FC<Props> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };
 
 export default ShiftDetailModal;

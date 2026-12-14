@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   UserCheck,
@@ -14,6 +15,7 @@ import {
   UserPlus,
   Loader2,
   ClipboardList,
+  ClipboardPlus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserProfile } from '../../types';
@@ -35,6 +37,11 @@ interface Props {
   target: MissingShiftTarget | null;
   allShifts: CareIndicatorShift[];
   profiles: UserProfile[];
+  onRegisterShift?: (preset: {
+    unit_id: string;
+    shift_date: string;
+    shift_type: IndicatorShiftType;
+  }) => void;
   onClose: () => void;
 }
 
@@ -42,6 +49,7 @@ const MissingShiftInvestigatorModal: React.FC<Props> = ({
   target,
   allShifts,
   profiles,
+  onRegisterShift,
   onClose,
 }) => {
   const [loading, setLoading] = useState(false);
@@ -133,17 +141,17 @@ const MissingShiftInvestigatorModal: React.FC<Props> = ({
     }
   };
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-[145] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn"
+      className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-2xl w-full max-h-[86vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-rose-50/70 dark:bg-rose-950/30 flex items-start justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-rose-50/70 dark:bg-rose-950/30 flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-900/60 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0 border border-rose-200 dark:border-rose-800">
               <Search className="w-5 h-5" />
@@ -438,7 +446,7 @@ const MissingShiftInvestigatorModal: React.FC<Props> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             disabled={!result || loading}
@@ -449,17 +457,39 @@ const MissingShiftInvestigatorModal: React.FC<Props> = ({
             {copied ? 'Resumo Copiado' : 'Copiar Resumo'}
           </button>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-10 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white text-xs font-bold transition-colors"
-          >
-            Fechar
-          </button>
+          <div className="flex items-center gap-2">
+            {onRegisterShift && (
+              <button
+                type="button"
+                onClick={() => {
+                  const preset = {
+                    unit_id: target.unitId,
+                    shift_date: target.dateIso,
+                    shift_type: target.shiftType,
+                  };
+                  onClose();
+                  onRegisterShift(preset);
+                }}
+                className="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-xs"
+              >
+                <ClipboardPlus className="w-4 h-4" />
+                Registrar este Plantão
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-10 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-bold transition-colors"
+            >
+              Fechar
+            </button>
+          </div>
         </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };
 
 export default MissingShiftInvestigatorModal;

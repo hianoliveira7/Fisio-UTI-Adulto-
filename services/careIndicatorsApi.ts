@@ -1738,19 +1738,26 @@ export const investigateMissingShift = async (params: {
       registerPhysio(authorName, 'Evolução / Desfecho', 'outcome', timeBrt);
     }
 
-    // Procura assinatura explícita no texto da evolução do turno correspondente
-    if (!authorName && profileNameMatchers.length > 0) {
-      const obsText = (
-        shiftType === 'Manhã'
-          ? `${e.obs_matutino || ''}\n${e.obs_vespertino || ''}`
-          : `${e.obs_noite || ''}`
-      ).toUpperCase();
-      if (obsText.trim()) {
-        const matchedProfile = profileNameMatchers.find((pm) => obsText.includes(pm.upper));
-        if (matchedProfile) {
-          authorName = matchedProfile.name;
-          registerPhysio(authorName, 'Assinatura na Evolução', 'evo', timeBrt);
-        }
+    // Procura tag legada [FISIO: Nome] ou assinatura explícita no texto da evolução do turno correspondente
+    const rawObsText =
+      shiftType === 'Manhã'
+        ? `${e.obs_matutino || ''}\n${e.obs_vespertino || ''}`
+        : `${e.obs_noite || ''}`;
+
+    if (!authorName && rawObsText.trim()) {
+      const fisioTagMatch = rawObsText.match(/\[FISIO:\s*([^\]]+)\]/i);
+      if (fisioTagMatch?.[1]) {
+        authorName = fisioTagMatch[1].trim();
+        registerPhysio(authorName, 'Evolução ([FISIO])', 'evo', timeBrt);
+      }
+    }
+
+    if (!authorName && profileNameMatchers.length > 0 && rawObsText.trim()) {
+      const obsText = rawObsText.toUpperCase();
+      const matchedProfile = profileNameMatchers.find((pm) => obsText.includes(pm.upper));
+      if (matchedProfile) {
+        authorName = matchedProfile.name;
+        registerPhysio(authorName, 'Assinatura na Evolução', 'evo', timeBrt);
       }
     }
 

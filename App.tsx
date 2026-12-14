@@ -924,30 +924,30 @@ const App: React.FC = () => {
 
         {/* Barra Pop-up de Avisos - Superior Direita */}
         {activeView !== 'admin' && latestAnnouncement && showPopupBar && (
-          <div className="fixed top-24 right-6 w-full max-w-md px-4 z-[60] animate-fadeIn">
-              <div className={`flex items-center gap-4 p-4 rounded-3xl border shadow-2xl backdrop-blur-xl bg-white/90 dark:bg-slate-900/90 transition-all ${
+          <div className="fixed top-24 right-4 sm:right-6 w-[calc(100%-2rem)] max-w-lg z-[60] animate-fadeIn">
+              <div className={`flex items-start gap-3.5 p-4 rounded-3xl border shadow-2xl backdrop-blur-xl bg-white/95 dark:bg-slate-900/95 transition-all ${
                   latestAnnouncement.prioridade?.toLowerCase().includes('alta') ? 'border-rose-500/50' : 
                   latestAnnouncement.prioridade?.toLowerCase().includes('baixa') ? 'border-sky-400/50' : 'border-amber-400/50'
               }`}>
-                  <div className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center text-xl shadow-lg ${
+                  <div className={`w-11 h-11 shrink-0 rounded-2xl flex items-center justify-center text-lg shadow-lg mt-0.5 ${
                       latestAnnouncement.prioridade?.toLowerCase().includes('alta') ? 'bg-rose-500 text-white' : 
                       latestAnnouncement.prioridade?.toLowerCase().includes('baixa') ? 'bg-sky-400 text-white' : 'bg-amber-400 text-white'
                   }`}>
                       <i className="fas fa-bullhorn animate-bounce"></i>
                   </div>
-                  <div className="flex-1 overflow-hidden cursor-pointer" onClick={() => setIsModalOpen(true)}>
-                      <div className="flex items-center gap-2 mb-0.5">
-                          <h4 className="font-bold text-slate-800 dark:text-white text-sm truncate">{latestAnnouncement.titulo}</h4>
-                          <span className="text-[8px] font-black uppercase text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-md">{latestAnnouncement.data}</span>
+                  <div className="flex-1 min-w-0 cursor-pointer" onClick={() => setIsModalOpen(true)}>
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                          <h4 className="font-bold text-slate-800 dark:text-white text-sm leading-snug">{latestAnnouncement.titulo}</h4>
+                          <span className="shrink-0 text-[9px] font-black uppercase text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">{latestAnnouncement.data}</span>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 font-medium">{latestAnnouncement.mensagem}</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 font-medium leading-relaxed whitespace-pre-line max-h-40 overflow-y-auto pr-1">{latestAnnouncement.mensagem}</p>
+                      <div className="flex items-center justify-end gap-2 mt-2.5">
+                          <button onClick={(e) => { e.stopPropagation(); setIsModalOpen(true); }} className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-[9px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-300 transition-all">Ver Todos</button>
+                      </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                      <button onClick={() => setIsModalOpen(true)} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-[9px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-300 transition-all">Ver Todos</button>
-                      <button onClick={() => setShowPopupBar(false)} className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all">
-                          <i className="fas fa-times"></i>
-                      </button>
-                  </div>
+                  <button onClick={() => setShowPopupBar(false)} className="w-8 h-8 shrink-0 rounded-xl flex items-center justify-center text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-all">
+                      <i className="fas fa-times"></i>
+                  </button>
               </div>
           </div>
         )}
@@ -973,26 +973,26 @@ const App: React.FC = () => {
       {intrusiveNotification && (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
           <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md transition-opacity" onClick={() => setIntrusiveNotification(null)}></div>
-          <div className={`relative bg-white dark:bg-slate-800 w-full max-w-md rounded-[2.5rem] shadow-2xl border-4 ${intrusiveNotification.isImportant ? 'border-rose-500 animate-pulse' : 'border-brand-500 dark:border-brand-600'} overflow-hidden z-10 animate-scaleIn`}>
+          <div className={`relative bg-white dark:bg-slate-800 w-full max-w-lg rounded-[2.5rem] shadow-2xl border-4 ${intrusiveNotification.isImportant ? 'border-rose-500 animate-pulse' : 'border-brand-500 dark:border-brand-600'} overflow-hidden z-10 animate-scaleIn`}>
             {intrusiveNotification.isImportant && (
               <div className="absolute top-0 inset-x-0 h-1 bg-rose-500"></div>
             )}
-            <div className="p-8 flex flex-col items-center text-center">
-              <div className={`w-20 h-20 rounded-3xl ${intrusiveNotification.isImportant ? 'bg-rose-600' : 'bg-brand-600'} text-white flex items-center justify-center text-3xl shadow-xl mb-6 animate-bounce`}>
+            <div className="p-7 sm:p-8 flex flex-col items-center text-center">
+              <div className={`w-16 h-16 rounded-3xl ${intrusiveNotification.isImportant ? 'bg-rose-600' : 'bg-brand-600'} text-white flex items-center justify-center text-2xl shadow-xl mb-4 animate-bounce`}>
                 <i className={`fas ${intrusiveNotification.isImportant ? 'fa-exclamation-triangle' : (intrusiveNotification.isPrivate ? 'fa-user-lock' : 'fa-users')}`}></i>
               </div>
               
-              <h3 className={`text-2xl font-display font-black ${intrusiveNotification.isImportant ? 'text-rose-600' : 'text-slate-900 dark:text-white'} mb-2`}>
+              <h3 className={`text-2xl font-display font-black ${intrusiveNotification.isImportant ? 'text-rose-600' : 'text-slate-900 dark:text-white'} mb-1.5`}>
                 {intrusiveNotification.isImportant ? 'COMUNICADO IMPORTANTE' : (intrusiveNotification.isPrivate ? 'Mensagem Privada' : 'Mensagem do Grupo')}
               </h3>
               
-              <p className={`text-[10px] font-black ${intrusiveNotification.isImportant ? 'text-rose-600/60' : 'text-brand-600 dark:text-brand-400'} uppercase tracking-[0.2em] mb-6`}>
+              <p className={`text-[10px] font-black ${intrusiveNotification.isImportant ? 'text-rose-600/60' : 'text-brand-600 dark:text-brand-400'} uppercase tracking-[0.2em] mb-5`}>
                 Enviado por: {intrusiveNotification.sender}
               </p>
               
-              <div className={`w-full p-6 rounded-3xl ${intrusiveNotification.isImportant ? 'bg-rose-50 dark:bg-rose-900/30 border-rose-100 dark:border-rose-800' : 'bg-slate-50 dark:bg-slate-900/50 border-slate-100 dark:border-slate-700'} border mb-8`}>
-                <p className={`text-lg italic font-medium leading-relaxed ${intrusiveNotification.isImportant ? 'text-rose-900 dark:text-rose-100' : 'text-slate-800 dark:text-slate-200'}`}>
-                  "{intrusiveNotification.message}"
+              <div className={`w-full p-5 rounded-3xl ${intrusiveNotification.isImportant ? 'bg-rose-50 dark:bg-rose-900/30 border-rose-100 dark:border-rose-800' : 'bg-slate-50 dark:bg-slate-900/50 border-slate-100 dark:border-slate-700'} border mb-6 max-h-[45vh] overflow-y-auto text-left`}>
+                <p className={`text-base font-medium leading-relaxed whitespace-pre-wrap break-words ${intrusiveNotification.isImportant ? 'text-rose-900 dark:text-rose-100' : 'text-slate-800 dark:text-slate-200'}`}>
+                  {intrusiveNotification.message}
                 </p>
               </div>
               
@@ -1173,16 +1173,29 @@ const App: React.FC = () => {
         )}
 
         {lastNotification && !isTeamListOpen && (
-          <div className="bg-white dark:bg-slate-900 px-6 py-4 rounded-[2rem] shadow-2xl border border-brand-100 dark:border-brand-800 animate-fadeIn max-w-[280px] relative group cursor-pointer" onClick={() => setIsTeamListOpen(true)}>
+          <div className="bg-white dark:bg-slate-900 px-5 py-4 rounded-[2rem] shadow-2xl border border-brand-100 dark:border-brand-800 animate-fadeIn w-80 sm:w-96 max-w-[calc(100vw-2rem)] relative group cursor-pointer" onClick={() => setIsTeamListOpen(true)}>
             <div className="absolute -bottom-2 right-8 w-4 h-4 bg-white dark:bg-slate-900 border-r border-b border-brand-100 dark:border-brand-800 rotate-45"></div>
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 shrink-0 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-lg">
                 <i className="fas fa-comment-dots"></i>
               </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-black text-brand-600 dark:text-brand-400 uppercase tracking-widest mb-0.5">Nova Mensagem</p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10px] font-black text-brand-600 dark:text-brand-400 uppercase tracking-widest mb-0.5">Nova Mensagem</p>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setLastNotification(null);
+                    }}
+                    className="w-5 h-5 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                    title="Fechar notificação"
+                  >
+                    <i className="fas fa-times text-[10px]"></i>
+                  </button>
+                </div>
                 <p className="text-xs font-bold text-slate-800 dark:text-white truncate">{lastNotification.sender}</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-tight mt-1 italic">"{lastNotification.message}"</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mt-1 whitespace-pre-wrap break-words max-h-44 overflow-y-auto pr-1">{lastNotification.message}</p>
               </div>
             </div>
           </div>

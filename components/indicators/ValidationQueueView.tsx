@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
   RotateCcw,
@@ -27,6 +28,7 @@ import {
   CareUnitConfig,
   INDICATOR_FIELDS,
   IndicatorRole,
+  IndicatorShiftType,
 } from '../../types/careIndicators';
 import {
   fetchIndicatorAuditLogs,
@@ -49,9 +51,15 @@ interface Props {
   externalUnitId?: string | 'ALL';
   lockedUnitId?: string;
   externalShiftType?: 'ALL' | 'Manhã' | 'Noite';
+  externalProfessionalId?: string | 'ALL';
   calendarMonth?: number;
   calendarYear?: number;
   defaultStatusFilter?: 'PENDENTES' | 'NAO_AUDITADOS' | 'ALL' | CareIndicatorShift['status'];
+  onRegisterMissingShift?: (preset: {
+    unit_id: string;
+    shift_date: string;
+    shift_type: IndicatorShiftType;
+  }) => void;
 }
 
 const isPeerAudited = (shift: CareIndicatorShift) =>
@@ -70,9 +78,11 @@ const ValidationQueueView: React.FC<Props> = ({
   externalUnitId,
   lockedUnitId,
   externalShiftType,
+  externalProfessionalId,
   calendarMonth,
   calendarYear,
   defaultStatusFilter,
+  onRegisterMissingShift,
 }) => {
   const now = new Date();
   const isRotina = currentUser.role === 'rotina';
@@ -98,10 +108,13 @@ const ValidationQueueView: React.FC<Props> = ({
   const activeMonth = calendarMonth !== undefined ? calendarMonth : now.getMonth();
   const activeYear = calendarYear !== undefined ? calendarYear : now.getFullYear();
 
-  const scopedShifts = useMemo(
-    () => (lockedUnitId ? shifts.filter((s) => s.unit_id === lockedUnitId) : shifts),
-    [shifts, lockedUnitId]
-  );
+  const scopedShifts = useMemo(() => {
+    let list = lockedUnitId ? shifts.filter((s) => s.unit_id === lockedUnitId) : shifts;
+    if (externalProfessionalId && externalProfessionalId !== 'ALL') {
+      list = list.filter((s) => s.professional_id === externalProfessionalId);
+    }
+    return list;
+  }, [shifts, lockedUnitId, externalProfessionalId]);
 
   const scopedUnits = useMemo(
     () => (lockedUnitId ? units.filter((u) => u.id === lockedUnitId) : units),
@@ -465,11 +478,12 @@ const ValidationQueueView: React.FC<Props> = ({
           shifts={scopedShifts}
           units={scopedUnits}
           profiles={profiles}
-          showRotinaName={!isRotina && (currentUser.role === 'admin' || indicatorRole === 'ADMINISTRADOR')}
+          showRotinaName={isRotina || currentUser.role === 'admin' || indicatorRole === 'ADMINISTRADOR'}
           month={activeMonth}
           year={activeYear}
           selectedUnitId={unitFilter}
-          onSelectShift={(s) => openShiftReview(s, false)}
+          onSelectShift={(s) => openShiftReview(s, true)}
+          onRegisterShift={onRegisterMissingShift}
         />
       )}
 
@@ -775,10 +789,12 @@ const ValidationQueueView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Modal de Conferência Completa no Mobile */}
+      {/* Modal de Conferência Completa */}
       <ShiftDetailModal
         shift={mobileModalShift}
         auditLogs={selectedLogs}
+        currentUser={currentUser}
+        indicatorRole={indicatorRole}
         onClose={() => setMobileModalShift(null)}
         footerActions={
           mobileModalShift ? (
@@ -812,45 +828,49 @@ const ValidationQueueView: React.FC<Props> = ({
       />
 
       {/* Modal Obrigatório de Justificativa para Devolução */}
-      {returnTarget && (
-        <div className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
-            <h4 className="text-lg font-bold text-slate-900 dark:text-white">
-              Devolver Registro para Correção
-            </h4>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              {returnTarget.unit_name} • Plantão de <strong>{returnTarget.professional_name}</strong> em{' '}
-              <strong>{formatBrDate(returnTarget.shift_date)}</strong> ({returnTarget.shift_type}).
-              Informe obrigatoriamente a justificativa.
-            </p>
-            <textarea
-              rows={4}
-              value={returnJustification}
-              onChange={(e) => setReturnJustification(e.target.value)}
-              placeholder="Justificativa obrigatória da coordenação..."
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-sm text-slate-900 dark:text-white outline-none focus:border-rose-500"
-            />
-            <div className="flex justify-end gap-2.5">
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => setReturnTarget(null)}
-                className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isProcessing || returnJustification.trim().length < 5}
-                onClick={handleConfirmReturn}
-                className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold disabled:opacity-50"
-              >
-                {isProcessing ? 'Devolvendo...' : 'Confirmar Devolução'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {returnTarget &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div className="fixed inset-0 z-[10050] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
+                  <h4 className="text-lg font-bold text-slate-900 dark:text-white">
+                    Devolver Registro para Correção
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    {returnTarget.unit_name} • Plantão de <strong>{returnTarget.professional_name}</strong> em{' '}
+                    <strong>{formatBrDate(returnTarget.shift_date)}</strong> ({returnTarget.shift_type}).
+                    Informe obrigatoriamente a justificativa.
+                  </p>
+                  <textarea
+                    rows={4}
+                    value={returnJustification}
+                    onChange={(e) => setReturnJustification(e.target.value)}
+                    placeholder="Justificativa obrigatória da coordenação..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-sm text-slate-900 dark:text-white outline-none focus:border-rose-500"
+                  />
+                  <div className="flex justify-end gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => setReturnTarget(null)}
+                      className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isProcessing || returnJustification.trim().length < 5}
+                      onClick={handleConfirmReturn}
+                      className="h-11 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold disabled:opacity-50"
+                    >
+                      {isProcessing ? 'Devolvendo...' : 'Confirmar Devolução'}
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null)}
     </div>
   );
 };
