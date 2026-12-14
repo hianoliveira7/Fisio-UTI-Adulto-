@@ -80,6 +80,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
   const [muralTitle, setMuralTitle] = useState('');
   const [muralMsg, setMuralMsg] = useState('');
   const [muralPrio, setMuralPrio] = useState('media');
+  const [isPublishingMural, setIsPublishingMural] = useState(false);
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -340,12 +341,35 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
 
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!muralTitle || !muralMsg) return;
+    if (!muralTitle.trim() || !muralMsg.trim() || isPublishingMural) return;
+    setIsPublishingMural(true);
     try {
-      await createAnnouncement(muralTitle, muralMsg, muralPrio);
-      setMuralTitle(''); setMuralMsg('');
-      loadData();
-    } catch (err) { alert("Erro ao criar aviso"); }
+      const inserted = await createAnnouncement(muralTitle.trim(), muralMsg.trim(), muralPrio);
+      const created = inserted?.[0];
+      if (created) {
+        const newAnnouncement: Announcement = {
+          id: created.id,
+          titulo: created.title || created.titulo || muralTitle.trim(),
+          mensagem: created.message || created.mensagem || muralMsg.trim(),
+          prioridade: created.priority || created.prioridade || muralPrio,
+          ativo: created.active ?? created.ativo ?? true,
+          data: created.created_at
+            ? new Date(created.created_at).toLocaleDateString('pt-BR')
+            : new Date().toLocaleDateString('pt-BR'),
+        };
+        setAnnouncements(prev => [newAnnouncement, ...prev]);
+      } else {
+        const refreshed = await fetchAnnouncements();
+        setAnnouncements(refreshed || []);
+      }
+      setMuralTitle('');
+      setMuralMsg('');
+      toast.success("Aviso publicado no mural!");
+    } catch (err) {
+      toast.error("Erro ao criar aviso");
+    } finally {
+      setIsPublishingMural(false);
+    }
   };
 
   const handleSaveRoster = async () => {
@@ -1006,7 +1030,7 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                      <button key={p} type="button" onClick={() => setMuralPrio(p)} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase border transition-all ${muralPrio === p ? 'bg-indigo-600 text-white border-indigo-600 shadow-md' : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-transparent'}`}>{p}</button>
                    ))}
                 </div>
-                <button type="submit" className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold uppercase text-xs shadow-lg hover:bg-indigo-700 transition-all font-sans tracking-widest">Publicar</button>
+                <button type="submit" disabled={isPublishingMural} className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold uppercase text-xs shadow-lg hover:bg-indigo-700 transition-all font-sans tracking-widest disabled:opacity-60 disabled:cursor-not-allowed">{isPublishingMural ? 'Publicando...' : 'Publicar'}</button>
               </form>
             </div>
             <div className="lg:col-span-2 space-y-4">
@@ -1031,13 +1055,22 @@ const AdminDashboard: React.FC<Props> = ({ onBack, onLogout, currentUser }) => {
                        </div>
                        <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                           <button 
-                            onClick={async () => { await toggleAnnouncementStatus(a.id, a.ativo); loadData(); }} 
+                            onClick={async () => {
+                              const prevAtivo = a.ativo;
+                              setAnnouncements(prev => prev.map(item => item.id === a.id ? { ...item, ativo: !prevAtivo } : item));
+                              try {
+                                await toggleAnnouncementStatus(a.id, prevAtivo);
+                              } catch {
+                                setAnnouncements(prev => prev.map(item => item.id === a.id ? { ...item, ativo: prevAtivo } : item));
+                                toast.error("Erro ao atualizar status do aviso");
+                              }
+                            }} 
                             className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${a.ativo ? 'bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-indigo-500' : 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600'}`}
                             title={a.ativo ? 'Desativar' : 'Ativar'}
                           >
                             <i className={`fas ${a.ativo ? 'fa-eye-slash' : 'fa-eye'}`}></i>
                           </button>
-                          <button onClick={async () => { if(confirm("Excluir?")) { await deleteAnnouncement(a.id); loadData(); } }} className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-rose-500 flex items-center justify-center hover:bg-rose-100 transition-all"><i className="fas fa-trash"></i></button>
+                          <button onClick={async () => { if(confirm("Excluir?")) { try { await deleteAnnouncement(a.id); setAnnouncements(prev => prev.filter(item => item.id !== a.id)); toast.success("Aviso excluído!"); } catch { toast.error("Erro ao excluir aviso"); } } }} className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-rose-500 flex items-center justify-center hover:bg-rose-100 transition-all"><i className="fas fa-trash"></i></button>
                        </div>
                     </div>
                   ))

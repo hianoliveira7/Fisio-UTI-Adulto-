@@ -428,46 +428,6 @@ const AdmissionsView: React.FC<Props> = ({ onBack, userRole, currentUser, initia
     };
 
     try {
-      // 1. Verificar se o leito já está ocupado por um paciente ATIVO (apenas para novas admissões)
-      if (!editingId) {
-        const existingActive = await fetchActivePatientByBed(posto, leito);
-        
-        if (existingActive) {
-          // Se já existe alguém no leito, precisamos dar "Alta Administrativa" automática
-          // para manter a lógica do censo correta.
-          await updateAdmission(existingActive.id, {
-            is_active: false,
-            outcome_date: new Date().toISOString(),
-            is_vm: false
-          });
-          
-          // Cria uma evolução de fechamento para o paciente anterior
-          await saveEvolution({
-            admission_id: existingActive.id,
-            posto: existingActive.posto,
-            leito: existingActive.leito,
-            turno: 'Extraordinário',
-            desfecho_plantao: 'Alta',
-            created_at: new Date().toISOString(),
-            medico: 'SISTEMA',
-            enfermeiro: 'SISTEMA (Troca de Leito)',
-            is_vm: false,
-            ims_score: existingActive.ims_score || 0,
-            forca_muscular: existingActive.mrc_score || 0,
-            fss_score: 0,
-            is_sedated: false,
-            tipo_via_aerea: null,
-            outro_disp: 'Ar Ambiente',
-            metas_motoras: [],
-            metas_resp: [],
-            condutas_motoras: [],
-            condutas_resp: []
-          });
-          
-          toast.info(`O paciente ${existingActive.patient_name} que ocupava o leito ${leito} recebeu alta administrativa.`);
-        }
-      }
-
       if (editingId) {
           await updateAdmission(editingId, admissionPayload);
       } else {

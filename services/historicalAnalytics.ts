@@ -135,11 +135,18 @@ export const fetchHistoricalTrends = async (
     return true;
   });
 
-  // Mapear desfechos normalizados
+  // Mapear desfechos normalizados em ordem cronológica (respeitando reativações)
   const outcomeMap = new Map<string, { date: Date; type: string }>();
-  relevantEvos.forEach(e => {
-    if (e.desfecho_plantao && !['CONTINUANTE', 'Nenhum', 'Em Unidade'].includes(e.desfecho_plantao.trim())) {
-      const dNorm = e.desfecho_plantao.trim().toUpperCase();
+  const sortedRelevantEvos = [...relevantEvos].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  );
+  sortedRelevantEvos.forEach(e => {
+    const raw = (e.desfecho_plantao || '').trim();
+    if (!raw || raw === 'Nenhum') return;
+    if (['CONTINUANTE', 'Em Unidade'].includes(raw)) {
+      outcomeMap.delete(e.admission_id);
+    } else {
+      const dNorm = raw.toUpperCase();
       let type = 'Alta';
       if (dNorm.includes('OBITO') || dNorm.includes('ÓBITO')) type = 'Óbito';
       else if (dNorm.includes('ALTA')) type = 'Alta';
@@ -184,13 +191,14 @@ export const fetchHistoricalTrends = async (
       ? Math.min(100, Math.max(0, Math.round((reintubationsCount / extubationsCount) * 100)))
       : 0;
 
-    // Desfechos no mês
+    // Desfechos no mês (apenas para admissões inativadas pelo fisioterapeuta)
     let dischargesCount = 0;
     let deathsCount = 0;
 
     relevantAdms.forEach(adm => {
+      if (adm.is_active !== false) return;
       const recorded = outcomeMap.get(adm.id);
-      const outDate = recorded ? recorded.date : (adm.outcome_date ? new Date(adm.outcome_date) : null);
+      const outDate = adm.outcome_date ? new Date(adm.outcome_date) : (recorded ? recorded.date : null);
       if (outDate && outDate >= mStart && outDate <= mEnd) {
         const outType = recorded ? recorded.type : (adm.desfecho_plantao || 'Alta');
         if (outType === 'Óbito' || String(outType).toUpperCase().includes('OBITO')) {
@@ -198,15 +206,6 @@ export const fetchHistoricalTrends = async (
         } else {
           dischargesCount++;
         }
-      }
-    });
-
-    // Adiciona também desfechos diretos das evoluções do mês
-    evosInMonth.forEach(e => {
-      if (e.desfecho_plantao) {
-        const dUpper = e.desfecho_plantao.toUpperCase();
-        if (dUpper.includes('OBITO') && !deathsCount) deathsCount++;
-        if (dUpper.includes('ALTA') && !dischargesCount) dischargesCount++;
       }
     });
 
@@ -218,7 +217,7 @@ export const fetchHistoricalTrends = async (
     // Censo Médio e Dias de Suporte no Mês
     const activeInMonth = relevantAdms.filter(adm => {
       const aDate = new Date(adm.created_at);
-      const oDate = adm.outcome_date ? new Date(adm.outcome_date) : null;
+      const oDate = adm.is_active !== false ? null : (adm.outcome_date ? new Date(adm.outcome_date) : null);
       return aDate <= mEnd && (!oDate || oDate >= mStart);
     });
 
